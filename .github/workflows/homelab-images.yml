@@ -1,0 +1,131 @@
+name: Build public homelab images
+on:
+  push:
+    branches: [main]
+    paths:
+      - "homelab/**"
+      - ".github/workflows/homelab-images.yml"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Target name from homelab/targets.json, or all"
+        type: string
+        required: true
+        default: all
+  schedule:
+    - cron: "31 */6 * * *"
+
+permissions:
+  contents: read
+
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+  DOCKER_BUILD_SUMMARY: "false"
+
+concurrency:
+  group: public-homelab-images-${{ github.ref }}-${{ inputs.target || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: targets
+        env:
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          targets = json.loads(Path("homelab/targets.json").read_text())
+          wanted = os.environ["TARGET"]
+          if wanted != "all":
+              targets = [target for target in targets if target["name"] == wanted]
+          if not targets:
+              raise SystemExit("Unknown target: " + wanted)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("matrix=" + json.dumps({"include": targets}, separators=(",", ":")) + "\n")
+          PY
+
+  build:
+    name: ${{ matrix.name }}
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source is public
+        if: matrix.repository != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REPO: ${{ matrix.repository }}
+        run: test "$(gh api "repos/$SOURCE_REPO" --jq '.private')" = false
+      - name: Check out public source
+        if: matrix.repository != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          path: source
+          persist-credentials: false
+      - name: Resolve source revision
+        id: source
+        env:
+          TARGET_SPEC: ${{ toJSON(matrix) }}
+        run: |
+          set -euo pipefail
+          revision="$(python3 homelab/prepare.py "$TARGET_SPEC")"
+          echo "sha=$revision" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Skip an already published source revision
+        id: existing
+        env:
+          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-sha-${{ steps.source.outputs.sha }}
+        run: |
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "Already published: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@v3
+        if: steps.existing.outputs.published != 'true'
+      - name: Build and publish
+        id: build
+        if: steps.existing.outputs.published != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-latest
+            ${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-sha-${{ steps.source.outputs.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ matrix.repository || github.repository }}
+            org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
+          cache-from: type=registry,ref=${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-buildcache
+          cache-to: type=registry,mode=max,image-manifest=true,ref=${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-buildcache
+      - name: Published image
+        if: steps.existing.outputs.published != 'true'
+        env:
+          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-latest
+          DIGEST: ${{ steps.build.outputs.digest }}
+          REVISION: ${{ steps.source.outputs.sha }}
+        run: printf '%s\nSource %s\nDigest %s\n' "$IMAGE" "$REVISION" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"

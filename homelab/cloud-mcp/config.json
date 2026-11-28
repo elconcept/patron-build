@@ -1,0 +1,20 @@
+{
+  "port": 8000,
+  "outputTransport": "streamableHttp",
+  "healthEndpoint": "/healthz",
+  "mcpServers": {
+    "azure": {
+      "command": "azmcp",
+      "args": [
+        "server",
+        "start"
+      ],
+      "outputTransport": "streamableHttp"
+    },
+    "gcp": {
+      "command": "gcloud-mcp",
+      "args": [],
+      "outputTransport": "streamableHttp"
+    }
+  }
+}
