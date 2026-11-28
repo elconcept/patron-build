@@ -69,6 +69,7 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -
 '
 # Apply the explicitly scoped, runtime provider URL compatibility patch.
 node "$root/scripts/configure-provider-urls.mjs" "$work/patron"
+node --experimental-strip-types "$root/scripts/verify-provider-routing.mjs" "$work/patron"
 # Include upstream notices in the images.
 for repo in "${repos[@]:1}"; do
   short=${repo#mcp-}
