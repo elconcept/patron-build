@@ -1,34 +1,45 @@
-# Patron Docker builds
+# Patron build
 
-Unofficial, independent container packaging for [Patron](https://github.com/matematicsolutions/patron). This is not a fork of Patron and contains no private deployment configuration or application modifications.
+Public build and orchestration recipes for the official [Patron upstream](https://github.com/matematicsolutions/patron). Independent homelab project; the deployed application and its configuration are private. No application fork, private deployment data or additional products.
 
-## What gets built
+## Principles
 
-The build checks out the public upstream Patron and its seven public MCP repositories at exact commits, compiles the MCP connectors, uses upstream's bundle script, then builds the backend and frontend. The only Dockerfile adjustments are packaging compatibility: Node 22, native build dependencies and the frontend's cross-directory import of the upstream builtin workflows. No provider adapter or grounding extension is included.
+- Follow official upstream and its seven MCP connectors.
+- Keep deployment reproducible; resolve exact source commits for each image pair.
+- Minimum packaging changes: Node 22, native build dependencies and frontend workflow import.
+- Required minimal provider compatibility: runtime `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL`. Preserve upstream API formats, model IDs, streaming, tool calls and provider logic. No global fetch interception.
+- Use standard GitHub-hosted runners and WUD on the deployment host. No dedicated updater container.
 
-The [Build](.github/workflows/build.yml) workflow runs on standard GitHub-hosted Linux runners, can be triggered manually, and checks upstream daily once publishing is enabled. Both images use a shared immutable build tag derived from the source revisions, recipe commit and public frontend configuration. The moving latest tags are promoted only after both images build and are pushed successfully. Independent registry tag updates are not atomic.
+## Setup
 
-## Registry setup
+Create ONE **private** Docker Hub repository named `patron` under your Docker Hub account. The workflow verifies that it is private before pushing. This fits Docker Personal's single private repository allowance. Use GitHub repository Settings → Secrets and variables → Actions:
 
-Configure repository **Settings → Secrets and variables → Actions**:
-
-| Type | Name | Purpose |
+| Type | Name | Value |
 |---|---|---|
-| Secret | DOCKERHUB_TOKEN | Docker Hub write token |
-| Variable | DOCKERHUB_USERNAME | Docker Hub namespace/account |
-| Variable | NEXT_PUBLIC_API_BASE_URL | Browser-visible backend URL |
-| Variable | NEXT_PUBLIC_SUPABASE_URL | Browser-visible Supabase URL |
-| Variable | NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY | Browser-visible publishable/anon key ONLY |
-| Variable | PUBLISH_IMAGES | Set to true to publish and enable scheduled builds |
+| Secret | DOCKERHUB_TOKEN | Docker Hub read/write token |
+| Secret | NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY | Public/anon Supabase key (never service-role) |
+| Variable | DOCKERHUB_USERNAME | Registry namespace |
+| Variable | NEXT_PUBLIC_API_BASE_URL | Browser-facing backend URL |
+| Variable | NEXT_PUBLIC_SUPABASE_URL | Browser-facing Supabase URL |
+| Variable | PUBLISH_IMAGES | true to enable private publishing and daily builds |
 
-These frontend values are compiled into Next.js and become publicly readable in a published image. Use only intentionally public values, never a service-role key or secret. With publishing disabled, the workflow uses harmless dummy frontend values and builds without pushing. Generic, runtime-configurable frontend packaging is not implemented.
+Frontend variables are compiled into the Next.js bundle. They are not runtime secrets; the public/anon key is stored as an Actions secret to avoid unnecessary logging. Never give the build a service-role or other private Supabase key.
 
-Images: `<namespace>/patron-backend:<build-tag>` and `<namespace>/patron-frontend:<build-tag>`. Both also get `latest` after a successful pair build. The registry account must permit creating/pushing the two repositories. On a homelab, use WUD to follow these images; keep runtime environment and Compose private. Database migrations remain the upstream deployment responsibility. Do not deploy a dry-run image.
+The images are `<namespace>/patron:backend-latest` and `<namespace>/patron:frontend-latest`. Immutable-by-convention tags `backend-sha-...` and `frontend-sha-...` identify both images with a common source/build revision. Moving tags are promoted after both images have built and been pushed; tag updates are not atomic. Use WUD digest tracking for these exact tags. Runtime configuration, credentials and database migrations belong to the private deployment.
 
-## Source and license
+## Provider configuration (backend runtime)
 
-Patron is AGPL-3.0-only; see its [LICENSE](https://github.com/matematicsolutions/patron/blob/main/LICENSE) and [NOTICE](https://github.com/matematicsolutions/patron/blob/main/NOTICE). Its seven MCP connectors are separate MIT-licensed upstream repositories. Each published build has a source release with the exact public source archives, source lock and build recipe; image labels link to that release. This project is independent of the upstream authors.
+```dotenv
+OPENAI_BASE_URL=http://gateway:20128/v1
+ANTHROPIC_BASE_URL=http://gateway:20128
+OPENAI_API_KEY=<gateway-key>
+ANTHROPIC_API_KEY=<gateway-key>
+```
 
-## Rebuild locally
+OpenAI uses `/v1/responses`; Anthropic SDK appends `/v1/messages`. If the variables are absent, official endpoints remain the defaults. Configure any required routing/model aliases at the gateway, not in Patron. The patch is applied only to a temporary checkout during the build; review it if upstream changes these provider implementations.
 
-Run `bash scripts/build.sh` on an amd64 Linux host with Docker, Git and Bash. Defaults are dry-run images with dummy browser settings. Set the three browser variables above for a deployment-specific build. See [tasks](tasks/README.md) for the minimal remaining rollout sequence.
+## Build
+
+Run `bash scripts/build.sh` on amd64 Linux with Docker, Git, Node and Bash. Without publishing enabled, harmless dummy frontend settings are used. The Actions summary contains the source revisions; no public release of application images or source archives is required for the private deployment. Upstream retains its AGPL-3.0-only license and notices; the seven connectors retain their own licenses.
+
+See [tasks](tasks/README.md).

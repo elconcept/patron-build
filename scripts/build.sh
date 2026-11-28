@@ -27,36 +27,32 @@ printf 'public-frontend-config-sha256 %s\n' "$config_hash" >> "$out/sources.lock
 tag="sha-$(sha256sum "$out/sources.lock" | cut -c1-20)"
 printf '%s\n' "$tag" > "$out/tag"
 patron_sha=$(awk '$1=="patron"{print $2}' "$out/sources.lock")
-backend="$namespace/patron-backend:$tag"
-frontend="$namespace/patron-frontend:$tag"
-source_url="https://github.com/$source_repo/releases/tag/$tag"
+backend="$namespace/patron:backend-$tag"
+frontend="$namespace/patron:frontend-$tag"
+source_url="https://github.com/$source_repo"
 
 # If both current registry tags are already identical to this pair, avoid a daily rebuild.
 if [[ ${PUBLISH_IMAGES:-} == true ]]; then
   same_tag() {
     local image=$1 a b
-    a=$(docker manifest inspect "$namespace/$image:$tag" 2>/dev/null) || return 1
-    b=$(docker manifest inspect "$namespace/$image:latest" 2>/dev/null) || return 1
+    a=$(docker manifest inspect "$namespace/patron:$image-$tag" 2>/dev/null) || return 1
+    b=$(docker manifest inspect "$namespace/patron:$image-latest" 2>/dev/null) || return 1
     [[ "$a" == "$b" ]]
   }
-  if same_tag patron-backend && same_tag patron-frontend; then
+  if same_tag backend && same_tag frontend; then
     echo "Both registry images already current: $tag"
     touch "$out/already-current"
     exit 0
   fi
 fi
 rm -f "$out/already-current"
-mkdir -p "$work/sources"
 for repo in "${repos[@]}"; do
   sha=$(awk -v r="$repo" '$1==r{print $2}' "$out/sources.lock")
   git init -q "$work/$repo"
   git -C "$work/$repo" remote add origin "https://github.com/matematicsolutions/$repo.git"
   git -C "$work/$repo" fetch -q --depth=1 origin "$sha"
   git -C "$work/$repo" checkout -q --detach FETCH_HEAD
-  git -C "$work/$repo" archive --format=tar.gz --prefix="$repo/" "$sha" > "$work/sources/$repo.tar.gz"
 done
-git archive --format=tar.gz --prefix=patron-build/ HEAD > "$work/sources/patron-build.tar.gz"
-cp "$out/sources.lock" "$work/sources/"
 # Build native modules on the same Node major and Debian family as the runtime.
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work node:22-bookworm bash -ec '
   for repo in mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eu-sparql mcp-eu-compliance mcp-eureka; do
@@ -71,7 +67,9 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -
   node scripts/bundle-mcp.cjs --check
   node scripts/bundle-mcp.cjs
 '
-# Include upstream notices in the images. No changes to application source.
+# Apply the explicitly scoped, runtime provider URL compatibility patch.
+node "$root/scripts/configure-provider-urls.mjs" "$work/patron"
+# Include upstream notices in the images.
 for repo in "${repos[@]:1}"; do
   short=${repo#mcp-}
   for license in LICENSE LICENSE.md NOTICE; do
@@ -81,9 +79,6 @@ for repo in "${repos[@]:1}"; do
   done
 done
 bash "$root/scripts/prepare-dockerfiles.sh" "$work/patron"
-cp "$work/patron/backend/Dockerfile.build" "$work/sources/backend.Dockerfile"
-cp "$work/patron/frontend/Dockerfile.build" "$work/sources/frontend.Dockerfile"
-tar -C "$work/sources" -czf "$out/corresponding-source.tar.gz" .
 labels=(--label "org.opencontainers.image.source=https://github.com/matematicsolutions/patron" --label "org.opencontainers.image.revision=$patron_sha" --label "org.opencontainers.image.version=$tag" --label "org.opencontainers.image.licenses=AGPL-3.0-only" --label "org.opencontainers.image.url=$source_url")
 docker build --platform linux/amd64 "${labels[@]}" -f "$work/patron/backend/Dockerfile.build" -t "$backend" "$work/patron/backend"
 docker build --platform linux/amd64 "${labels[@]}" -f "$work/patron/frontend/Dockerfile.build" --build-arg "NEXT_PUBLIC_API_BASE_URL=$api" --build-arg "NEXT_PUBLIC_SUPABASE_URL=$supabase" --build-arg "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=$anon" -t "$frontend" "$work/patron"

@@ -5,16 +5,21 @@ out=build-output
 tag=$(cat "$out/tag")
 if [[ -f "$out/already-current" ]]; then exit 0; fi
 : "${DOCKERHUB_USERNAME:?missing registry namespace}"
-repo=${SOURCE_REPOSITORY:-elconcept/patron-build}
-# Public corresponding source must be available before the public images.
-if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-  gh release create "$tag" "$out/corresponding-source.tar.gz" "$out/sources.lock" --repo "$repo" --target "$(git rev-parse HEAD)" --title "Patron build $tag" --notes "Unofficial build from the public upstream revisions in sources.lock."
-fi
-for image in patron-backend patron-frontend; do
-  docker push "$DOCKERHUB_USERNAME/$image:$tag"
+: "${DOCKERHUB_TOKEN:?missing registry token}"
+image="$DOCKERHUB_USERNAME/patron"
+# Private use only: do not publish to an implicitly created or public repository.
+token=$(jq -n --arg identifier "$DOCKERHUB_USERNAME" --arg secret "$DOCKERHUB_TOKEN" '{identifier:$identifier,secret:$secret}' |
+  curl -fsS -H 'Content-Type: application/json' --data-binary @- https://hub.docker.com/v2/auth/token | jq -er .access_token)
+meta="https://hub.docker.com/v2/namespaces/$DOCKERHUB_USERNAME/repositories/patron"
+curl -fsS -H "Authorization: Bearer $token" "$meta" | jq -e '.is_private == true' >/dev/null || {
+  echo "Create the private Docker Hub repository $image before publishing. Refusing public upload." >&2
+  exit 1
+}
+for unit in backend frontend; do
+  docker push "$image:$unit-$tag"
 done
-for image in patron-backend patron-frontend; do
-  docker tag "$DOCKERHUB_USERNAME/$image:$tag" "$DOCKERHUB_USERNAME/$image:latest"
-  docker push "$DOCKERHUB_USERNAME/$image:latest"
+for unit in backend frontend; do
+  docker tag "$image:$unit-$tag" "$image:$unit-latest"
+  docker push "$image:$unit-latest"
 done
-echo "Published both images: $tag"
+echo "Published private image pair: $tag"
