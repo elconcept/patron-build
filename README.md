@@ -7,6 +7,7 @@ Public build and orchestration recipes for the official [Patron upstream](https:
 - Follow official upstream and its seven MCP connectors.
 - Keep deployment reproducible; resolve exact source commits for each image pair.
 - Minimum packaging changes: Node 22, native build dependencies and frontend workflow import.
+- Web frontend uses the current browser origin for the gateway; desktop and SSR retain upstream URL defaults.
 - Required minimal provider compatibility: runtime `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL`. Preserve upstream API formats, model IDs, streaming, tool calls and provider logic. No global fetch interception.
 - Use standard GitHub-hosted runners and WUD on the deployment host. No dedicated updater container.
 
@@ -19,11 +20,15 @@ Create ONE **private** Docker Hub repository named `patron` under your Docker Hu
 | Secret | DOCKERHUB_TOKEN | Docker Hub read/write token |
 | Secret | NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY | Public/anon Supabase key (never service-role) |
 | Variable | DOCKERHUB_USERNAME | Registry namespace |
-| Variable | NEXT_PUBLIC_API_BASE_URL | Browser-facing backend URL |
-| Variable | NEXT_PUBLIC_SUPABASE_URL | Browser-facing Supabase URL |
+| Variable | NEXT_PUBLIC_API_BASE_URL | Absolute backend URL for SSR/fallback |
+| Variable | NEXT_PUBLIC_SUPABASE_URL | Absolute Supabase URL for SSR/fallback |
 | Variable | PUBLISH_IMAGES | true to enable private publishing and daily builds |
 
 Frontend variables are compiled into the Next.js bundle. They are not runtime secrets; the public/anon key is stored as an Actions secret to avoid unnecessary logging. Never give the build a service-role or other private Supabase key.
+
+For the web image, `scripts/configure-web-origin.mjs` patches only the temporary build checkout. Browser requests use the page's origin: the backend base is the absolute `${window.location.origin}/backend`, and the Supabase client uses `window.location.origin`. This lets the same image work through a LAN gateway or its HTTPS domain without cross-origin requests. The gateway must serve `/backend/*` and the Supabase routes (`/auth/v1/*`, `/rest/v1/*`, and any enabled storage/realtime routes) on that origin. SSR, non-HTTP contexts and `NEXT_PUBLIC_PATRON_LOCAL_MODE=true` keep the configured URLs and upstream localhost fallbacks. The public Supabase key is unchanged.
+
+The build verifies the actual patched URL modules in 18 cases, covering LAN, HTTPS, SSR and desktop with both source and compiled public environment variables. Upstream anchor changes stop the build before either frontend file is modified.
 
 The images are `<namespace>/patron:backend-latest` and `<namespace>/patron:frontend-latest`. Immutable-by-convention tags `backend-sha-...` and `frontend-sha-...` identify both images with a common source/build revision. Moving tags are promoted after both images have built and been pushed; tag updates are not atomic. Use WUD digest tracking for these exact tags. Runtime configuration, credentials and database migrations belong to the private deployment.
 

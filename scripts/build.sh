@@ -53,6 +53,9 @@ for repo in "${repos[@]}"; do
   git -C "$work/$repo" fetch -q --depth=1 origin "$sha"
   git -C "$work/$repo" checkout -q --detach FETCH_HEAD
 done
+# Patch only the temporary web checkout; fail before expensive Docker builds on drift.
+node "$root/scripts/configure-web-origin.mjs" "$work/patron"
+node --experimental-vm-modules "$root/scripts/verify-web-origin.mjs" "$work/patron"
 # Build native modules on the same Node major and Debian family as the runtime.
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work node:22-bookworm bash -ec '
   for repo in mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eu-sparql mcp-eu-compliance mcp-eureka; do
