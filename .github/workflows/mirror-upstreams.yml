@@ -1,0 +1,114 @@
+name: Mirror pinned public upstream images
+on:
+  push:
+    branches: [main]
+    paths:
+      - "homelab/upstreams.json"
+      - ".github/workflows/mirror-upstreams.yml"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Pinned public image to mirror"
+        type: choice
+        options: [all, homepage, basic-memory, mcp-unifi]
+        default: all
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-upstreams-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: targets
+        env:
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          entries = json.loads(Path("homelab/upstreams.json").read_text())
+          entries = [x for x in entries if x["mode"] == "mirror"]
+          wanted = os.environ["TARGET"]
+          if wanted != "all":
+              entries = [x for x in entries if x["name"] == wanted]
+          if not entries:
+              raise SystemExit("No public mirror target selected")
+          for x in entries:
+              assert re.fullmatch(r"[a-z0-9-]+", x["name"])
+              assert re.fullmatch(r"ghcr\.io/[a-z0-9_./-]+@sha256:[0-9a-f]{64}", x["source"])
+              assert re.fullmatch(r"sha256:[0-9a-f]{64}", x["config_digest"])
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("matrix=" + json.dumps({"include": entries}, separators=(",", ":")) + "\n")
+          PY
+
+  mirror:
+    name: ${{ matrix.name }}
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    env:
+      SOURCE: ${{ matrix.source }}
+      TARGET_NAME: ${{ matrix.name }}
+      EXPECTED_CONFIG: ${{ matrix.config_digest }}
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+    steps:
+      - name: Install image copy tool
+        run: |
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+      - name: Log in to the existing Docker Hub repository
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          printf '%s' "$DOCKERHUB_TOKEN" | skopeo login \
+            --authfile "$RUNNER_TEMP/homelab-registry.json" \
+            --username "$DOCKERHUB_USERNAME" --password-stdin docker.io
+      - name: Mirror the pinned manifests and layers
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth="$RUNNER_TEMP/homelab-registry.json"
+          repo="docker.io/$DOCKERHUB_USERNAME/patron"
+          expected="${SOURCE##*@}"
+          digest_hex="${expected#sha256:}"
+          immutable="$repo:homelab-upstream-$TARGET_NAME-sha-$digest_hex"
+          latest="$repo:homelab-upstream-$TARGET_NAME-latest"
+          skopeo copy --all --preserve-digests --retry-times 3 \
+            --authfile "$auth" --digestfile "$RUNNER_TEMP/mirror.digest" \
+            "docker://$SOURCE" "docker://$immutable"
+          test "$(cat "$RUNNER_TEMP/mirror.digest")" = "$expected"
+          skopeo copy --all --preserve-digests --retry-times 3 \
+            --authfile "$auth" --digestfile "$RUNNER_TEMP/latest.digest" \
+            "docker://$immutable" "docker://$latest"
+          test "$(cat "$RUNNER_TEMP/latest.digest")" = "$expected"
+
+          # Check the exact Linux/amd64 image configuration used by the runtime.
+          skopeo inspect --authfile "$auth" --raw "docker://$repo@$expected" > "$RUNNER_TEMP/manifest.json"
+          if jq -e '.manifests' "$RUNNER_TEMP/manifest.json" >/dev/null; then
+            platform="$(jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest' "$RUNNER_TEMP/manifest.json" | head -n 1)"
+            skopeo inspect --authfile "$auth" --raw "docker://$repo@$platform" > "$RUNNER_TEMP/platform.json"
+          else
+            cp "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/platform.json"
+          fi
+          test "$(jq -r .config.digest "$RUNNER_TEMP/platform.json")" = "$EXPECTED_CONFIG"
+          printf '%s\nSource: %s\nPreserved digest: %s\nVerified amd64 config: %s\n' \
+            "$latest" "$SOURCE" "$expected" "$EXPECTED_CONFIG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary registry credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/homelab-registry.json"
