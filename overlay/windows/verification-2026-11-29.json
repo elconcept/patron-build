@@ -229,5 +229,34 @@
     "syntheticChatsRemoved": 2,
     "receiverClosed": true,
     "noApplicationBackupCreated": true
+  },
+  "streamErrorOverlayUpgrade": {
+    "startedAt": "2026-11-29T05:28:54.036Z",
+    "method": "external-recipe-and-existing-watcher",
+    "recipePublished": true,
+    "runtime": {
+      "phase": "ready",
+      "revision": "58245a480cb9835f",
+      "compatible": true,
+      "updaterHook": "active",
+      "upstreamVersion": "1.4.0",
+      "backendHealthy": true,
+      "freshOfficialCheck": true
+    },
+    "protocol": {
+      "syntheticErrorSurfaced": true,
+      "privateProviderDetailSuppressed": true,
+      "requestsIntercepted": 1,
+      "toolExecutions": 0,
+      "providerNetworkRequests": 0
+    },
+    "preserved": {
+      "privateConfiguration": true,
+      "officialFeed": true,
+      "databaseIdentity": true
+    },
+    "success": true,
+    "finishedAt": "2026-11-29T05:29:14.602Z",
+    "temporaryVerifierRemoved": true
   }
 }

@@ -59,10 +59,10 @@ Produces: one running project with the existing application state and compatible
 
 - [x] Serialize against the existing Patron reconciler and stop only the scoped application services for consistent storage relocation.
 - [x] Materialize the new root and transfer existing state through authorized, bounded operations without creating backups or exposing secrets.
-- [ ] Deploy the single project and retire the superseded application stacks after the new services are healthy.
-- [ ] Update only WUD's Patron project/state scope and release migration serialization.
+- [x] Deploy the single project and retire the superseded application stacks after the new services are healthy.
+- [x] Update only WUD's Patron project/state scope and release migration serialization.
 - [ ] Verify every scoped persistent mount and remove temporary migration resources.
-- [ ] Append actual deployment evidence and any concrete limitation to the changelog.
+- [x] Append actual deployment evidence and any concrete limitation to the changelog.
 
 ### Task 4 — Acceptance and user explanations
 
@@ -84,9 +84,9 @@ Files: a self-contained `overlay/docker/postgres.mjs` module and focused tests; 
 
 - [x] Compare every current official PostgreSQL migration ID/name/full-file checksum with the live ledger: 24 files, 24 matching rows, no pending migration or drift.
 - [x] Prove the native PostgreSQL execution contract with temporary objects and rolled-back transactions: multi-statement SQL and nested DO work; transaction-control commands are rejected inside dynamic execution.
-- [ ] Publish exact-revision, checksummed UP-only migration input with the completed application pair, independently verifiable by both lifecycle entry points.
-- [ ] Apply pending migrations and ledger writes atomically under a database advisory lock and shared durable updater journal; validate retained database identity and historical checksums.
-- [ ] Stop application writers before changing schema. After a committed or ambiguous DDL operation, recover forward to the compatible new application rather than presenting an image rollback as a database rollback.
-- [ ] Verify idempotence on the current 24-row live ledger and rollback/retry behavior in isolated synthetic migration tests.
+- [x] Publish exact-revision, checksummed UP-only migration input with the completed application pair, independently verifiable by both lifecycle entry points.
+- [x] Implement atomic pending migrations and ledger writes under a database advisory lock and shared durable updater journal; validate retained database identity and historical checksums. Native isolated migration tests passed; the retained database has no pending SQL.
+- [x] Stop application writers before changing schema. After a committed or ambiguous DDL operation, recover forward to the compatible new application rather than presenting an image rollback as a database rollback.
+- [x] Verify idempotence on the current 24-row live ledger and rollback/retry behavior in isolated synthetic migration tests.
 - [ ] Obtain independent review, publish the release, observe automatic application replacement in the consolidated project, then recreate the same completed pair.
 - [ ] Add the observed result and limits to the hardgate report without erasing the earlier image-update and Windows evidence.

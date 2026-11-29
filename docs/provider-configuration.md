@@ -63,6 +63,12 @@ output items and tool results, and continues without stored response state.
 It does not execute the tools a second time or retry unrelated provider errors.
 Streamed token usage is accumulated across successful iterations.
 
+Responses `type:error` events are treated as failures even when an intermediary
+has already sent HTTP 200 and started a keepalive stream. The adapter reports a
+static error, does not print the upstream error body and does not retry the
+request or execute tools from that failed stream. Gateway availability remains
+a separate condition; an explicit error is not a successful fallback.
+
 Configured native-model price entries use standard text-token estimates from the
 [OpenAI price list](https://developers.openai.com/api/docs/pricing) and
 [Google price list](https://aistudio.google.com/docs/pricing), checked on

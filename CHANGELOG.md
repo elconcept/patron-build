@@ -125,3 +125,34 @@ Status: seventeen consolidated services are healthy; full application acceptance
 - Closed review findings in crash recovery: committed/unknown schema changes retain forward-only recovery across further crashes/retries; confirmed uncommitted transactions restore only unchanged previously running writer IDs. Root ran all 97 scoped CI tests successfully; Bash syntax and whitespace checks passed. An exact-value scan of all twenty changed public files against five retained private values found no matches.
 - Public HTTP acceptance encountered Cloudflare Access login and did not receive an authenticated browser session. The corrected verifier uses the normal authenticated private gateway and native current-version storage reference, records public URL shape separately and does not claim an authenticated public-edge download. No Access policy was changed. An automatic tool review temporarily rejected an unstarted helper as having an unknown command; reading its exact command/path/hash guards established the bounded scope and the same session was then permitted.
 
+## 2026-11-29 06:15 CET — Schema gate published; native application checks isolate Business routing
+
+Status: the consolidated stack is serving the application; the natural WUD rollout and a real Business-path failure are still being verified.
+
+- Published recipe `cf1b33341f7a36b79ef6b27bc18023e1adfb7a13`. [CI 46227572563](https://github.com/elconcept/patron-build/actions/runs/46227572563) succeeded and published pair `sha-21a007717e641a3f3f96` at `05:11:45.484Z`. Independently matched its complete PostgreSQL catalog to the pinned official Git blobs and verified the published migration-module and reconciler hashes.
+- Released the consolidation maintenance lock at `05:13:12Z` and removed its helper. The retained WUD timer is 900,000 ms; no manual reconcile or controller restart is being used to substitute for the automatic-update acceptance condition.
+- Removed the seventeen stopped superseded containers, five old Portainer stack definitions and four unused named volumes through their native APIs. Old bind-source directories remain inactive pending final filesystem cleanup; they are not claimed removed.
+- In one authenticated application session, cached PDF and PNG ingestion returned HTTP 201, native MinIO byte equality passed, PDF page markers and three retrieval chunks survived, and local E5 vectors remained 384-dimensional. Scoped vector retrieval passed. The Free LLM returned the exact requested marker, and audit validation returned `ok` with zero findings. The test deleted its own documents/chats and revoked its session.
+- The same session reproduced an actual Business failure: HTTP 200 with only chat ID, citations and stream completion, without answer text or a document-read event. The request already attaches files in the native `messages[0].files` field. Investigation now isolates the configured Responses API/provider stream; successful storage and retrieval checks are not being presented as a successful Business conversation.
+- No Gemini adapter, embedding request, model change or reindex was introduced.
+
+## 2026-11-29 06:29 CET — Natural schema-aware rollout passed; Responses error repair prepared
+
+Status: automatic Docker A-to-B deployment is verified; whole-project recreation and Business routing repair continue.
+
+- The installed WUD timer, without a manual reconcile or controller restart, advanced `sha-8b1e1fc0c5fea0d8fc22` to `sha-21a007717e641a3f3f96`. Its journal recorded `complete / updated` at `05:27:22.536Z`, all overlays complete, PostgreSQL `applied:0`, both replacement services healthy and no cleanup pending. The current official ledger required no DDL; isolated transaction and failure tests establish the migration behavior separately.
+- Started the authoritative installed `stack.sh recreate` to verify that a whole-project recreation resolves the same current completed release and retains state after the automatic update.
+- Reproduced the empty-success protocol defect using OmniRoute's public Responses error frame: HTTP 200 followed by `type:error` resolved to empty text and `stopReason:complete` in the old adapter. Added a separate contextual hunk to the existing optional provider overlay that throws a static diagnostic outside the JSON parse catch. It adds no automatic retry and exposes no provider-body detail.
+- The four focused continuation/protocol tests passed against both exact-source TypeScript and freshly compiled JavaScript. Independent pristine and prior configured module hashes matched the existing Windows recipe. The new Windows recipe `58245a480cb9835f` applies identically to pristine, previously overlaid and already repaired modules; the portable Windows suite passed 26 tests with two Windows-only tests skipped.
+- Native OmniRoute connection tests distinguished the existing Business slots: one passed upstream validation; the second returned upstream authentication failure and `requiresReauth:true`. The scoped repair will exclude only the unusable slot from the Business route, retaining the valid Business connection and capability-appropriate Web fallback. Credential rotation and a fake tool-capable Web route are not part of this repair.
+- Updated the MCP guide with the actual durable NAS configuration path and an stdio example using its existing persistent mount. Clarified that Gemini's documented free tier applies to the standard synchronous service, not asynchronous Batch. Gemini remains research-only.
+
+## 2026-11-29 06:30 CET — Windows watcher applied the new protocol overlay
+
+Status: native Windows repair verified; Docker publication of the same protocol repair and Business inference acceptance remain pending.
+
+- Atomically published external recipe `58245a480cb9835f` on A520 after preflighting its one changed compiled module. The already installed watcher noticed the revision, repaired and relaunched official Patron 1.4.0 in 20.88 seconds, without another installer run or manual application-file replacement.
+- At `05:29:14.602Z`, the actual runtime was ready, compatible and healthy with the official updater hook active and a fresh update-feed check. Private configuration, official feed and database file identity were preserved.
+- The actual newly installed adapter rejected a synthetic HTTP-200 authentication-error SSE frame with the static diagnostic. Its nested provider-detail marker was suppressed, no tool executed and all requests were intercepted in the test process; the check made zero provider network calls. The temporary native verifier removed itself.
+- An exact-value scan of the eleven changed public files against the four retained Azure/OCR/gateway values found no matches. The earlier broader secret scan remains recorded at its own milestone.
+

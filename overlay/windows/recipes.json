@@ -1,15 +1,19 @@
 {
   "format": 1,
-  "revision": "114b1ba1cd63dfe6",
+  "revision": "58245a480cb9835f",
   "backend": [
     {
       "path": "lib/llm/openai.js",
       "pristineSha256": "c619d0807b32537a631dfd019936b5dde85c5774d4cfafc45b242701b810ce33",
-      "configuredSha256": "93a5bb987bcd05eab25445ffbff076ce06be8b09aba5b7767c625f2e9b5525ba",
+      "configuredSha256": "e57d8a99575632e2b0817b6534011da09ffe6aa92524806c45f810d31b918170",
       "hunks": [
         {
           "before": "Object.defineProperty(exports, \"__esModule\", { value: true });\nexports.streamOpenAI = streamOpenAI;\nexports.completeOpenAIText = completeOpenAIText;\nconst OPENAI_RESPONSES_URL = \"https://api.openai.com/v1/responses\";\nconst MAX_OUTPUT_TOKENS = 16384;\nfunction apiKey(override) {\n    const key = override?.trim() || process.env.OPENAI_API_KEY?.trim() || \"\";\n",
           "after": "Object.defineProperty(exports, \"__esModule\", { value: true });\nexports.streamOpenAI = streamOpenAI;\nexports.completeOpenAIText = completeOpenAIText;\nconst OPENAI_RESPONSES_URL = (process.env.OPENAI_BASE_URL?.trim() || \"https://api.openai.com/v1\").replace(/\\/+$/, \"\") + \"/responses\";\nconst MAX_OUTPUT_TOKENS = 16384;\nfunction apiKey(override) {\n    const key = override?.trim() || process.env.OPENAI_API_KEY?.trim() || \"\";\n"
+        },
+        {
+          "before": "        for (const data of dataLines) {\n            if (!data || data === \"[DONE]\")\n                continue;\n            try {\n                events.push(JSON.parse(data));\n            }\n            catch {\n                // Incomplete events stay buffered until the next read.\n            }\n        }\n    }\n    return { events, rest };\n",
+          "after": "        for (const data of dataLines) {\n            if (!data || data === \"[DONE]\")\n                continue;\n            let event;\n            try {\n                event = JSON.parse(data);\n            }\n            catch {\n                continue;\n            }\n            if (event?.type === \"error\") {\n                throw new Error(\"OpenAI Responses stream failed before completion.\");\n            }\n            events.push(event);\n        }\n    }\n    return { events, rest };\n"
         },
         {
           "before": "        const text = await response.text().catch(() => \"\");\n        const err = new Error(`OpenAI request failed (${response.status}): ${text || response.statusText}`);\n        err.status = response.status;\n        throw err;\n    }\n    return response;\n",

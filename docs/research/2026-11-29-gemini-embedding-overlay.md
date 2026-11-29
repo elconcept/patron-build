@@ -22,7 +22,7 @@ Rekomenduję do ewentualnego pierwszego, osobno zatwierdzonego etapu **`gemini-e
 | Limit wejścia | 2048 tokenów | 8192 tokeny łącznie |
 | Wymiary | 128–3072 | 128–3072 |
 | Rozmiary rekomendowane przez Google | 768, 1536, 3072 | 768, 1536, 3072 |
-| Free tier w publicznym cenniku | Tak | Tak, również dla wymienionych modalności |
+| Free tier standardowej usługi synchronicznej | Tak | Tak, również dla wymienionych modalności |
 | Kierunek zapytanie/dokument | Parametr `task_type` | Formatowanie tekstu instrukcją zadania; `task_type` nie jest obsługiwany |
 | Normalizacja krótszych wektorów | Wymagana po stronie klienta | Automatyczna według dokumentacji; klient nadal powinien walidować wynik |
 
@@ -30,7 +30,7 @@ Rekomenduję do ewentualnego pierwszego, osobno zatwierdzonego etapu **`gemini-e
 
 W Embedding 2 pojedyncze wejście wieloczęściowe jest **agregowane do jednego wektora**. Adapter Patrona musi zachować relację **N chunków → N wektorów w tej samej kolejności**. Jest to szczególnie ważne, ponieważ obecny indekser łączy wyniki z chunkami według pozycji w tablicy. Dla zapytań i dokumentów trzeba stosować dwa formaty zalecane dla wyszukiwania, zamiast zachowywać prefiksy E5 lub ustawiać semantyczne podobieństwo zdań. [Przewodnik embeddings][G4]
 
-Native API udostępnia `POST /v1beta/models/{model}:embedContent` oraz `:batchEmbedContents`; odpowiedź batch zachowuje kolejność żądań. Asynchroniczny Batch API jest innym trybem pracy i nie jest automatycznym zamiennikiem synchronicznego wyszukiwania w czacie. Ogólny schemat `Content` wymienia więcej MIME niż konkretne modele — akceptację pliku należy wywodzić z ograniczeń wybranego modelu. [API embeddings][G5]
+Native API udostępnia `POST /v1beta/models/{model}:embedContent` oraz `:batchEmbedContents`; odpowiedź batch zachowuje kolejność żądań. Asynchroniczny Batch API jest innym, płatnym trybem pracy i nie jest automatycznym zamiennikiem synchronicznego wyszukiwania w czacie. Wzmianki o free tier w tej analizie dotyczą standardowej usługi synchronicznej. Ogólny schemat `Content` wymienia więcej MIME niż konkretne modele — akceptację pliku należy wywodzić z ograniczeń wybranego modelu. [API embeddings][G5] · [Karta i cennik modelu][G2]
 
 ### Free tier i rzeczywisty budżet
 

@@ -32,6 +32,21 @@ function params() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Responses tool continuation", () => {
+    it("rejects a gateway error delivered after the HTTP 200 stream has started", async () => {
+        const message = "Upstream stream failed before completion.";
+        const response = sse([{
+            type: "error", code: null, message, param: null,
+            error: { type: "stream_error", code: "stream_error", message, param: null },
+            sequence_number: 1,
+        }]);
+        const fetchMock = vi.fn().mockResolvedValueOnce(response);
+        vi.stubGlobal("fetch", fetchMock);
+        const p = params();
+        await expect(streamOpenAI(p)).rejects.toThrow("OpenAI Responses stream failed before completion.");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(p.runTools).not.toHaveBeenCalled();
+    });
+
     it("replays the complete native transcript only when prior response state is missing", async () => {
         const requests: Record<string, unknown>[] = [];
         const replies = [first(), missing(), final()];

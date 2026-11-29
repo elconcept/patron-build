@@ -28,7 +28,24 @@
  };
  
  function apiKey(override?: string | null): string {
-@@ -146,6 +154,10 @@
+@@ -77,9 +85,14 @@
+         for (const data of dataLines) {
+             if (!data || data === "[DONE]") continue;
++            let event: ResponseStreamEvent;
+             try {
+-                events.push(JSON.parse(data));
++                event = JSON.parse(data);
+             } catch {
+-                // Incomplete events stay buffered until the next read.
++                continue;
+             }
++            if (event?.type === "error") {
++                throw new Error("OpenAI Responses stream failed before completion.");
++            }
++            events.push(event);
+         }
+     }
+@@ -146,6 +159,10 @@
              `OpenAI request failed (${response.status}): ${text || response.statusText}`,
          );
          (err as { status?: number }).status = response.status;
@@ -39,7 +56,7 @@
          throw err;
      }
  
-@@ -168,22 +180,40 @@
+@@ -168,22 +185,40 @@
      const key = apiKey(apiKeys?.openai);
      const responseTools = toResponseTools(tools);
      let input = toResponseInput(params.messages);
@@ -85,7 +102,7 @@
          if (!response.body) throw new Error("OpenAI response had no body");
  
          const reader = response.body.getReader();
-@@ -193,6 +223,8 @@
+@@ -193,6 +228,8 @@
          let buffer = "";
          let pendingText = "";
          let sawReasoning = false;
@@ -94,7 +111,7 @@
          // Responses API konczy ucieta odpowiedz zdarzeniem "response.incomplete"
          // (np. max_output_tokens) zamiast "response.completed".
          let truncated = false;
-@@ -210,6 +242,11 @@
+@@ -210,6 +247,11 @@
                  if (event.response?.id) {
                      previousResponseId = event.response.id;
                  }
@@ -106,7 +123,7 @@
  
                  if (
                      event.type === "response.reasoning_summary_text.delta" &&
-@@ -235,7 +272,7 @@
+@@ -235,7 +277,7 @@
                      event.type === "response.output_item.added" &&
                      event.item?.type === "function_call"
                  ) {
@@ -115,7 +132,7 @@
                      startedToolCallIds.add(call.id);
                      callbacks.onToolCallStart?.(call);
                  }
-@@ -244,7 +281,7 @@
+@@ -244,7 +286,7 @@
                      event.type === "response.output_item.done" &&
                      event.item?.type === "function_call"
                  ) {
@@ -124,7 +141,7 @@
                      if (!startedToolCallIds.has(call.id)) {
                          callbacks.onToolCallStart?.(call);
                      }
-@@ -253,6 +290,8 @@
+@@ -253,6 +295,8 @@
              }
          }
  
@@ -133,7 +150,7 @@
          if (sawReasoning) callbacks.onReasoningBlockEnd?.();
  
          if (!toolCalls.length || !runTools) {
-@@ -270,9 +309,13 @@
+@@ -270,9 +314,13 @@
              call_id: result.tool_use_id,
              output: result.content,
          }));

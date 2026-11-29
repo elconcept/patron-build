@@ -17,6 +17,8 @@ Formuły odznaki w pasku statusu to `decisions_total = audit + human_review + de
 
 Podsumowanie nie jest liczbą wiadomości, tokenów, ataków, dokumentów ani aktualnie zablokowanych serwerów. Oddzielne zdarzenie `ring_policy.decision` opisuje uprawnienia przy wykonaniu pojedynczego wywołania narzędzia; ten typ nie wchodzi do powyższego licznika. Nie wchodzą też zdarzenia zabezpieczeń treści dokumentów.
 
+Techniczne ograniczenie obecnego endpointu: odczyt nie jest stronicowany. Przy bardzo dużej liczbie zdarzeń podsumowanie może zostać ograniczone przez limit PostgREST (`PGRST_DB_MAX_ROWS`, domyślnie 1000 w tym przepisie). Nie wpływa to na odnotowany tutaj odczyt 21 wpisów.
+
 Skan jest wykonywany przy pierwszym `getMcpTools()` w procesie, m.in. przy uruchomieniu czatu albo odczycie szczegółów zatwierdzenia konektora. Wynik jest buforowany w procesie. Ponowne uruchomienie backendu umożliwia kolejny skan tej samej konfiguracji i kolejny zapis. Panel odświeża status co 60 sekund. Zakres licznika obejmuje zapisane zdarzenia bramki w bazie wdrożenia, bez filtra konkretnego czatu czy użytkownika; odczyt statusu wymaga roli administratora.
 
 Źródła: [endpoint podsumowania](https://github.com/matematicsolutions/patron/blob/66055857db5316735c7e970daa75e24ed50a1104/backend/src/routes/security.ts), [liczenie odznaki](https://github.com/matematicsolutions/patron/blob/66055857db5316735c7e970daa75e24ed50a1104/frontend/src/hooks/useMcpSecurityStatus.ts), [odróżnienie oczekiwania w banerze](https://github.com/matematicsolutions/patron/blob/66055857db5316735c7e970daa75e24ed50a1104/frontend/src/components/mcp-security-banner.tsx), [skan i rejestracja](https://github.com/matematicsolutions/patron/blob/66055857db5316735c7e970daa75e24ed50a1104/backend/src/lib/mcp/index.ts), [typy wpisów audytu](https://github.com/matematicsolutions/patron/blob/66055857db5316735c7e970daa75e24ed50a1104/backend/src/lib/mcp/audit-bridge.ts).
@@ -66,6 +68,8 @@ W odczytanym kontenerze jedynymi mountami backendu były katalog danych aplikacj
 
 To wyjaśnia powtarzane informacyjne ustalanie baseline po odtworzeniu kontenera. Konsolidacja wdrożenia powinna zachować cały katalog stanu MCP jako trwały katalog aplikacji. Nie wymaga to zmiany backendu ani automatycznego zatwierdzania czegokolwiek. Stan operatora i odciski definicji są odrębne od dziennika audytu w Supabase.
 
+**Wynik konsolidacji:** cały ten katalog jest już trwałym mountem z `/volume2/docker/patrom-stack/patron/mcp-state`. Po rzeczywistej wymianie backendu potwierdzono identyczne bajty baseline, właściciela UID/GID 1100 i tryb 0600. Nie dopisano pliku operatora ani nie zatwierdzono `eu-sparql`.
+
 ## Dodanie kolejnego MCP: natywny overlay konfiguracji
 
 Patron już posiada mechanizm dokładnie odpowiadający hardgate: **zewnętrzną nakładkę konfiguracji operatora**, dołączaną do konfiguracji dostarczanej przez instalator lub obraz. Własny MCP należy dopisać do niej, a nie do `resources/backend/mcp-servers.json` ani plików wewnątrz obrazu.
@@ -73,12 +77,13 @@ Patron już posiada mechanizm dokładnie odpowiadający hardgate: **zewnętrzną
 | Element | Domyślna lokalizacja / sterowanie |
 | --- | --- |
 | Windows: własne MCP, przełączniki i zatwierdzenia | `%USERPROFILE%\.patron\mcp-servers.operator.json` |
+| DS1821+: plik do edycji na hoście | `/volume2/docker/patrom-stack/patron/mcp-state/mcp-servers.operator.json` |
 | Docker: własne MCP, przełączniki i zatwierdzenia | `/home/patron/.patron/mcp-servers.operator.json` |
 | Odciski definicji i pochodzenia | `mcp-drift-baseline.json` w tym samym katalogu |
 | Nadpisanie ścieżki konfiguracji przez upstream | `PATRON_MCP_OPERATOR_CONFIG` |
 | Nadpisanie ścieżki baseline przez upstream | `PATRON_MCP_BASELINE_PATH` |
 
-Na Windows wystarczy domyślna lokalizacja profilu użytkownika. Obecny prywatny plik `PatronOverlay/overlay.env` ma własną listę dozwolonych zmiennych dostawców/OCR i nie przekazuje automatycznie powyższych zmiennych MCP; dopisanie ich wyłącznie tam nie zmieni ścieżek. Dla Dockera ścieżka wewnętrzna może pozostać domyślna, a Compose montuje cały katalog z katalogu stacka. Trwały mount katalogu obsługuje atomowe zapisy przez plik tymczasowy i wbudowaną kopię ostatniej poprawnej konfiguracji tworzoną przez sam upstream.
+Na Windows wystarczy domyślna lokalizacja profilu użytkownika. Obecny prywatny plik `PatronOverlay/overlay.env` ma własną listę dozwolonych zmiennych dostawców/OCR i nie przekazuje automatycznie powyższych zmiennych MCP; dopisanie ich wyłącznie tam nie zmieni ścieżek. Dla Dockera ścieżka wewnętrzna pozostaje domyślna, a wdrożony Compose już montuje cały katalog z katalogu stacka. Zachowaj odczyt konfiguracji i zapis w katalogu dla użytkownika backendu UID 1100. Trwały mount katalogu obsługuje atomowe zapisy przez plik tymczasowy i wbudowaną kopię ostatniej poprawnej konfiguracji tworzoną przez sam upstream.
 
 Nakładka jest **tablicą JSON**. Przy istniejącej konfiguracji dopisuje się wpis, zachowując pozostałe. Dla konektora dostarczonego przez instalator można zmienić wyłącznie `enabled` i `gatewayApproval`; jego komenda/adres nadal pochodzą z nowego upstreamu. Nowy konektor otrzymuje cały własny wpis i pozostaje Ring 2. Nadanie nazwy znanego konektora nie podnosi jego uprawnień. Nazwę własnego MCP warto dobrać jednoznacznie: zbyt bliskie podobieństwo do nazwy zaufanego konektora jest osobnym sygnałem typosquattingu.
 
@@ -113,7 +118,7 @@ Istniejąca konfiguracja HTTP przekazuje jedynie URL. Nie ma pola nagłówków `
     "name": "homelab-archive-tools",
     "transport": "stdio",
     "command": "node",
-    "args": ["/opt/patron-mcp/archive-tools/dist/index.js"],
+    "args": ["/home/patron/.patron/connectors/archive-tools/dist/index.js"],
     "env": {
       "MCP_API_TOKEN": "REPLACE_IN_PRIVATE_FILE"
     },
@@ -122,7 +127,7 @@ Istniejąca konfiguracja HTTP przekazuje jedynie URL. Nie ma pola nagłówków `
 ]
 ```
 
-To przykład dla Linuksa; na Windows `args` powinny zawierać rzeczywistą trwałą ścieżkę, np. `C:\\PatronMcp\\archive-tools\\dist\\index.js`. Konektor i zależności muszą znajdować się poza katalogiem wymienianym przez instalator. W Dockerze proces uruchamia się **wewnątrz kontenera backendu**: plik i wymagany runtime muszą tam istnieć, np. dzięki odtwarzalnemu mountowi osobnego katalogu konektora. Plik znajdujący się wyłącznie na hoście bez mounta nie będzie widoczny.
+To przykład dla Linuksa; na Windows `args` powinny zawierać rzeczywistą trwałą ścieżkę, np. `C:\\PatronMcp\\archive-tools\\dist\\index.js`. Konektor i zależności muszą znajdować się poza katalogiem wymienianym przez instalator. W Dockerze proces uruchamia się **wewnątrz kontenera backendu**. Dla powyższego przykładu umieść program i jego zależności na NAS pod `/volume2/docker/patrom-stack/patron/mcp-state/connectors/archive-tools/`; istniejący mount udostępni je we wskazanej ścieżce kontenera. Node jest już runtime backendu, więc taki konektor Node nie wymaga edycji generowanego Compose. Inne runtime muszą być faktycznie dostępne w kontenerze lub zapewnione przez osobny odtwarzalny adapter. Plik znajdujący się wyłącznie na hoście poza mountem nie będzie widoczny.
 
 `env` jest prywatną mapą wartości przekazywanych procesowi. W tym czytniku nie ma interpolacji `${NAZWA_ZMIENNEJ}` z JSON. Sekret trzeba dostarczyć przez obsługiwaną konfigurację konektora lub jego własny launcher. Backend nie przekazuje automatycznie wszystkich swoich sekretów procesowi MCP. Pod Electronem komenda `node` jest zastępowana właściwym runtime Electrona w trybie Node.
 
