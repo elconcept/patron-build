@@ -39,7 +39,7 @@
 - [x] Reproduce the protected status, MCP, and audit endpoints returning 401 for the cookie-only requests currently issued by the web UI.
 - [x] Add a regression test for Bearer header propagation and header merging.
 - [x] Patch the affected frontend calls through the shared helper without loosening backend authorization.
-- [ ] Verify the audit page, MCP status, evidence button, model settings link, and US-provider status with an authenticated administrator.
+- [x] Verify the audit page, MCP status, evidence button, model settings link, and US-provider status with an authenticated administrator.
 
 ## Task 2: Provider routing and native model catalog
 
@@ -51,8 +51,8 @@
 - [x] Test native URL joining, model choice resolution, and same-provider migration before implementing the patch.
 - [x] Add configurable OpenAI Responses and OpenRouter chat URLs; set Anthropic and Google SDK origin overrides explicitly where required.
 - [x] Synchronize backend and frontend native catalogs, default auxiliary models, and legacy aliases.
-- [ ] Configure and verify gateway aliases against available live upstream connections.
-- [ ] Exercise synthetic requests through all required native surfaces; include OpenAI tool continuation and streaming.
+- [x] Configure and verify gateway aliases against available live upstream connections.
+- [x] Exercise synthetic requests through all required native surfaces; include OpenAI tool continuation and streaming.
 
 ## Task 3: OCR and local embeddings
 
@@ -64,17 +64,17 @@
 - [x] Render PDF pages through bundled pdfjs/canvas before Tesseract, preserving page numbers.
 - [x] Surface OCR/conversion failures instead of storing a ready document with empty text.
 - [x] Include Tesseract and Polish/English language data in Docker and configure its command.
-- [ ] Run real synthetic image/PDF OCR and embedding/retrieval tests on both installations.
+- [x] Run real synthetic image/PDF OCR and embedding/retrieval tests on both installations.
 
 ## Task 4: Build, deploy, and verify
 
 **Files:** integrate all patches and checks in `scripts/build.sh`; update build documentation. Windows modifications must have a reproducible patch record.
 
 - [x] Run focused regression checks and required build/type checks; report any pre-existing failing gate accurately.
-- [ ] Publish the paired backend/frontend images through the existing build workflow.
-- [ ] Deploy the image pair and runtime settings through Portainer; apply equivalent Windows release patches and restart Patron.
-- [ ] Recheck authenticated API behavior, current model choices, gateway request logs, and OCR/index/search paths.
-- [ ] Record the exact successful tests and any remaining external-provider blockers in the completion report.
+- [x] Publish the paired backend/frontend images through the existing build workflow.
+- [x] Deploy the image pair and runtime settings through Portainer; apply equivalent Windows release patches and restart Patron.
+- [x] Recheck authenticated API behavior, current model choices, gateway request logs, and OCR/index/search paths.
+- [x] Record the exact successful tests and any remaining external-provider blockers in the completion report.
 
 ## Decisions
 
@@ -99,5 +99,21 @@
 - Fresh-checkout recipe and repeat application passed, including 18 origin cases, eight authenticated-fetch cases, ten protected call sites, native model resolution, native HTTP routing and tool-state recovery.
 - Windows maintenance tests passed; the final compiled payload contains ten backend files and validates both model-picker bundles before applying.
 - Real local Tesseract read synthetic PNG and two-page raster PDF fixtures, preserving both page markers.
-- External deployment tests and provider availability remain separate from these code gates and are checked after restart.
+- External deployment tests were completed after restart on both targets. Provider account availability was checked separately from catalog and protocol compatibility.
 - The final Windows maintenance passed real image/PDF ingest, vector/BM25 retrieval, empty-scan failure handling, and a GPT-6.2 `read_document` roundtrip that recovered both facts from a two-page scan. Audit chain status was `ok`; synthetic fixtures were deleted.
+
+
+## Completed container deployment verification
+
+- Recipe commit: `704c8cea9f9700fff3ea3c68ebe3ae5444f6f5c7`.
+- Paired image version: `sha-cb35f6464d04b4c5b96b`; both runtime source labels match tested upstream `66055857db5316735c7e970daa75e24ed50a1104`.
+- [Final image build and publication](https://github.com/elconcept/patron-build/actions/runs/46212707375) passed, including real packaged PNG/two-page PDF OCR.
+- Running backend/frontend manifests matched the published pair. Existing latest-tag update policy and the dedicated persistent retrieval volume were retained.
+- Authenticated browser governance requests returned 200 with Bearer headers. The consent banner, MCP status, evidence action, model-settings link and audit page were visible.
+- Final audit verification returned `ok` with zero findings; original audit rows and hashes were preserved.
+- Real text PDF, PNG and scanned PDF uploads, exact-byte downloads, 384-dimensional local embeddings and scoped retrieval passed. The index survived a backend restart, and normal deletion left zero test chunks.
+- Final GPT-6.2 tool calls read both a two-page scan and PNG, recovered the synthetic contract term and amount with citations, and finished without stream errors. The actual title route generated and persisted a title with its configured 64-token Argon request.
+- Native model selection persisted across reload in an isolated test browser; the saved tabular preference resolved to Hydrogen.
+- Synthetic documents/chats and temporary sessions were removed. No credential values, host addresses or operator screenshot content are included in this repository.
+
+See [Windows verification](../../windows-verification-2026-11-29.md) for the desktop maintenance and its reproducible live checks.

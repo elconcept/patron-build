@@ -2,6 +2,8 @@
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const backend = path.resolve(process.argv[2]);
+const extension = process.argv[3] || "pdf";
+assert.ok(["pdf", "png"].includes(extension));
 const { createCanvas } = require(path.join(backend, "node_modules/@napi-rs/canvas"));
 const origin = "http://127.0.0.1:3001";
 function pageImage(text) {
@@ -42,9 +44,11 @@ function imagePdf(images) {
 (async () => {
  let documentId, chatId; const started = Date.now();
  try {
-  const filename = `patron-maintenance-tool-smoke-${Date.now()}.pdf`;
-  const pdf = imagePdf([pageImage("Termin wykonania umowy wynosi 14 dni."), pageImage("Kwota umowy wynosi 7300 PLN.")].map(c => c.toBuffer("image/jpeg")));
-  const body = new FormData(); body.append("file", new Blob([pdf]), filename);
+  const filename = `patron-maintenance-tool-smoke-${Date.now()}.${extension}`;
+  const bytes = extension === "png"
+    ? pageImage("Termin wykonania: 14 dni. Kwota umowy: 7300 PLN.").toBuffer("image/png")
+    : imagePdf([pageImage("Termin wykonania umowy wynosi 14 dni."), pageImage("Kwota umowy wynosi 7300 PLN.")].map(c => c.toBuffer("image/jpeg")));
+  const body = new FormData(); body.append("file", new Blob([bytes]), filename);
   const upload = await fetch(origin + "/single-documents", { method: "POST", body });
   const doc = await upload.json(); assert.equal(upload.status, 201); documentId = doc.id;
   const response = await fetch(origin + "/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: "gpt-6.2-astra", messages: [{ role: "user", content: "Test techniczny. Uzyj narzedzia read_document, aby odczytac zalaczony syntetyczny dokument, a potem podaj termin wykonania i kwote umowy. Nie stosuj search_corpus ani innych zrodel. Nie odpowiadaj bez odczytu dokumentu.", files: [{ filename, document_id: documentId }] }] }), signal: AbortSignal.timeout(120000) });
@@ -54,7 +58,7 @@ function imagePdf(images) {
   const text = events.filter(x => x.type === "content_delta").map(x => x.text || "").join("");
   const errors = events.filter(x => x.type === "error").map(x => ({ message: x.message, code: x.code }));
   const docReads = events.filter(x => x.type === "doc_read").length;
-  console.log(JSON.stringify({ model: "gpt-6.2-astra", http: response.status, docReads, visibleText: text, eventTypes: [...new Set(events.map(x => x.type))], errors, elapsedMs: Date.now() - started }));
+  console.log(JSON.stringify({ extension, model: "gpt-6.2-astra", http: response.status, docReads, visibleText: text, eventTypes: [...new Set(events.map(x => x.type))], errors, elapsedMs: Date.now() - started }));
   assert.equal(response.status, 200); assert.equal(errors.length, 0); assert.ok(docReads > 0);
   assert.match(text, /14/); assert.match(text.replace(/\s/g, ""), /7300/);
  } finally {
