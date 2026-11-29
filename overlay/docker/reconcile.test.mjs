@@ -52,9 +52,16 @@ async function fixture(t,options={}){
   m=route.match(/^\/containers\/(.+)\/json$/);
   if(req.method==='GET'&&m){const c=containers.get(m[1])||[...containers.values()].find(c=>c.Name==='/'+m[1]);return send(res,c?200:404,c||{message:'missing'});}
   if(req.method==='POST'&&route==='/containers/create'){
+   if(options.singleNetworkCreate&&Object.keys(body.NetworkingConfig?.EndpointsConfig||{}).length>1)return send(res,400,{message:'Container cannot be connected to multiple network endpoints'});
    const role=body.Labels['com.docker.compose.service'],id='new-'+role,im=images.get(body.Image);
-   const c={Id:id,Name:'/'+url.searchParams.get('name'),Image:im.Id,Config:{...structuredClone(im.Config),...body},HostConfig:body.HostConfig,NetworkSettings:{Networks:body.NetworkingConfig.EndpointsConfig},State:{Status:'created'}};
+   const c={Id:id,Name:'/'+url.searchParams.get('name'),Image:im.Id,Config:{...structuredClone(im.Config),...body},HostConfig:body.HostConfig,NetworkSettings:{Networks:structuredClone(body.NetworkingConfig.EndpointsConfig)},State:{Status:'created'}};
    containers.set(id,c);created.push({role,body,name:url.searchParams.get('name')});return send(res,201,{Id:id});
+  }
+  m=route.match(/^\/networks\/(.+)\/connect$/);
+  if(req.method==='POST'&&m){
+   if(options.connectFailure)return send(res,500,{message:'synthetic network connect failure'});
+   const c=containers.get(body.Container);if(!c)return send(res,404,{});
+   c.NetworkSettings.Networks[m[1]]=body.EndpointConfig;return send(res,200);
   }
   m=route.match(/^\/containers\/(.+)\/(stop|start|rename)$/);
   if(req.method==='POST'&&m){
@@ -209,4 +216,23 @@ test('kernel releases the lock after the owner is killed without cleaning persis
  assert.equal(await acquireRunLock(file),undefined);
  const exited=new Promise(resolve=>child.once('exit',resolve));child.kill('SIGKILL');await exited;
  const next=await acquireRunLock(file);assert.ok(next);await next.close();
+});
+
+test('Docker API1.43 creates on the primary network then connects every secondary alias before starting',async t=>{
+ const {DockerClient,reconcile}=await api();const f=await fixture(t,{singleNetworkCreate:true});
+ for(const role of ['backend','frontend'])f.containers.get('old-'+role).NetworkSettings.Networks['storage-net']={Aliases:[role,'patron-'+role]};
+ const result=await reconcile({docker:new DockerClient({connection:f.connection}),manifest:manifest(),config:f.config});
+ assert.equal(result.status,'updated');
+ for(const c of f.created){assert.deepEqual(Object.keys(c.body.NetworkingConfig.EndpointsConfig),['patron-net']);assert.ok(f.containers.get('new-'+c.role).NetworkSettings.Networks['storage-net'].Aliases.includes(c.role));}
+ const connects=f.calls.filter(x=>x.path==='/networks/storage-net/connect');assert.equal(connects.length,2);
+ const firstStart=f.calls.findIndex(x=>x.path.endsWith('/start'));
+ assert.equal(f.calls.slice(0,firstStart).filter(x=>x.path==='/networks/storage-net/connect').length,2);
+});
+
+test('secondary network connection failure rolls back the journaled unstarted replacement',async t=>{
+ const {DockerClient,reconcile}=await api();const f=await fixture(t,{singleNetworkCreate:true,connectFailure:true});const states=[];
+ for(const role of ['backend','frontend'])f.containers.get('old-'+role).NetworkSettings.Networks['storage-net']={Aliases:[role]};
+ await assert.rejects(reconcile({docker:new DockerClient({connection:f.connection}),manifest:manifest(),config:f.config,onState:async value=>states.push(structuredClone(value))}),/restored/);
+ assert.equal(states.at(-1).failedOperation,'connect_backend');assert.equal(states.at(-1).dockerStatus,500);
+ for(const role of ['backend','frontend']){assert.equal(f.containers.get('old-'+role).Name,'/patron-'+role);assert.equal(f.containers.get('old-'+role).State.Status,'running');assert.equal(f.containers.has('new-'+role),false);}
 });

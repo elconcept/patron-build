@@ -197,30 +197,45 @@ export async function reconcile({docker,manifest,config,onState=async()=>{}}){
     old:roles.map(role=>({role,id:old[role].Id,name:config.containers[role],imageId:oldImages[role].Id})),
     proposed:roles.map(role=>({role,imageId:proposed[role].Id})),created};
   await onState({phase:'prepared',...journal});
+  let operation='prepared';
   try{
-    for(const role of roles)await tagImage(docker,proposed[role].Id,config.repository,role);
+    for(const role of roles){operation='tag_'+role;await tagImage(docker,proposed[role].Id,config.repository,role);}
     // Stop the old complete pair before starting either new service.
-    for(const role of roles)await docker.request('POST','/containers/'+encodeURIComponent(old[role].Id)+'/stop',{query:{t:20}});
+    for(const role of roles){operation='stop_'+role;await docker.request('POST','/containers/'+encodeURIComponent(old[role].Id)+'/stop',{query:{t:20}});}
     for(const role of roles){
+      operation='rename_'+role;
       const rollbackName=config.containers[role]+'-update-old-'+old[role].Id.slice(0,12);
       await docker.request('POST','/containers/'+encodeURIComponent(old[role].Id)+'/rename',{query:{name:rollbackName}});
       await onState({phase:'replacing',...journal});
     }
     for(const role of roles){
       const body=replacementConfig(old[role],oldImages[role],proposed[role],role,config.repository);
+      // Docker before API1.44 accepts only one endpoint at create time. Connect
+      // the remaining networks explicitly before either replacement can start.
+      const endpoints=body.NetworkingConfig.EndpointsConfig;
+      const primary=Object.keys(endpoints).find(name=>name===body.HostConfig.NetworkMode||old[role].NetworkSettings?.Networks?.[name]?.NetworkID===body.HostConfig.NetworkMode)||Object.keys(endpoints)[0];
+      body.NetworkingConfig={EndpointsConfig:primary?{[primary]:endpoints[primary]}:{}};
+      operation='create_'+role;
       const next=await docker.request('POST','/containers/create',{query:{name:config.containers[role]},body});
       created.push({role,id:next.Id});
       await onState({phase:'replacing',...journal});
+      for(const [network,endpoint] of Object.entries(endpoints)){
+        if(network===primary)continue;
+        operation='connect_'+role;
+        await docker.request('POST','/networks/'+encodeURIComponent(network)+'/connect',{body:{Container:next.Id,EndpointConfig:endpoint}});
+      }
     }
-    for(const item of created)await docker.request('POST','/containers/'+encodeURIComponent(item.id)+'/start');
+    for(const item of created){operation='start_'+item.role;await docker.request('POST','/containers/'+encodeURIComponent(item.id)+'/start');}
+    operation='health';
     await waitHealthy(docker,created.map(item=>item.id),config);
     await onState({phase:'healthy',...journal});
   }catch(error){
+    const failure={failedOperation:operation,...(Number.isInteger(error.status)?{dockerStatus:error.status}:{})};
     try{
       await restorePair(docker,old,created,config,oldImages);
-      await onState({phase:'rolled-back',...journal,error:'replacement_failed'});
+      await onState({phase:'rolled-back',...journal,...failure,error:'replacement_failed'});
     }catch{
-      await onState({phase:'rollback-incomplete',...journal,error:'rollback_incomplete'});
+      await onState({phase:'rollback-incomplete',...journal,...failure,error:'rollback_incomplete'});
       throw new Error('Replacement failed; pair rollback incomplete');
     }
     throw new Error('Replacement health or deployment failed; previous pair restored');
