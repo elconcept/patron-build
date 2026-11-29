@@ -1,0 +1,295 @@
+diff --git a/backend/src/lib/convert/ocrRunner.ts b/backend/src/lib/convert/ocrRunner.ts
+index 7814273..186eed3 100644
+--- a/backend/src/lib/convert/ocrRunner.ts
++++ b/backend/src/lib/convert/ocrRunner.ts
+@@ -23,6 +23,7 @@ import fs from "fs";
+ import os from "os";
+ import path from "path";
+ import crypto from "crypto";
++import type { PDFDocumentProxy } from "pdfjs-dist";
+ 
+ /** Czy OCR jest skonfigurowany (env PATRON_OCR_CMD ustawiony). */
+ export function isOcrConfigured(): boolean {
+@@ -125,6 +126,59 @@ export async function runOcr(
+         );
+     }
+ 
++    // Tesseract accepts images, not PDF files. Other operator-selected OCR
++    // engines retain their native PDF/directory contract.
++    const command = tokenizeTemplate(template)[0] ?? "";
++    if (kind === "pdf" && /^tesseract(?:\.exe)?$/i.test(path.win32.basename(command))) {
++        return runTesseractPdf(buf, template);
++    }
++    return runOcrInput(buf, kind, filename, template);
++}
++
++async function runTesseractPdf(buf: Buffer, template: string): Promise<string> {
++    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs" as string) as {
++        getDocument: (options: unknown) => {
++            promise: Promise<PDFDocumentProxy>;
++            destroy: () => Promise<void>;
++        };
++    };
++    const { createCanvas } = await import("@napi-rs/canvas");
++    const task = pdfjs.getDocument({
++        data: Uint8Array.from(buf),
++        isEvalSupported: false,
++        standardFontDataUrl: path.join(path.dirname(require.resolve("pdfjs-dist/package.json")), "standard_fonts") + path.sep,
++    });
++    try {
++        const pdf = await task.promise;
++        const pages: string[] = [];
++        // Sequential pages bound memory; a large page never allocates more
++        // than 16 million pixels. Render and OCR stay entirely on this host.
++        for (let number = 1; number <= pdf.numPages; number++) {
++            const page = await pdf.getPage(number);
++            const original = page.getViewport({ scale: 1 });
++            const scale = Math.min(3, Math.sqrt(16_000_000 / (original.width * original.height)));
++            const viewport = page.getViewport({ scale });
++            const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
++            try {
++                await page.render({
++                    canvasContext: canvas.getContext("2d") as unknown as Parameters<typeof page.render>[0]["canvasContext"],
++                    viewport,
++                }).promise;
++                const text = await runOcrInput(canvas.toBuffer("image/png"), "image", `page-${number}.png`, template);
++                pages.push(`[Page ${number}]\n${text}`);
++            } finally {
++                page.cleanup();
++                canvas.width = 1;
++                canvas.height = 1;
++            }
++        }
++        return pages.join("\n\n");
++    } finally {
++        await task.destroy();
++    }
++}
++
++async function runOcrInput(buf: Buffer, kind: "image" | "pdf", filename: string, template: string): Promise<string> {
+     const work = fs.mkdtempSync(path.join(os.tmpdir(), "patron-ocr-"));
+     const inputPath = path.join(work, `in-${crypto.randomUUID()}${tmpExt(kind, filename)}`);
+     const outDir = path.join(work, "out");
+diff --git a/backend/src/lib/documentIngest.ts b/backend/src/lib/documentIngest.ts
+index 3d6057b..113720b 100644
+--- a/backend/src/lib/documentIngest.ts
++++ b/backend/src/lib/documentIngest.ts
+@@ -303,14 +303,13 @@ export async function ingestDocument(
+     // blocked => bajty NIE trafiaja do storage (return przed uploadFile).
+     // ADR-0074: konwersja wejscia -> Markdown przez silnik konwersji. Zachowawcze
+     // dla pdf/docx (te same extractPdfText/extractDocxBodyText), a skany-PDF bez
+-    // warstwy tekstu i obrazy ida przez OCR (Chandra, lokalnie). Best-effort:
+-    // blad konwersji/OCR nie wywala ingestu (dokument utrwalony, detektory binarne
+-    // dzialaja na buforze niezaleznie).
+-    // ADR-0156: PDF otwierany JEDEN raz. Liczba stron i zakladki pochodza z tego
++    // warstwy tekstu i obrazy ida przez OCR lokalnie. Blad lub pusty wynik OCR
++    // daje jawne 422 po skanie binarnym; nie oznaczamy nieczytelnego skanu ready.
++    // ADR-0156: tekstowy PDF otwierany JEDEN raz. Liczba stron i zakladki pochodza z tego
+     // samego `PDFDocumentProxy` co tekst; wczesniej byly dwa dodatkowe pelne
+     // `getDocument()` na tym samym buforze. Wynik lapiemy w punkcie wstrzykniecia,
+     // zeby przetrwal wyjatek z galezi OCR (skan bez warstwy tekstu ma strony,
+-    // choc konwersja moze sie nie udac).
++    // choc konwersja moze sie nie udac). Tesseract dodatkowo renderuje skany.
+     let scanText = "";
+     // Uchwyt, nie `let` - przypisanie z domkniecia ponizej; TS nie sledzi zapisow
+     // przez domkniecie i zawezilby zmienna do `null`.
+@@ -374,6 +373,28 @@ export async function ingestDocument(
+       };
+     }
+ 
++    // A failed OCR call or marker-only result must not silently create a
++    // ready, unindexed scan. Keep the audited attempt, without storing bytes.
++    if ((suffix === "pdf" || IMAGE_TYPES.has(suffix)) &&
++        !scanText.replace(/\[Page \d+\]/g, "").trim()) {
++      await db
++        .from("documents")
++        .update({
++          status: "error",
++          security_status: outcome.securityStatus,
++          security_report_id: scan.reportId,
++        })
++        .eq("id", docId);
++      return {
++        httpStatus: 422,
++        documentId: docId,
++        body: {
++          detail: "Nie udalo sie odczytac tekstu dokumentu przez OCR. " +
++            "Sprawdz czytelnosc skanu i konfiguracje OCR, a nastepnie wgraj plik ponownie. " +
++            "Dokument nie zostal zindeksowany.",
++        },
++      };
++    }
+     // R-TI-03: `.doc` bez odczytanego tekstu NIE moze byc "ready" - nie trafi do
+     // indeksu, czat i tabular go nie zobacza, a mecenas nie ma jak sie o tym
+     // dowiedziec. Jawny blad (status "error" widoczny na liscie dokumentow +
+diff --git a/backend/src/lib/convert/ocrRunner.pdf.test.ts b/backend/src/lib/convert/ocrRunner.pdf.test.ts
+new file mode 100644
+index 0000000..37d1751
+--- /dev/null
++++ b/backend/src/lib/convert/ocrRunner.pdf.test.ts
+@@ -0,0 +1,89 @@
++import { EventEmitter } from "node:events";
++import fs from "node:fs";
++import { PassThrough } from "node:stream";
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { runOcr } from "./ocrRunner";
++
++// The external image-only OCR engine is replaced; PDF parsing, rasterisation,
++// temporary files and page provenance all run through the production code.
++const engine = vi.hoisted(() => ({ paths: [] as string[], failOnPage: 0 }));
++vi.mock("child_process", () => ({
++  spawn: (_command: string, args: string[]) => {
++    const child = new EventEmitter() as EventEmitter & {
++      stdout: PassThrough;
++      stderr: PassThrough;
++    };
++    child.stdout = new PassThrough();
++    child.stderr = new PassThrough();
++    const input = args[0]!;
++    engine.paths.push(input);
++    const number = engine.paths.length;
++    queueMicrotask(async () => {
++      try {
++        const bytes = fs.readFileSync(input);
++        if (bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
++          throw new Error("Image-only OCR cannot read PDF input");
++        }
++        if (number === engine.failOnPage) throw new Error("OCR engine failed");
++        const { createCanvas, loadImage } = await import("@napi-rs/canvas");
++        const image = await loadImage(bytes);
++        const canvas = createCanvas(image.width, image.height);
++        const context = canvas.getContext("2d");
++        context.drawImage(image, 0, 0);
++        const [red, , blue] = context.getImageData(10, 10, 1, 1).data;
++        child.stdout.end(red! > blue! ? "Red page" : "Blue page");
++        child.emit("close", 0);
++      } catch (error) {
++        child.stderr.end(error instanceof Error ? error.message : String(error));
++        child.emit("close", 1);
++      }
++    });
++    return child;
++  },
++}));
++
++function twoPageScan(): Buffer {
++  const objects = [
++    "<< /Type /Catalog /Pages 2 0 R >>",
++    "<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>",
++    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>",
++    "<< /Length 29 >>\nstream\nq 1 0 0 rg 0 0 100 100 re f Q\nendstream",
++    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 6 0 R >>",
++    "<< /Length 29 >>\nstream\nq 0 0 1 rg 0 0 100 100 re f Q\nendstream",
++  ];
++  let data = "%PDF-1.4\n";
++  const offsets = [0];
++  for (const [index, object] of objects.entries()) {
++    offsets.push(Buffer.byteLength(data));
++    data += `${index + 1} 0 obj\n${object}\nendobj\n`;
++  }
++  const xref = Buffer.byteLength(data);
++  data += `xref\n0 7\n0000000000 65535 f \n`;
++  data += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
++  data += `trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
++  return Buffer.from(data);
++}
++
++afterEach(() => {
++  vi.unstubAllEnvs();
++  engine.paths = [];
++  engine.failOnPage = 0;
++});
++
++describe("Tesseract scanned PDF input", () => {
++  it("renders every page to an image and preserves ordered page markers", async () => {
++    vi.stubEnv("PATRON_OCR_CMD", '"C:\\Program Files\\Tesseract-OCR\\tesseract.exe" {input} stdout -l pol');
++    const text = await runOcr(twoPageScan(), "pdf", "scan.pdf");
++    expect(text).toBe("[Page 1]\nRed page\n\n[Page 2]\nBlue page");
++    expect(engine.paths).toHaveLength(2);
++    expect(engine.paths.every((file) => !fs.existsSync(file))).toBe(true);
++  });
++
++  it("rejects a failed page instead of returning a partial document", async () => {
++    vi.stubEnv("PATRON_OCR_CMD", "tesseract {input} stdout -l eng");
++    engine.failOnPage = 2;
++    await expect(runOcr(twoPageScan(), "pdf", "scan.pdf")).rejects.toThrow(/OCR/);
++    expect(engine.paths).toHaveLength(2);
++    expect(engine.paths.every((file) => !fs.existsSync(file))).toBe(true);
++  });
++});
+diff --git a/backend/src/lib/documentIngest.ocr.test.ts b/backend/src/lib/documentIngest.ocr.test.ts
+new file mode 100644
+index 0000000..9e5bb38
+--- /dev/null
++++ b/backend/src/lib/documentIngest.ocr.test.ts
+@@ -0,0 +1,70 @@
++import fs from "node:fs";
++import os from "node:os";
++import path from "node:path";
++import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
++
++const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "patron-ingest-ocr-test-"));
++let ingest: typeof import("./documentIngest");
++let connection: typeof import("./db/sqlite-connection");
++let queue: typeof import("./retrieval/index-queue");
++let db: ReturnType<typeof import("./supabase").createServerSupabase>;
++const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGiwAAAAASUVORK5CYII=", "base64");
++
++function blankPdf(): Buffer {
++  const objects = [
++    "<< /Type /Catalog /Pages 2 0 R >>",
++    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
++    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> >>",
++  ];
++  let data = "%PDF-1.4\n";
++  const offsets = [0];
++  objects.forEach((object, index) => {
++    offsets.push(Buffer.byteLength(data));
++    data += `${index + 1} 0 obj\n${object}\nendobj\n`;
++  });
++  const xref = Buffer.byteLength(data);
++  data += "xref\n0 4\n0000000000 65535 f \n";
++  data += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
++  return Buffer.from(data + `trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
++}
++
++beforeAll(async () => {
++  process.env.PATRON_DB_BACKEND = "sqlite";
++  process.env.PATRON_DISABLE_VEC = "1";
++  process.env.PATRON_STORAGE = "fs";
++  process.env.PATRON_DB_PATH = path.join(temporary, "test.db");
++  process.env.PATRON_STORAGE_DIR = path.join(temporary, "storage");
++  connection = await import("./db/sqlite-connection");
++  connection.getDb();
++  ingest = await import("./documentIngest");
++  queue = await import("./retrieval/index-queue");
++  db = (await import("./supabase")).createServerSupabase();
++}, 60_000);
++
++afterEach(() => vi.unstubAllEnvs());
++afterAll(async () => {
++  await queue.flushIndexQueue();
++  connection.closeDb();
++  fs.rmSync(temporary, { recursive: true, force: true });
++});
++
++describe("unreadable OCR uploads", () => {
++  it.each([
++    ["engine-failure", "process.exit(3)", "png", image],
++    ["empty-output", "process.stdout.write('')", "png", image],
++    ["page-markers-only", "process.stdout.write('[Page 1]')", "pdf", blankPdf()],
++  ] as const)("reports %s instead of storing a ready document", async (name, command, extension, content) => {
++    vi.stubEnv("PATRON_OCR_CMD", `"${process.execPath}" -e "${command}" {input}`);
++    const filename = `diagnostic-${name}.${extension}`;
++    const result = await ingest.ingestDocument({
++      content, filename, userId: "ocr-test", projectId: null, db,
++    });
++    expect(result.httpStatus).toBe(422);
++    expect(result.body).toMatchObject({ detail: expect.stringMatching(/OCR|odczytac/) });
++    const sql = connection.getDb();
++    const document = sql.prepare("select id, status from documents where filename = ?").get(filename) as { id: string; status: string };
++    expect(document.status).toBe("error");
++    expect(sql.prepare("select count(*) as n from document_versions where document_id = ?").get(document.id)).toEqual({ n: 0 });
++    expect(sql.prepare("select count(*) as n from doc_chunks where document_id = ?").get(document.id)).toEqual({ n: 0 });
++  });
++});

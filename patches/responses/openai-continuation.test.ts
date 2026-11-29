@@ -1,0 +1,81 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { streamOpenAI } from "./openai";
+
+function sse(events: unknown[]): Response {
+    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+        headers: { "Content-Type": "text/event-stream" },
+    });
+}
+const reasoning = { type: "reasoning", id: "r1", summary: [], encrypted_content: "opaque-test" };
+const call = { type: "function_call", id: "fc1", call_id: "c1", name: "lookup", arguments: "{}", status: "completed" };
+const first = () => sse([
+    { type: "response.created", response: { id: "resp1" } },
+    { type: "response.output_item.done", item: reasoning },
+    { type: "response.output_item.done", item: call },
+    { type: "response.completed", response: { id: "resp1", usage: { input_tokens: 100, output_tokens: 12 } } },
+]);
+const final = () => sse([
+    { type: "response.created", response: { id: "resp2" } },
+    { type: "response.output_text.delta", delta: "Answer" },
+    { type: "response.completed", response: { id: "resp2", usage: { input_tokens: 140, output_tokens: 8 } } },
+]);
+const missing = () => new Response(JSON.stringify({ error: { code: "previous_response_not_found" } }), { status: 400 });
+function params() {
+    return {
+        model: "gpt-6.2-astra", systemPrompt: "Use the supplied records.",
+        messages: [{ role: "user" as const, content: "Find record" }],
+        apiKeys: { openai: "synthetic-test-key" },
+        tools: [{ type: "function" as const, function: { name: "lookup", description: "Find a record", parameters: {} } }],
+        runTools: vi.fn(async () => [{ tool_use_id: "c1", content: "Record 7" }]),
+    };
+}
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Responses tool continuation", () => {
+    it("replays the complete native transcript only when prior response state is missing", async () => {
+        const requests: Record<string, unknown>[] = [];
+        const replies = [first(), missing(), final()];
+        vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+            requests.push(JSON.parse(init.body));
+            return replies.shift()!;
+        }));
+        const p = params();
+        const result = await streamOpenAI(p);
+        expect(p.runTools).toHaveBeenCalledTimes(1);
+        expect(requests).toHaveLength(3);
+        expect(requests[1].previous_response_id).toBe("resp1");
+        expect(requests[2].previous_response_id).toBeUndefined();
+        expect(requests[2].instructions).toBe(p.systemPrompt);
+        expect(requests[2].input).toEqual([
+            ...p.messages, reasoning, call,
+            { type: "function_call_output", call_id: "c1", output: "Record 7" },
+        ]);
+        expect(requests.every(request => request.model === p.model)).toBe(true);
+        expect(result).toEqual({ fullText: "Answer", stopReason: "complete", usage: { promptTokens: 240, completionTokens: 20, costUsd: null } });
+    });
+
+    it("retains normal provider state when available and aggregates each response usage once", async () => {
+        const requests: Record<string, unknown>[] = [];
+        const replies = [first(), final()];
+        vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+            requests.push(JSON.parse(init.body));
+            return replies.shift()!;
+        }));
+        const result = await streamOpenAI(params());
+        expect(requests).toHaveLength(2);
+        expect(requests[1].input).toEqual([{ type: "function_call_output", call_id: "c1", output: "Record 7" }]);
+        expect(requests[1].previous_response_id).toBe("resp1");
+        expect(result.usage).toEqual({ promptTokens: 240, completionTokens: 20, costUsd: null });
+    });
+
+    it("does not retry unrelated errors or execute tools again", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(first()).mockResolvedValueOnce(
+            new Response(JSON.stringify({ error: { code: "invalid_api_key" } }), { status: 401 }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+        const p = params();
+        await expect(streamOpenAI(p)).rejects.toThrow("401");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(p.runTools).toHaveBeenCalledTimes(1);
+    });
+});

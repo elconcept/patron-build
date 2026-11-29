@@ -8,7 +8,8 @@ Public build and orchestration recipes for the official [Patron upstream](https:
 - Keep deployment reproducible; resolve exact source commits for each image pair.
 - Minimum packaging changes: Node 22, native build dependencies and frontend workflow import.
 - Web frontend uses the current browser origin for the gateway; desktop and SSR retain upstream URL defaults.
-- Required minimal provider compatibility: runtime `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL`. Preserve upstream API formats, model IDs, streaming, tool calls and provider logic. No global fetch interception.
+- Runtime provider bases cover OpenAI, Anthropic, Google and OpenRouter. Preserve native API formats, streaming, tool calls and cloud classification; route model aliases at the gateway. No global fetch interception.
+- Server-mode governance requests carry the current authenticated session. Local OCR includes Polish/English Tesseract and scanned-PDF rendering; multilingual E5 embeddings remain local.
 - Use standard GitHub-hosted runners and WUD on the deployment host. No dedicated updater container.
 
 ## Setup
@@ -37,14 +38,23 @@ The images are `<namespace>/patron:backend-latest` and `<namespace>/patron:front
 ```dotenv
 OPENAI_BASE_URL=http://gateway:20128/v1
 ANTHROPIC_BASE_URL=http://gateway:20128
+GOOGLE_GEMINI_BASE_URL=http://gateway:20128
+OPENROUTER_BASE_URL=http://gateway:20128/v1
 OPENAI_API_KEY=<gateway-key>
 ANTHROPIC_API_KEY=<gateway-key>
+GEMINI_API_KEY=<gateway-key>
+OPENROUTER_API_KEY=<gateway-key-if-enabled>
 ```
 
-OpenAI uses `/v1/responses`; Anthropic SDK appends `/v1/messages`. If the variables are absent, official endpoints remain the defaults. Configure any required routing/model aliases at the gateway, not in Patron. The patch is applied only to a temporary checkout during the build; review it if upstream changes these provider implementations.
+OpenAI uses `/v1/responses`; Anthropic SDK appends `/v1/messages`; Google appends `/v1beta/models/...`; OpenRouter uses the gateway's `/v1/chat/completions`. If the variables are absent, official endpoints remain the defaults. Configure routing/model aliases at the gateway, not in Patron. Configured bases apply to all requests for that provider, with operator gateway keys taking precedence over per-user keys. The patch is applied only to a temporary checkout during the build; review it if upstream changes these provider implementations. See [provider configuration](docs/provider-configuration.md) for the native model catalog and validation requirements.
 
 ## Build
 
 Run `bash scripts/build.sh` on amd64 Linux with Docker, Git, Node and Bash. Without publishing enabled, harmless dummy frontend settings are used. The Actions summary contains the source revisions; no public release of application images or source archives is required for the private deployment. Upstream retains its AGPL-3.0-only license and notices; the seven connectors retain their own licenses.
 
 See [tasks](tasks/README.md).
+
+See [storage and retrieval](docs/storage-and-retrieval.md) for private S3 I/O,
+public signed downloads and the persistent local retrieval index used in server
+mode. The [deployment repair plan](docs/superpowers/plans/2026-11-29-patron-deployment-parity.md)
+tracks the web, Windows, routing and document-processing changes.

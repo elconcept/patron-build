@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { stripTypeScriptTypes } from "node:module";
+const root = path.resolve(process.argv[2] || "");
+if (!process.argv[2]) throw new Error("Usage: node --experimental-vm-modules verify-model-catalog.mjs UPSTREAM_DIR");
+const backend = fs.readFileSync(path.join(root, "backend/src/lib/llm/models.ts"), "utf8");
+const frontend = fs.readFileSync(path.join(root, "frontend/src/app/components/assistant/ModelToggle.tsx"), "utf8");
+const module = new vm.SourceTextModule(stripTypeScriptTypes(backend));
+await module.link(() => { throw new Error("Unexpected runtime dependency"); });
+await module.evaluate();
+const models = module.namespace;
+const google = ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"];
+const openai = ["gpt-6.2-astra", "gpt-6-astra"];
+assert.deepEqual(Array.from(models.GEMINI_MAIN_MODELS), google);
+assert.deepEqual(Array.from(models.OPENAI_MAIN_MODELS), openai);
+const visible = [...frontend.matchAll(/\bid: "([^"]+)"/g)].map(m => m[1]);
+for (const id of [...google, ...openai]) {
+  assert.ok(visible.includes(id), `frontend missing ${id}`);
+  assert.equal(models.resolveModel(id, "FALLBACK"), id);
+}
+for (const [old, current] of Object.entries({
+  "gpt-5.5": "gpt-6.2-astra", "gpt-5.4-mini": "gpt-6-astra", "gpt-5.4-nano": "gpt-6-luna",
+  "gemini-3.1-pro-preview": "gemini-4-hydrogen", "gemini-3-flash-preview": "gemini-4-carbon",
+  "gemini-3.1-flash-lite-preview": "gemini-4-argon",
+})) {
+  assert.equal(models.resolveModel(old, "FALLBACK"), current);
+  assert.equal(models.providerForModel(current), models.providerForModel(old));
+  if (visible.includes(current)) assert.ok(frontend.includes(`"${old}": "${current}"`));
+}
+assert.equal(models.DEFAULT_MAIN_MODEL, "gemini-4-neon");
+assert.equal(models.DEFAULT_TITLE_MODEL, "gemini-4-argon");
+assert.equal(models.DEFAULT_TABULAR_MODEL, "gemini-4-carbon");
+assert.ok(frontend.includes('DEFAULT_MODEL_ID = "gemini-4-neon"'));
+assert.ok(visible.includes("openrouter/google/gemini-3-flash-preview"));
+assert.ok(visible.includes("openrouter/anthropic/claude-opus-5.5"));
+assert.deepEqual(Array.from(models.CLAUDE_MAIN_MODELS), ["claude-opus-5-5", "claude-sonnet-5-5"]);
+console.log("Model catalog verified: native choices, frontend/backend parity, same-provider legacy migration, auxiliary defaults, unchanged OpenRouter choices.");

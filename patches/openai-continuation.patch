@@ -1,0 +1,152 @@
+--- a/backend/src/lib/llm/openai.ts
++++ b/backend/src/lib/llm/openai.ts
+@@ -13,7 +13,10 @@
+ 
+ type ResponseInputItem =
+     | { role: "user" | "assistant"; content: string }
+-    | { type: "function_call_output"; call_id: string; output: string };
++    | { type: "function_call_output"; call_id: string; output: string }
++    | ResponseOutputItem;
++
++type ResponseOutputItem = { type: string; [key: string]: unknown };
+ 
+ type ResponseFunctionTool = {
+     type: "function";
+@@ -32,8 +35,13 @@
+ type ResponseStreamEvent = {
+     type?: string;
+     delta?: string;
+-    response?: { id?: string; output_text?: string };
+-    item?: ResponseFunctionCallItem;
++    response?: {
++        id?: string;
++        output_text?: string;
++        output?: ResponseOutputItem[];
++        usage?: { input_tokens?: number; output_tokens?: number };
++    };
++    item?: ResponseOutputItem;
+ };
+ 
+ function apiKey(override?: string | null): string {
+@@ -146,6 +154,10 @@
+             `OpenAI request failed (${response.status}): ${text || response.statusText}`,
+         );
+         (err as { status?: number }).status = response.status;
++        try {
++            const code = JSON.parse(text)?.error?.code;
++            if (typeof code === "string") (err as { code?: string }).code = code;
++        } catch { /* Preserve the original provider error for non-JSON bodies. */ }
+         throw err;
+     }
+ 
+@@ -168,22 +180,40 @@
+     const key = apiKey(apiKeys?.openai);
+     const responseTools = toResponseTools(tools);
+     let input = toResponseInput(params.messages);
++    const transcript: ResponseInputItem[] = [...input];
++    let stateless = false;
+     let previousResponseId: string | undefined;
+     let fullText = "";
++    let promptTokens: number | null = null;
++    let completionTokens: number | null = null;
+     const hasTools = responseTools.length > 0;
+ 
+     let stop: StopReason = "max_iterations";
+     for (let iter = 0; iter < maxIter; iter++) {
+-        const response = await createResponse({
++        const request = {
+             model,
+-            instructions: iter === 0 ? systemPrompt : undefined,
+-            input,
++            instructions: iter === 0 || stateless ? systemPrompt : undefined,
++            input: stateless ? transcript : input,
+             tools: responseTools,
+             stream: true,
+-            previousResponseId,
++            previousResponseId: stateless ? undefined : previousResponseId,
+             reasoningSummary: !!enableThinking,
+             apiKey: key,
+-        });
++        };
++        let response: Response;
++        try {
++            response = await createResponse(request);
++        } catch (error) {
++            const providerError = error as { status?: number; code?: string };
++            if (!request.previousResponseId ||
++                ![400, 404].includes(providerError.status ?? 0) ||
++                providerError.code !== "previous_response_not_found") throw error;
++            // Some compatible gateways do not retain Responses state. Replay
++            // completed native output + tool results, without rerunning tools.
++            stateless = true;
++            response = await createResponse({ ...request, input: transcript,
++                instructions: systemPrompt, previousResponseId: undefined });
++        }
+         if (!response.body) throw new Error("OpenAI response had no body");
+ 
+         const reader = response.body.getReader();
+@@ -193,6 +223,8 @@
+         let buffer = "";
+         let pendingText = "";
+         let sawReasoning = false;
++        const outputItems: ResponseOutputItem[] = [];
++        let iterUsage: { input_tokens?: number; output_tokens?: number } | undefined;
+         // Responses API konczy ucieta odpowiedz zdarzeniem "response.incomplete"
+         // (np. max_output_tokens) zamiast "response.completed".
+         let truncated = false;
+@@ -210,6 +242,11 @@
+                 if (event.response?.id) {
+                     previousResponseId = event.response.id;
+                 }
++                if (event.type === "response.completed" || event.type === "response.incomplete") {
++                    iterUsage = event.response?.usage;
++                    if (!outputItems.length && event.response?.output) outputItems.push(...event.response.output);
++                }
++                if (event.type === "response.output_item.done" && event.item) outputItems.push(event.item);
+ 
+                 if (
+                     event.type === "response.reasoning_summary_text.delta" &&
+@@ -235,7 +272,7 @@
+                     event.type === "response.output_item.added" &&
+                     event.item?.type === "function_call"
+                 ) {
+-                    const call = parseFunctionCall(event.item);
++                    const call = parseFunctionCall(event.item as ResponseFunctionCallItem);
+                     startedToolCallIds.add(call.id);
+                     callbacks.onToolCallStart?.(call);
+                 }
+@@ -244,7 +281,7 @@
+                     event.type === "response.output_item.done" &&
+                     event.item?.type === "function_call"
+                 ) {
+-                    const call = parseFunctionCall(event.item);
++                    const call = parseFunctionCall(event.item as ResponseFunctionCallItem);
+                     if (!startedToolCallIds.has(call.id)) {
+                         callbacks.onToolCallStart?.(call);
+                     }
+@@ -253,6 +290,8 @@
+             }
+         }
+ 
++        if (Number.isFinite(iterUsage?.input_tokens)) promptTokens = (promptTokens ?? 0) + iterUsage!.input_tokens!;
++        if (Number.isFinite(iterUsage?.output_tokens)) completionTokens = (completionTokens ?? 0) + iterUsage!.output_tokens!;
+         if (sawReasoning) callbacks.onReasoningBlockEnd?.();
+ 
+         if (!toolCalls.length || !runTools) {
+@@ -270,9 +309,13 @@
+             call_id: result.tool_use_id,
+             output: result.content,
+         }));
+-    }
+-
+-    return { fullText, stopReason: stop };
++        transcript.push(...outputItems, ...input);
++        if (!previousResponseId) stateless = true;
++    }
++
++    return { fullText, stopReason: stop,
++        usage: promptTokens !== null || completionTokens !== null
++            ? { promptTokens, completionTokens, costUsd: null } : undefined };
+ }
+ 
+ export async function completeOpenAIText(params: {

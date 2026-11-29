@@ -56,6 +56,13 @@ done
 # Patch only the temporary web checkout; fail before expensive Docker builds on drift.
 node "$root/scripts/configure-web-origin.mjs" "$work/patron"
 node --experimental-vm-modules "$root/scripts/verify-web-origin.mjs" "$work/patron"
+node "$root/scripts/configure-web-auth.mjs" "$work/patron"
+node --experimental-vm-modules "$root/scripts/verify-web-auth.mjs" "$work/patron"
+node "$root/scripts/configure-model-catalog.mjs" "$work/patron"
+node --experimental-vm-modules "$root/scripts/verify-model-catalog.mjs" "$work/patron"
+node "$root/scripts/configure-ocr.mjs" "$work/patron"
+node "$root/scripts/configure-storage.mjs" "$work/patron"
+node "$root/scripts/configure-server-retrieval.mjs" "$work/patron"
 # Build native modules on the same Node major and Debian family as the runtime.
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work node:22-bookworm bash -ec '
   for repo in mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eu-sparql mcp-eu-compliance mcp-eureka; do
@@ -72,7 +79,8 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -
 '
 # Apply the explicitly scoped, runtime provider URL compatibility patch.
 node "$root/scripts/configure-provider-urls.mjs" "$work/patron"
-node --experimental-strip-types "$root/scripts/verify-provider-routing.mjs" "$work/patron"
+node "$root/scripts/configure-provider-compat.mjs" "$work/patron"
+node --experimental-vm-modules "$root/scripts/verify-provider-routing.mjs" "$work/patron"
 # Include upstream notices in the images.
 for repo in "${repos[@]:1}"; do
   short=${repo#mcp-}
@@ -83,10 +91,12 @@ for repo in "${repos[@]:1}"; do
   done
 done
 bash "$root/scripts/prepare-dockerfiles.sh" "$work/patron"
+node "$root/scripts/configure-ocr-runtime.mjs" "$work/patron"
 labels=(--label "org.opencontainers.image.source=https://github.com/matematicsolutions/patron" --label "org.opencontainers.image.revision=$patron_sha" --label "org.opencontainers.image.version=$tag" --label "org.opencontainers.image.licenses=AGPL-3.0-only" --label "org.opencontainers.image.url=$source_url")
 docker build --platform linux/amd64 "${labels[@]}" -f "$work/patron/backend/Dockerfile.build" -t "$backend" "$work/patron/backend"
 docker build --platform linux/amd64 "${labels[@]}" -f "$work/patron/frontend/Dockerfile.build" --build-arg "NEXT_PUBLIC_API_BASE_URL=$api" --build-arg "NEXT_PUBLIC_SUPABASE_URL=$supabase" --build-arg "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=$anon" -t "$frontend" "$work/patron"
 # Verify runtime entry points, bundled connector manifests and Node's SQLite support.
 docker run --rm --entrypoint node "$backend" -e 'const fs=require("node:fs");const m=require("./mcp-servers.json");if(m.length!==7||!fs.existsSync("dist/index.js")||m.some(x=>!fs.existsSync(x.args[0])))process.exit(1);require("node:sqlite")'
+docker run --rm --mount "type=bind,src=$root/scripts/smoke-ocr.mjs,dst=/tmp/smoke-ocr.mjs,readonly" --entrypoint node "$backend" /tmp/smoke-ocr.mjs /app
 docker run --rm --entrypoint node "$frontend" -e 'const f=require("node:fs");if(!f.existsSync("server.js")||!f.existsSync(".next/static"))process.exit(1)'
 echo "Built both images: $tag"

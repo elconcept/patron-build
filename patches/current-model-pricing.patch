@@ -1,0 +1,40 @@
+--- a/backend/src/lib/llm/pricing.ts
++++ b/backend/src/lib/llm/pricing.ts
+@@ -45,12 +45,37 @@
+     prog: { powyzejTokenowWejscia: 100_000, inputPerMtokUsd: 0.5, outputPerMtokUsd: 2.5 },
+ };
+ 
++// Standard text-token estimates from the native provider price pages. These
++// exclude optional fast/regional tiers and cache discounts; actual cost wins.
++const OPENAI_CURRENT = "https://developers.openai.com/api/docs/pricing";
++const GOOGLE_CURRENT = "https://aistudio.google.com/docs/pricing";
++const AS_OF_1129 = "2026-11-29";
++function currentGptPrice(input: number, output: number): ModelPrice {
++    return { inputPerMtokUsd: input, outputPerMtokUsd: output,
++        source: OPENAI_CURRENT, asOf: AS_OF_1129,
++        prog: { powyzejTokenowWejscia: 272_000, inputPerMtokUsd: input * 2, outputPerMtokUsd: output * 1.5 } };
++}
++function carbonArgonPrice(): ModelPrice {
++    // Published introductory rates end November 30. Like the legacy table,
++    // this is a current-rate estimate, not a reconstruction of billing history.
++    const standard = Date.now() >= Date.parse("2026-12-01T00:00:00Z");
++    return { inputPerMtokUsd: standard ? 4 : 2, outputPerMtokUsd: standard ? 20 : 10,
++        source: GOOGLE_CURRENT, asOf: standard ? "2026-12-01" : AS_OF_1129 };
++}
++
+ /**
+  * Cennik per model (USD za 1 mln tokenow). Klucze to pelne id modelu z
+  * `models.ts`. Stawki z katalogu OpenRouter (per-token * 1e6). Tabela jest
+  * fallbackiem dla wywolan bez realnego `cost_usd` od dostawcy.
+  */
+ export const PRICING: Readonly<Record<string, ModelPrice>> = {
++    "gpt-6.2-astra": currentGptPrice(8, 40),
++    "gpt-6-astra": currentGptPrice(10, 50),
++    "gpt-6-luna": currentGptPrice(0.1, 0.5),
++    "gemini-4-hydrogen": { inputPerMtokUsd: 1.5, outputPerMtokUsd: 7.5, source: GOOGLE_CURRENT, asOf: AS_OF_1129 },
++    "gemini-4-neon": { inputPerMtokUsd: 3, outputPerMtokUsd: 15, source: GOOGLE_CURRENT, asOf: AS_OF_1129 },
++    get "gemini-4-carbon"() { return carbonArgonPrice(); },
++    get "gemini-4-argon"() { return carbonArgonPrice(); },
+     // Claude 5.5 - id natywne (myslniki) i ogon sluga OpenRoutera (kropki): pricingKey
+     // nie normalizuje kropek do myslnikow (to psuloby "gpt-5.5"), wiec oba klucze.
+     "claude-opus-5-5": { inputPerMtokUsd: 4, outputPerMtokUsd: 20, source: ANTHROPIC, asOf: AS_OF_1008 },

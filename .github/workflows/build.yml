@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/build.yml'
       - 'scripts/**'
+      - 'patches/**'
   workflow_dispatch:
   schedule:
     - cron: '27 4 * * *'

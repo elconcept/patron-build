@@ -2,15 +2,62 @@
 
 The images use Patron's provider adapters. No JavaScript bind mount is required.
 
-OpenAI-compatible gateways can be configured with `OPENAI_BASE_URL` (including
-`/v1`) and `OPENAI_MODEL_MAP_JSON` (a JSON object from Patron model IDs to
-gateway model IDs). These settings apply only when a request uses the same key
-as `OPENAI_API_KEY`. Requests with a different user key retain OpenAI's normal
-endpoint and model ID. Unmapped models keep their original ID.
+| Provider | Environment variable | Example base | Appended endpoint |
+| --- | --- | --- | --- |
+| OpenAI | `OPENAI_BASE_URL` | `https://gateway.example/v1` | `/responses` |
+| Anthropic | `ANTHROPIC_BASE_URL` | `https://gateway.example` | SDK: `/v1/messages` |
+| Google | `GOOGLE_GEMINI_BASE_URL` | `https://gateway.example` | SDK: `/v1beta/models/...` |
+| OpenRouter | `OPENROUTER_BASE_URL` | `https://gateway.example/v1` | `/chat/completions`; optional `/credits` |
 
-`ANTHROPIC_BASE_URL` uses the server root, without `/v1/messages`, and applies
-only to the configured `ANTHROPIC_API_KEY`. Other user keys retain Anthropic's
-normal endpoint.
+`GEMINI_BASE_URL` is also accepted when `GOOGLE_GEMINI_BASE_URL` is absent.
+Trailing slashes are removed for the raw HTTP adapters. SDK bases are origins,
+without the native version or request path. Unconfigured bases preserve the
+provider's normal endpoint.
 
-All endpoint values, model aliases and provider credentials belong in runtime
-configuration. The recipe contains no deployment-specific values.
+Configured bases apply to all requests for that provider. Set the matching
+`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, and, when enabled,
+`OPENROUTER_API_KEY` to credentials issued by the gateway. Upstream Patron gives
+these server keys precedence over encrypted per-user keys. Provider-issued
+credentials belong at the gateway, not in a client configured for the gateway.
+
+Patron forwards native model IDs unchanged. Configure aliases and account/model
+routing at the gateway; the old `OPENAI_MODEL_MAP_JSON` setting is no longer used.
+The refreshed native catalog contains GPT-6.2 Astra, GPT-6 Astra, and all four
+Gemini 4 variants. Saved retired native choices migrate within the same provider.
+Claude 5.5 and the existing OpenRouter list remain unchanged. Auxiliary defaults
+use Gemini 4 Argon for titles and Carbon for tabular review.
+
+Responses tool loops first use the provider's normal `previous_response_id`.
+If the gateway explicitly returns `previous_response_not_found` with HTTP 400 or
+404, the adapter resends the complete native transcript, including completed
+output items and tool results, and continues without stored response state.
+It does not execute the tools a second time or retry unrelated provider errors.
+Streamed token usage is accumulated across successful iterations.
+
+The new native IDs have standard text-token estimates from the
+[OpenAI price list](https://developers.openai.com/api/docs/pricing) and
+[Google price list](https://aistudio.google.com/docs/pricing), checked on
+2026-11-29. The GPT long-context multiplier and Google's published December 1
+Carbon/Argon price transition are represented. These are current-rate estimates,
+not historical invoices or negotiated gateway prices; reported actual costs take
+precedence. The existing case budget includes measured usage of the new models.
+The upstream audit records a tool loop's aggregate tokens, so the long-context
+threshold is evaluated against that aggregate and can overestimate a long loop
+whose individual requests each remain below the threshold.
+
+The web frontend forwards the authenticated Supabase Bearer session to protected
+operational APIs. The backend's authorization and audit controls are unchanged.
+Document OCR and multilingual E5 embeddings run locally. Docker includes Polish
+and English Tesseract data; scanned PDFs are rendered to images before Tesseract.
+
+All endpoint values, routing maps, and credentials belong in runtime configuration.
+The recipe contains no private deployment values. Verification must include native
+streaming, Responses tool continuation, real scanned-PDF OCR, and document retrieval.
+
+For the PATRON 1.4.0 Windows release, `scripts/windows-maintenance.mjs` packages
+the compiled backend changes and updates the two existing model-picker bundles.
+Apply it with the application stopped and the explicit Electron profile path.
+Only the HTTP and code caches are invalidated so immutable chunk URLs reload;
+the database, cookies, sessions and local storage are preserved. An official
+desktop application update can replace these installed maintenance files, so
+recheck compatibility before reapplying the recipe to a later release.

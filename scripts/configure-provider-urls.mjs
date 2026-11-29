@@ -3,50 +3,32 @@ import path from "node:path";
 
 const root = process.argv[2];
 if (!root) throw new Error("Usage: node configure-provider-urls.mjs UPSTREAM_DIR");
-
+const changes = new Map();
 function replaceOnce(relative, before, after) {
   const file = path.join(root, relative);
-  const original = fs.readFileSync(file, "utf8");
+  const original = changes.get(file) ?? fs.readFileSync(file, "utf8");
   if (original.includes(after)) return;
-  if (original.split(before).length !== 2) {
-    throw new Error("Provider implementation changed upstream: " + relative + "; inspect whether native base URL support is available");
-  }
-  fs.writeFileSync(file, original.replace(before, () => after));
+  if (original.split(before).length !== 2) throw new Error("Provider implementation changed upstream: " + relative);
+  changes.set(file, original.replace(before, () => after));
 }
 
-// Runtime endpoint and aliases apply only to the server's configured key.
-// A user-supplied key keeps the original provider endpoint and model ID.
-replaceOnce(
-  "backend/src/lib/llm/openai.ts",
+// Provider formats, model IDs and cloud classification stay native. The gateway
+// owns all model aliases. Configured endpoints apply to every request, including
+// per-user keys; server-supplied gateway keys already take precedence upstream.
+replaceOnce("backend/src/lib/llm/openai.ts",
   'const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";',
-  `const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
-const OPENAI_CONFIGURED_URL = (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\\/+$/, "") + "/responses";
-const OPENAI_MODEL_MAP: Record<string, string> = (() => {
-    const value: unknown = JSON.parse(process.env.OPENAI_MODEL_MAP_JSON || "{}");
-    if (!value || typeof value !== "object" || Array.isArray(value) ||
-        Object.values(value).some((alias) => typeof alias !== "string" || !alias.trim())) {
-        throw new Error("OPENAI_MODEL_MAP_JSON must be an object of nonempty model aliases");
-    }
-    return value as Record<string, string>;
-})();
-function useConfiguredOpenAI(key: string): boolean {
-    return !!process.env.OPENAI_BASE_URL?.trim() && key === process.env.OPENAI_API_KEY?.trim();
-}`
-);
-replaceOnce(
-  "backend/src/lib/llm/openai.ts",
-  'const response = await fetch(OPENAI_RESPONSES_URL, {',
-  'const response = await fetch(useConfiguredOpenAI(params.apiKey) ? OPENAI_CONFIGURED_URL : OPENAI_RESPONSES_URL, {'
-);
-replaceOnce(
-  "backend/src/lib/llm/openai.ts",
-  'body: JSON.stringify({\n            model: params.model,',
-  'body: JSON.stringify({\n            model: useConfiguredOpenAI(params.apiKey) ? (OPENAI_MODEL_MAP[params.model] || params.model) : params.model,'
-);
-
-// The Anthropic SDK adds /v1/messages itself. Preserve direct BYOK requests.
-replaceOnce(
-  "backend/src/lib/llm/claude.ts",
+  'const OPENAI_RESPONSES_URL = (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\\/+$/, "") + "/responses";');
+replaceOnce("backend/src/lib/llm/openrouter.ts",
+  'const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";',
+  'const OPENROUTER_BASE_URL = (process.env.OPENROUTER_BASE_URL?.trim() || "https://openrouter.ai/api/v1").replace(/\\/+$/, "");\nconst OPENROUTER_URL = OPENROUTER_BASE_URL + "/chat/completions";');
+replaceOnce("backend/src/lib/llm/openrouter.ts",
+  'const OPENROUTER_CREDITS_URL = "https://openrouter.ai/api/v1/credits";',
+  'const OPENROUTER_CREDITS_URL = OPENROUTER_BASE_URL + "/credits";');
+replaceOnce("backend/src/lib/llm/claude.ts",
   'return new Anthropic({ apiKey: apiKeyValue });',
-  'return new Anthropic({ apiKey: apiKeyValue, baseURL: apiKeyValue === process.env.ANTHROPIC_API_KEY?.trim() ? (process.env.ANTHROPIC_BASE_URL?.trim() || undefined) : undefined });'
-);
+  'return new Anthropic({ apiKey: apiKeyValue, baseURL: process.env.ANTHROPIC_BASE_URL?.trim() || undefined });');
+replaceOnce("backend/src/lib/llm/gemini.ts",
+  'return new GoogleGenAI({ apiKey: apiKey(override) });',
+  'return new GoogleGenAI({ apiKey: apiKey(override), httpOptions: { baseUrl: process.env.GOOGLE_GEMINI_BASE_URL?.trim() || process.env.GEMINI_BASE_URL?.trim() || undefined } });');
+for (const [file, content] of changes) fs.writeFileSync(file, content);
+console.log("Configured native provider endpoint overrides (" + changes.size + " files).");
