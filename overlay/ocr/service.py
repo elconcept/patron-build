@@ -18,6 +18,7 @@ import re
 import sqlite3
 import sys
 import threading
+import warnings
 
 from PIL import Image, ImageSequence
 from pypdf import PdfReader, PdfWriter
@@ -237,9 +238,14 @@ def serve(bridge, token, address='0.0.0.0', port=8097):
 def main():
     skill = Path(os.environ.get('ADI_SKILL_DIR', '/private-skill'))
     sys.path.insert(0, str(skill / 'scripts'))
-    import adi_convert
-    import azure_credentials
-    client = adi_convert.AzureClient(azure_credentials.AZURE_ENDPOINT, azure_credentials.AZURE_API_KEY)
+    try:
+        # Warnings from private imports can include the source line containing a credential.
+        with warnings.catch_warnings(action='ignore'):
+            import adi_convert
+            import azure_credentials
+            client = adi_convert.AzureClient(azure_credentials.AZURE_ENDPOINT, azure_credentials.AZURE_API_KEY)
+    except (Exception, SystemExit):
+        raise SystemExit('OCR private converter or Azure credentials could not be initialized.') from None
     bridge = Bridge(os.environ.get('ADI_DATA_DIR', '/data'), adi_convert, client)
     token = Path(os.environ.get('ADI_TOKEN_FILE', '/run/secrets/ocr-token')).read_text().strip()
     serve(bridge, token, port=int(os.environ.get('PORT', '8097')))

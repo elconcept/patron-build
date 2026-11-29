@@ -1,0 +1,105 @@
+{
+  "name": "patron-overlay",
+  "private": true,
+  "schemaVersion": 1,
+  "modules": [
+    {
+      "id": "docker",
+      "runtime": "Bash, Docker and Node.js 22 for the build; Node.js and flock in the scoped WUD runtime",
+      "runtimeFiles": [
+        "overlay/docker/apply-overlays.mjs",
+        "overlay/docker/bootstrap.mjs",
+        "overlay/docker/build-pair.sh",
+        "overlay/docker/overlays.mjs",
+        "overlay/docker/publish-state.mjs",
+        "overlay/docker/reconcile.mjs",
+        "scripts/build.sh",
+        "scripts/publish.sh"
+      ],
+      "entrypoints": {
+        "build": "bash scripts/build.sh",
+        "publish": "bash scripts/publish.sh",
+        "configureWud": "overlay/docker/bootstrap.mjs#wudEnvironment",
+        "superviseWud": "overlay/docker/bootstrap.mjs#wudSupervisorCommand",
+        "reconcile": "overlay/docker/reconcile.mjs#run"
+      },
+      "health": {
+        "type": "status-file",
+        "directoryVariable": "PATRON_UPDATE_STATE_DIR",
+        "filename": "state.json"
+      },
+      "privateInputs": ["Publishing and scoped WUD registry authentication", "Application environment and persistent state"]
+    },
+    {
+      "id": "windows",
+      "runtime": "Windows PowerShell and a user-installed Node.js runtime alongside official Patron",
+      "runtimeFiles": [
+        "overlay/windows/bootstrap.cjs",
+        "overlay/windows/controller.cjs",
+        "overlay/windows/engine.cjs",
+        "overlay/windows/install.ps1",
+        "overlay/windows/lock.cjs",
+        "overlay/windows/migrate-config.cjs",
+        "overlay/windows/privacy.ps1",
+        "overlay/windows/recipes.json",
+        "overlay/windows/runtime.cjs",
+        "overlay/windows/ui.cjs",
+        "overlay/ocr/relay.cjs"
+      ],
+      "entrypoints": {
+        "install": "overlay/windows/install.ps1",
+        "start": "node overlay/windows/controller.cjs start",
+        "watch": "node overlay/windows/controller.cjs watch"
+      },
+      "health": {
+        "type": "command",
+        "command": "node controller.cjs status",
+        "workingDirectory": "Installed overlay directory"
+      },
+      "privateInputs": ["Installed Patron and its user profile", "External overlay.env and config.json"]
+    },
+    {
+      "id": "ocr",
+      "runtime": "Python 3.12 for the Azure ADI service; Node.js for the Patron relay",
+      "runtimeFiles": [
+        "overlay/ocr/start.py",
+        "overlay/ocr/service.py",
+        "overlay/ocr/requirements.txt",
+        "overlay/ocr/relay.cjs"
+      ],
+      "entrypoints": {
+        "service": "python overlay/ocr/start.py",
+        "relay": "node overlay/ocr/relay.cjs {input}"
+      },
+      "health": {
+        "type": "http",
+        "port": 8097,
+        "path": "/health"
+      },
+      "privateInputs": [
+        "ADI_SKILL_DIR with scripts/adi_convert.py and scripts/azure_credentials.py",
+        "ADI_TOKEN_FILE shared with the relay through PATRON_OCR_SERVICE_TOKEN_FILE or PATRON_OCR_SERVICE_TOKEN",
+        "Relay endpoint through PATRON_OCR_SERVICE_URL",
+        "Persistent ADI_RUNTIME_DIR and ADI_DATA_DIR for dependencies, cache and page ledger"
+      ]
+    },
+    {
+      "id": "free-pool",
+      "runtime": "Node.js with built-in fetch",
+      "runtimeFiles": ["scripts/refresh-gateway-free-pool.cjs"],
+      "entrypoints": {
+        "watch": "node scripts/refresh-gateway-free-pool.cjs --watch",
+        "selfTest": "node scripts/refresh-gateway-free-pool.cjs --self-test"
+      },
+      "health": {
+        "type": "status-file",
+        "directoryVariable": "PATRON_ROUTING_DIR",
+        "filename": "free-pool-status.json"
+      },
+      "privateInputs": [
+        "OMNIROUTE_ORIGIN and scoped authentication",
+        "Persistent PATRON_ROUTING_DIR with the existing manifest.json"
+      ]
+    }
+  ]
+}

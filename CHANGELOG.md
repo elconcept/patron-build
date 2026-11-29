@@ -35,3 +35,14 @@ Status: preparation only; the original application services and data remain in p
 - Prepared a unified overlay package and file-based OCR startup. Independent review identified malformed-token and private-module exception paths that could expose credentials; fixes and focused regression tests are required before acceptance/publication of that runtime.
 - Completed the [MCP decision/configuration guide](docs/mcp-decisions-and-servers.md). The current `eu-sparql` review is a confirmed input/output-description heuristic false positive; no approval or policy change was performed.
 - Completed [Gemini embedding impact research](docs/research/2026-11-29-gemini-embedding-overlay.md). It covers native OmniRoute support, SQLite vector dimensions, model-space isolation, full reindexing, query/document formatting and multimodal limits. **Gemini remains unapproved and unimplemented; the active embedder is unchanged.**
+
+## 2026-11-29 04:55 CET — Unified overlay package accepted
+
+Status: public runtime implementation accepted; live service cutover is still pending.
+
+- Added `overlay/package.json` as the explicit public index for Docker, Windows, OCR and free-pool modules, with one package guide and unchanged private-input boundaries.
+- Added file-based OCR startup using retained private converter/credential/token files and the existing OCR data/cache directory. Startup executes the selected public service and pinned requirements, not stale service code retained in a volume.
+- Added optional read-only token-file authentication to the OCR relay while preserving the Windows/direct-environment token path.
+- Closed the two independent-review findings: invalid bearer tokens fail with static diagnostics before any HTTP request or service/dependency startup; private-module syntax errors, warnings and client construction errors do not print tested credential markers.
+- Focused final verification passed 15 Python OCR tests and four Node relay tests. Independent review reran the two targeted Python regressions and all four relay tests; all six passed without live provider calls.
+- Published the initial incremental changelog, consolidation design and completed research in `e1a8fe6`. The active embedding model and MCP approval policy remain unchanged.

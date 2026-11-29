@@ -9,8 +9,18 @@ async function convert(input, env = process.env) {
   if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password) {
     throw new Error('Invalid private OCR service endpoint.');
   }
-  const token = env.PATRON_OCR_SERVICE_TOKEN;
-  if (!token || token.length < 32) throw new Error('Private OCR service token is missing.');
+  let token = env.PATRON_OCR_SERVICE_TOKEN;
+  if (env.PATRON_OCR_SERVICE_TOKEN_FILE) {
+    try {
+      token = fs.readFileSync(env.PATRON_OCR_SERVICE_TOKEN_FILE, 'utf8').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+    } catch {
+      throw new Error('Private OCR service token file is unreadable.');
+    }
+  }
+  if (!token) throw new Error('Private OCR service token is missing.');
+  if (typeof token !== 'string' || token.length < 32 || /[^!-~]/u.test(token)) {
+    throw new Error('Private OCR service token must contain at least 32 visible ASCII characters.');
+  }
   const response = await fetch(endpoint, {
     method: 'POST', redirect: 'error',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },

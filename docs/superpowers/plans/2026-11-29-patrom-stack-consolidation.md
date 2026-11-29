@@ -36,8 +36,8 @@ Files: this plan, its spec, `CHANGELOG.md`, `overlay/README.md`, `overlay/packag
 - [x] Identify the exact NAS, Docker endpoint and current application stacks.
 - [x] Record current bind and named-volume dependencies and the research-only boundary.
 - [x] Confirm Docker share mapping, all service aliases/ports and updater configuration.
-- [ ] Define one public overlay package index with existing runtime entry points and private-input boundaries.
-- [ ] Append the chosen architecture and verified host path to the changelog.
+- [x] Define one public overlay package index with existing runtime entry points and private-input boundaries.
+- [x] Append the chosen architecture and verified host path to the changelog.
 
 ### Task 2 — Reproducible project recipe
 
