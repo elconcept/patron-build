@@ -17,6 +17,31 @@ const KNOWN_ORDER = [
   'liquid/lfm-3-1.7b:free',
 ];
 
+// Pinned steps (FREE_POOL_PINNED_STEPS, JSON array) lead the combo and survive every refresh:
+// non-OpenRouter free/prepaid sources such as an OpenCode server or a prepaid Dahl balance.
+function parsePinnedSteps(raw) {
+  const steps = JSON.parse(raw || '[]');
+  if (!Array.isArray(steps)) throw new Error('FREE_POOL_PINNED_STEPS must be a JSON array');
+  const ids = new Set();
+  return steps.map(step => {
+    for (const field of ['id', 'providerId', 'model']) {
+      if (typeof step?.[field] !== 'string' || !step[field]) throw new Error('Pinned step needs ' + field);
+    }
+    if (step.id.startsWith('patron-free-')) throw new Error('Pinned step id must not use the patron-free- prefix');
+    if (ids.has(step.id)) throw new Error('Duplicate pinned step id ' + step.id);
+    ids.add(step.id);
+    if (!Array.isArray(step.allowedConnectionIds) || !step.allowedConnectionIds.length)
+      throw new Error('Pinned step ' + step.id + ' needs allowedConnectionIds');
+    return { id: step.id, kind: 'model', providerId: step.providerId, model: step.model,
+      allowedConnectionIds: step.allowedConnectionIds, label: step.label || step.id, weight: 0 };
+  });
+}
+
+function pinnedAccess(pinned) {
+  return { models: [...new Set(pinned.map(step => step.model))],
+    connections: [...new Set(pinned.flatMap(step => step.allowedConnectionIds))] };
+}
+
 function zeroPriceTextModel(model) {
   const zero = value => (typeof value === 'number' || typeof value === 'string')
     && value !== '' && String(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) === 0;
@@ -95,6 +120,8 @@ async function refresh() {
   if (!connectionIds.length || !manifest.freeId || !manifest.openrouterKeyIds?.length)
     throw new Error('The scoped free-pool manifest is incomplete');
   const compat = manifest.freeCompatId;
+  const pinned = parsePinnedSteps(process.env.FREE_POOL_PINNED_STEPS);
+  const pinnedAllowed = pinnedAccess(pinned);
   try {
     const response = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(20000) });
     if (!response.ok) throw new Error('Public price catalog: HTTP ' + response.status);
@@ -120,19 +147,20 @@ async function refresh() {
     const eligible = rankModels(publicModels.filter(model => zeroPriceTextModel(model) && available.has(model.id)));
     if (!eligible.length) throw new Error('No live model passed the strict zero-price check');
     const ids = eligible.map(model => model.id);
-    const allowedModels = [...ids, ...ids.map(id => 'openrouter/' + id), ...comboNames];
+    const allowedModels = [...pinnedAllowed.models, ...ids, ...ids.map(id => 'openrouter/' + id), ...comboNames];
     // Shrink permissions first: a removed or repriced model becomes forbidden
     // before the combo is changed. No wildcard or all-model permission is used.
     for (const keyId of manifest.openrouterKeyIds) await api('/api/keys/' + keyId, 'PATCH', {
       modelAccessMode: 'restricted', allowedModels, allowedCombos: comboNames,
-      connectionAccessMode: 'restricted', allowedConnections: connectionIds,
+      connectionAccessMode: 'restricted', allowedConnections: [...new Set([...connectionIds, ...pinnedAllowed.connections])],
       preferredConnections: [], forcedModel: null, allowAutoCombos: false, compressionEnabled: false,
     });
-    const models = eligible.map((model, index) => ({
+    const freeSteps = eligible.map((model, index) => ({
       id: 'patron-free-' + (index + 1), kind: 'model', model: 'openrouter/' + model.id,
       providerId: 'openrouter', allowedConnectionIds: available.get(model.id),
       label: 'Free ' + (index + 1) + ' — ' + model.id, weight: 0,
     }));
+    const models = [...pinned, ...freeSteps];
     await api('/api/combos/' + manifest.freeId, 'PUT', {
       isActive: true, strategy: 'priority', models,
       config: { ...manifest.free.config, compressionMode: 'off', fallbackCompressionMode: 'off',
@@ -141,25 +169,28 @@ async function refresh() {
     if (compat) await api('/api/combos/' + compat, 'PUT', { isActive: true });
     manifest.free.models = models;
     manifest.freeCatalogVerifiedAt = new Date().toISOString();
-    manifest.freeCatalogEligibleCount = models.length;
+    manifest.freeCatalogEligibleCount = freeSteps.length;
     const temporary = manifestPath + '.next';
     fs.writeFileSync(temporary, JSON.stringify(manifest, null, 2), { mode: 0o600 });
     fs.renameSync(temporary, manifestPath);
     fs.writeFileSync(path.join(directory, 'free-pool-status.json'), JSON.stringify({
-      verifiedAt: manifest.freeCatalogVerifiedAt, eligibleCount: models.length,
+      verifiedAt: manifest.freeCatalogVerifiedAt, eligibleCount: freeSteps.length, pinnedSteps: pinned.map(step => step.id),
       liveAccounts, paidFallback: false, modelIds: ids,
       capabilities: eligible.map(model => ({ id: model.id, context: model.context_length,
         tools: model.supported_parameters?.includes('tools') === true,
         json: model.supported_parameters?.includes('response_format') === true,
         structuredOutputs: model.supported_parameters?.includes('structured_outputs') === true })),
     }, null, 2), { mode: 0o600 });
-    console.log(JSON.stringify({ event: 'free_pool_refreshed', models: models.length, liveAccounts, paidFallback: false }));
+    console.log(JSON.stringify({ event: 'free_pool_refreshed', models: freeSteps.length, pinned: pinned.length, liveAccounts, paidFallback: false }));
   } catch (error) {
-    // Fail closed if prices or account eligibility cannot be verified.
+    // Fail closed if prices or account eligibility cannot be verified: OpenRouter steps are removed,
+    // pinned steps (no OpenRouter price dependency) keep serving.
     for (const keyId of manifest.openrouterKeyIds) await api('/api/keys/' + keyId, 'PATCH', {
-      modelAccessMode: 'restricted', allowedModels: comboNames, allowedCombos: comboNames,
+      modelAccessMode: 'restricted', allowedModels: [...pinnedAllowed.models, ...comboNames], allowedCombos: comboNames,
     }).catch(() => {});
-    await api('/api/combos/' + manifest.freeId, 'PUT', { isActive: false }).catch(() => {});
+    await api('/api/combos/' + manifest.freeId, 'PUT', pinned.length
+      ? { isActive: true, strategy: 'priority', models: pinned }
+      : { isActive: false }).catch(() => {});
     if (compat) await api('/api/combos/' + compat, 'PUT', { isActive: false }).catch(() => {});
     throw error;
   }
@@ -175,7 +206,14 @@ function selfTest() {
   assert.equal(zeroPriceTextModel({ ...free, id: 'vendor/paid-model' }), false);
   assert.equal(zeroPriceTextModel({ ...free, architecture: { output_modalities: ['audio'] } }), false);
   assert.deepEqual(rankModels([{ ...free, id: KNOWN_ORDER[7] }, { ...free, id: KNOWN_ORDER[0] }]).map(model => model.id), [KNOWN_ORDER[0], KNOWN_ORDER[7]]);
-  console.log('Strict free-price, modality, and ranking checks passed.');
+  const pinned = parsePinnedSteps(JSON.stringify([{ id: 'oc-1', providerId: 'opencode-server', model: 'opencode-server/m', allowedConnectionIds: ['c1'] },
+    { id: 'dahl-1', providerId: 'dahl', model: 'zai-org/GLM-5.3-Flash', allowedConnectionIds: ['c2', 'c1'] }]));
+  assert.deepEqual(pinned.map(step => step.kind), ['model', 'model']);
+  assert.deepEqual(pinnedAccess(pinned), { models: ['opencode-server/m', 'zai-org/GLM-5.3-Flash'], connections: ['c1', 'c2'] });
+  assert.deepEqual(parsePinnedSteps(''), []);
+  for (const bad of ['{}', '[{"id":"x"}]', '[{"id":"patron-free-1","providerId":"p","model":"m","allowedConnectionIds":["c"]}]',
+    '[{"id":"x","providerId":"p","model":"m","allowedConnectionIds":[]}]']) assert.throws(() => parsePinnedSteps(bad));
+  console.log('Strict free-price, modality, ranking and pinned-step checks passed.');
 }
 
 if (require.main === module) {
@@ -194,4 +232,4 @@ if (require.main === module) {
   } else refresh().catch(error => { console.error(JSON.stringify({ event: 'free_pool_refresh_failed', message: error.message })); process.exitCode = 1; });
 }
 
-module.exports = { zeroPriceTextModel, rankModels };
+module.exports = { zeroPriceTextModel, rankModels, parsePinnedSteps, pinnedAccess };
