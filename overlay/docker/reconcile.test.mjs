@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 
 const moduleUrl=new URL('./reconcile.mjs',import.meta.url);
 async function api(){
@@ -129,6 +130,73 @@ test('failed replacement health restores both original names and running contain
   assert.equal(f.containers.get('old-'+role).State.Status,'running');
   assert.equal(f.containers.has('new-'+role),false);
  }
+});
+
+test('committed schema keeps the original writers stopped when replacement health fails', async t => {
+ const {DockerClient,reconcile}=await api();const f=await fixture(t,{unhealthy:true});
+ const states=[];let accepted=false;
+ const schema={plan:{pending:['026']},forwardOnly:false,
+  async migrate({quiesce}) {
+   await quiesce();
+   assert.ok(['backend','frontend'].every(role=>f.containers.get('old-'+role).State.Status==='exited'));
+   assert.equal(f.created.length,0);
+   this.forwardOnly=true;return {applied:1};
+  },
+  async accepted(){accepted=true;}};
+ await assert.rejects(reconcile({docker:new DockerClient({connection:f.connection}),manifest:manifest(),
+  config:f.config,schema,onState:async value=>states.push(structuredClone(value))}),/forward recovery/i);
+ assert.equal(accepted,false);
+ assert.ok(states.some(state=>state.phase==='forward-recovery'));
+ for(const role of ['backend','frontend']){
+  assert.equal(f.containers.get('old-'+role).Name,'/patron-'+role);
+  assert.equal(f.containers.get('old-'+role).State.Status,'exited');
+  assert.equal(f.containers.has('new-'+role),false);
+ }
+});
+
+test('matching image digests do not bypass pending PostgreSQL schema work', async t => {
+ const {DockerClient,reconcile}=await api();const f=await fixture(t,{current:true});
+ const candidate=manifest();candidate.postgres={sha256:'d'.repeat(64)};
+ f.images.get(repo+'@'+digest('3')).Config.Labels['io.patron.postgres.sha256']=candidate.postgres.sha256;
+ let applied=false,accepted=false;
+ const schema={plan:{pending:['026']},forwardOnly:false,
+   async migrate({quiesce}) {await quiesce();applied=true;this.forwardOnly=true;return {applied:1};},
+   async accepted(){accepted=applied;}};
+ const result=await reconcile({docker:new DockerClient({connection:f.connection}),manifest:candidate,config:f.config,schema});
+ assert.equal(result.status,'updated');assert.equal(result.postgres.applied,1);assert.equal(accepted,true);
+});
+
+test('the updater loads the PostgreSQL module from the exact recipe and rejects mismatched bytes', async () => {
+ const {loadSchemaModule}=await api(),candidate=manifest(),source='export const migrationFixture = true;';
+ const modulePath='overlay/docker/postgres.mjs';
+ candidate.postgres={module:{path:modulePath,sha256:createHash('sha256').update(source).digest('hex')}};
+ const recipeRepository='fixture/recipe';
+ const loaded=await loadSchemaModule({manifest:candidate,recipeRepository,fetchImpl:async url=>{
+   assert.equal(url,`https://raw.githubusercontent.com/${recipeRepository}/${candidate.recipeRevision}/${modulePath}`);
+   return new Response(source);
+ }});
+ assert.equal(loaded.migrationFixture,true);
+ await assert.rejects(loadSchemaModule({manifest:candidate,recipeRepository,fetchImpl:async()=>new Response(source+'\n')}),/checksum mismatch/);
+});
+
+test('recovery restores names without restarting old images after a committed schema is accepted',async t=>{
+ const {DockerClient,recoverInterrupted,reconcile}=await api();const f=await fixture(t,{unhealthy:true});
+ const states=[];const docker=new DockerClient({connection:f.connection});
+ const onState=async value=>states.push(structuredClone(value));
+ const journal={schemaVersion:1,phase:'healthy',schemaForwardOnly:true,pairTag,upstreamRevision:revision,repository:repo,project:'patron',
+  old:['backend','frontend'].map(role=>({role,id:'old-'+role,name:'patron-'+role,imageId:f.containers.get('old-'+role).Image})),
+  proposed:['backend','frontend'].map((role,i)=>({role,imageId:digest(String(i+1))})),created:[]};
+ for(const c of f.containers.values())c.State={Status:'exited'};
+ f.containers.get('old-backend').Name='/patron-backend-update-old-old-backend';
+ const result=await recoverInterrupted({docker,config:f.config,journal,onState});
+ assert.equal(result.status,'forward-retry');
+ assert.equal(f.containers.get('old-backend').Name,'/patron-backend');
+ assert.ok(f.calls.every(call=>!call.path.endsWith('/start')));
+ const schema={plan:{pending:[]},forwardOnly:false,async migrate(){return {applied:0};},async accepted(){}};
+ await assert.rejects(reconcile({docker,manifest:manifest(),config:f.config,schema,onState,
+  schemaForwardOnly:result.schemaForwardOnly}),/forward recovery/i);
+ assert.equal(states.at(-1).schemaForwardOnly,true);
+ assert.ok(f.calls.every(call=>!/^\/containers\/old-.+\/start$/.test(call.path)));
 });
 
 test('manifest repository and deployment scope are restricted before mutation',async t=>{

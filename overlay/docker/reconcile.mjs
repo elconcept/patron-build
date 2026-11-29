@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {createHash,randomUUID} from 'node:crypto';
 
 const roles = ['backend', 'frontend'];
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -66,7 +67,20 @@ function imageMatches(image,role,manifest){
   return image.RepoDigests?.includes(expected.repository+'@'+expected.digest)
     && labels['org.opencontainers.image.version']===manifest.pairTag
     && labels['org.opencontainers.image.revision']===manifest.upstreamRevision
-    && labels['io.patron.image.role']===role;
+    && labels['io.patron.image.role']===role
+    && (role!=='backend'||!manifest.postgres||labels['io.patron.postgres.sha256']===manifest.postgres.sha256);
+}
+
+export async function loadSchemaModule({manifest,recipeRepository,fetchImpl=fetch}){
+  const artifact=manifest.postgres?.module;
+  if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(recipeRepository||'')||! /^[0-9a-f]{40}$/.test(manifest.recipeRevision||'')||
+    artifact?.path!=='overlay/docker/postgres.mjs'||! /^[0-9a-f]{64}$/.test(artifact.sha256||''))throw new Error('Missing PostgreSQL release module provenance');
+  const response=await fetchImpl('https://raw.githubusercontent.com/'+recipeRepository+'/'+manifest.recipeRevision+'/'+artifact.path,
+    {redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
+  if(!response.ok)throw new Error('PostgreSQL release module unavailable');
+  const bytes=Buffer.from(await response.arrayBuffer());
+  if(bytes.length>256*1024||createHash('sha256').update(bytes).digest('hex')!==artifact.sha256)throw new Error('PostgreSQL release module checksum mismatch');
+  return import('data:text/javascript;base64,'+bytes.toString('base64'));
 }
 
 function healthy(container){return container.State?.Status==='running'&&container.State?.Health?.Status==='healthy';}
@@ -141,12 +155,24 @@ function withinScope(container,role,config){
   return labels['com.docker.compose.project']===config.project&&labels['com.docker.compose.service']===role;
 }
 
+async function restoreStoppedNames(docker,old,created,config){
+  for(const item of created){
+    try{await docker.request('DELETE','/containers/'+encodeURIComponent(item.id),{query:{force:true,v:false}});}
+    catch(error){if(error.status!==404)throw error;}
+  }
+  for(const role of roles){
+    const id=encodeURIComponent(old[role].Id),container=await docker.inspectContainer(old[role].Id);
+    if(container.State?.Status==='running')await docker.request('POST','/containers/'+id+'/stop',{query:{t:20}});
+    if(container.Name!=='/'+config.containers[role])await docker.request('POST','/containers/'+id+'/rename',{query:{name:config.containers[role]}});
+  }
+}
+
 async function optionalContainer(docker,id){
   try{return await docker.inspectContainer(id);}catch(error){if(error.status===404)return undefined;throw error;}
 }
 
-export async function recoverInterrupted({docker,config,journal,onState=async()=>{}}){
-  if(!journal||!['prepared','replacing','healthy','rollback-incomplete'].includes(journal.phase))return {status:'none'};
+export async function recoverInterrupted({docker,config,journal,schema,onState=async()=>{}}){
+  if(!journal||!['prepared','replacing','healthy','rollback-incomplete','forward-recovery'].includes(journal.phase))return {status:'none'};
   if(journal.repository!==config.repository||journal.project!==config.project||!/^sha-[0-9a-f]{20}$/.test(journal.pairTag||''))throw new Error('Interrupted update scope mismatch');
   const old={},oldImages={},created=[],current={};
   for(const role of roles){
@@ -170,21 +196,30 @@ export async function recoverInterrupted({docker,config,journal,onState=async()=
     await onState({phase:'recovered',...result});return result;
   }
   if(roles.some(role=>!old[role]))throw new Error('Interrupted update cannot restore missing original container');
+  if(schema?.forwardOnly||journal.schemaForwardOnly===true||journal.phase==='forward-recovery'){
+    await restoreStoppedNames(docker,old,created,config);
+    const result={status:'forward-retry',pairTag:journal.pairTag,schemaForwardOnly:true};
+    await onState({phase:'recovered',repository:config.repository,project:config.project,...result});return result;
+  }
   for(const role of roles)oldImages[role]=await docker.inspectImage(old[role].Image);
   await restorePair(docker,old,created,config,oldImages);
   const result={status:'restored',pairTag:journal.pairTag};
   await onState({phase:'recovered',...result});return result;
 }
 
-export async function reconcile({docker,manifest,config,onState=async()=>{}}){
+export async function reconcile({docker,manifest,config,schema,schemaForwardOnly=false,onState=async()=>{}}){
   validateManifest(manifest,config);
+  if(manifest.postgres&&!schema)throw new Error('PostgreSQL release schema verification is required');
   const old={},oldImages={};
   for(const role of roles){
     old[role]=await docker.inspectContainer(config.containers[role]);
     if(!withinScope(old[role],role,config))throw new Error('Container is outside deployment scope');
     oldImages[role]=await docker.inspectImage(old[role].Image);
   }
-  if(roles.every(role=>imageMatches(oldImages[role],role,manifest)&&healthy(old[role])))return {status:'current',pairTag:manifest.pairTag,overlayMode:manifest.overlays.mode};
+  if(!schema?.plan.pending.length&&roles.every(role=>imageMatches(oldImages[role],role,manifest)&&healthy(old[role]))){
+    if(schema)await schema.accepted();
+    return {status:'current',pairTag:manifest.pairTag,overlayMode:manifest.overlays.mode,...(schema?{postgres:{applied:0}}:{})};
+  }
   const pulls=await Promise.allSettled(roles.map(role=>docker.pull(config.repository+'@'+manifest.images[role].digest)));
   if(pulls.some(result=>result.status==='rejected'))throw new Error('Image pair pull failed');
   const proposed={};
@@ -195,13 +230,24 @@ export async function reconcile({docker,manifest,config,onState=async()=>{}}){
   const created=[];
   const journal={pairTag:manifest.pairTag,upstreamRevision:manifest.upstreamRevision,repository:config.repository,project:config.project,
     old:roles.map(role=>({role,id:old[role].Id,name:config.containers[role],imageId:oldImages[role].Id})),
-    proposed:roles.map(role=>({role,imageId:proposed[role].Id})),created};
+    proposed:roles.map(role=>({role,imageId:proposed[role].Id})),created,
+    ...(schemaForwardOnly||schema?.forwardOnly?{schemaForwardOnly:true}:{})};
   await onState({phase:'prepared',...journal});
   let operation='prepared';
+  let quiesced=false,postgres;
+  const stopOld=async()=>{
+    for(const role of roles){operation='stop_'+role;await docker.request('POST','/containers/'+encodeURIComponent(old[role].Id)+'/stop',{query:{t:20}});}
+    quiesced=true;
+  };
   try{
+    if(schema){
+      operation='postgres';
+      const result=await schema.migrate({quiesce:async()=>{await stopOld();operation='postgres';}});
+      postgres={applied:result.applied,recovered:result.recovered===true};
+    }
     for(const role of roles){operation='tag_'+role;await tagImage(docker,proposed[role].Id,config.repository,role);}
     // Stop the old complete pair before starting either new service.
-    for(const role of roles){operation='stop_'+role;await docker.request('POST','/containers/'+encodeURIComponent(old[role].Id)+'/stop',{query:{t:20}});}
+    if(!quiesced)await stopOld();
     for(const role of roles){
       operation='rename_'+role;
       const rollbackName=config.containers[role]+'-update-old-'+old[role].Id.slice(0,12);
@@ -228,9 +274,20 @@ export async function reconcile({docker,manifest,config,onState=async()=>{}}){
     for(const item of created){operation='start_'+item.role;await docker.request('POST','/containers/'+encodeURIComponent(item.id)+'/start');}
     operation='health';
     await waitHealthy(docker,created.map(item=>item.id),config);
+    if(schema?.forwardOnly)journal.schemaForwardOnly=true;
     await onState({phase:'healthy',...journal});
+    if(schema){operation='postgres_acceptance';await schema.accepted();}
   }catch(error){
     const failure={failedOperation:operation,...(Number.isInteger(error.status)?{dockerStatus:error.status}:{})};
+    if(schemaForwardOnly||schema?.forwardOnly){
+      await onState({phase:'forward-recovery',...journal,schemaForwardOnly:true,...failure,error:'schema_forward_recovery'});
+      try{
+        await restoreStoppedNames(docker,old,created,config);
+        await onState({phase:'recovered',status:'forward-retry',pairTag:manifest.pairTag,repository:config.repository,
+          project:config.project,schemaForwardOnly:true,...failure,error:'schema_forward_recovery'});
+      }catch{/* The durable journal retains the exact stopped pair scope. */}
+      throw new Error('Replacement failed; PostgreSQL forward recovery required');
+    }
     try{
       await restorePair(docker,old,created,config,oldImages);
       await onState({phase:'rolled-back',...journal,...failure,error:'replacement_failed'});
@@ -238,11 +295,13 @@ export async function reconcile({docker,manifest,config,onState=async()=>{}}){
       await onState({phase:'rollback-incomplete',...journal,...failure,error:'rollback_incomplete'});
       throw new Error('Replacement failed; pair rollback incomplete');
     }
-    throw new Error('Replacement health or deployment failed; previous pair restored');
+    throw new Error(operation==='postgres'?'PostgreSQL migration did not complete; previous pair restored':
+      'Replacement health or deployment failed; previous pair restored');
   }
   // Successful replacements stay running even if removal of a stopped old container fails.
   const cleanup=await Promise.allSettled(roles.map(role=>docker.request('DELETE','/containers/'+encodeURIComponent(old[role].Id),{query:{v:false}})));
   const result={status:'updated',pairTag:manifest.pairTag,upstreamRevision:manifest.upstreamRevision,overlayMode:manifest.overlays.mode,
+    ...(postgres?{postgres}:{}),
     containers:created.map(item=>({role:item.role,id:item.id,imageId:proposed[item.role].Id})),
     cleanupPending:cleanup.flatMap((item,i)=>item.status==='rejected'?[old[roles[i]].Id]:[])};
   await onState({phase:'complete',...result});
@@ -280,9 +339,15 @@ export async function run({manifest,configuration}={}){
   if(!lock)return {status:'busy'};
   const stateFile=path.join(directory,'state.json');
   const writeState=async value=>{
-    const temporary=stateFile+'.'+process.pid;
-    await fs.writeFile(temporary,JSON.stringify({schemaVersion:1,checkedAt:new Date().toISOString(),...value},null,2)+'\n',{mode:0o600});
-    await fs.rename(temporary,stateFile);
+    const temporary=stateFile+'.'+randomUUID();
+    try{
+      const file=await fs.open(temporary,'wx',0o600);
+      try{await file.writeFile(JSON.stringify({schemaVersion:1,checkedAt:new Date().toISOString(),...value},null,2)+'\n');await file.sync();}
+      finally{await file.close();}
+      await fs.rename(temporary,stateFile);
+      const dir=await fs.open(directory,'r');
+      try{await dir.sync();}finally{await dir.close();}
+    }catch(error){await fs.rm(temporary,{force:true}).catch(()=>{});throw error;}
   };
   try{
     const prefix=process.env.PATRON_UPDATE_REGISTRY_PREFIX||'WUD_REGISTRY_HUB_PUBLIC';
@@ -292,8 +357,15 @@ export async function run({manifest,configuration}={}){
     const docker=new DockerClient({registryAuth:{username,password,serveraddress:'https://index.docker.io/v1/'}});
     let journal;
     try{journal=JSON.parse(await fs.readFile(stateFile,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
-    const recovery=await recoverInterrupted({docker,config,journal,onState:writeState});
-    const result=await reconcile({docker,manifest,config,onState:writeState});
+    const pg=await loadSchemaModule({manifest,recipeRepository:process.env.PATRON_UPDATE_RECIPE_REPOSITORY});
+    const {execute}=await pg.createDockerSchemaExecutor({project:config.project,docker});
+    const schema=await pg.prepareReleaseSchema({manifest,execute,directory,project:config.project});
+    if(journal?.schemaForwardOnly===true&&(journal.repository!==config.repository||journal.project!==config.project)){
+      throw new Error('PostgreSQL recovery journal scope mismatch');
+    }
+    const recovery=await recoverInterrupted({docker,config,journal,schema,onState:writeState});
+    const schemaForwardOnly=recovery.schemaForwardOnly===true||(recovery.status==='none'&&journal?.schemaForwardOnly===true);
+    const result=await reconcile({docker,manifest,config,schema,schemaForwardOnly,onState:writeState});
     if(recovery.status!=='none')result.recovery=recovery.status;
     await writeState({phase:'complete',...result});
     console.log(JSON.stringify(result));

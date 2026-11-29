@@ -32,6 +32,14 @@ The updater uses WUD's existing `/store/patron-update` for a kernel-held `flock`
 
 The public OCR relay is packaged as `/app/overlay/ocr/relay.cjs`. Its service endpoint and token are private deployment configuration, preserved across image replacement. They are absent from the recipe, image layers, compatibility report and source archive. The default local Tesseract option remains available when its optional runtime overlay is compatible. No host overlay mount or privileged provisioning container is required.
 
+## PostgreSQL release gate
+
+The published pair includes the official forward sections read from Git at the pinned upstream revision, plus the native SHA-256 of each complete migration file. The bundle hash is recorded in the backend image and the completed manifest. The manifest also identifies the checksummed migration module from the exact recipe revision.
+
+WUD and the whole-project lifecycle compare the release catalog with the existing `public.schema_migrations` ledger on the uniquely scoped healthy `db` service. An already applied release needs no PostgreSQL DDL. History changes, a missing ledger, schema gaps and incompatible recovery intent block app replacement. For pending changes, the lifecycle records its intent and stops the old Patron writers before running the forward SQL. PostgreSQL serializes the SQL changes and ledger inserts in one transaction. Database credentials stay inside the `db` container.
+
+After a failed migration with an unchanged ledger, WUD can restore the prior image pair. After a commit, the lifecycle keeps the prior writers stopped and retries forward with the same compatible release or a successor that retains the required migration checksums. The recovery intent survives an ambiguous transport failure and is cleared after the replacement pair passes its health checks. Existing container health checks establish liveness.
+
 ## Verification
 
 Run `node --test overlay/docker/*.test.mjs`. Tests cover candidate rollback, upstream-satisfied/idempotent overlays, pair provenance, state publication recovery, unchanged-source state reuse, no-op reconciliation, digest-before-manifest ordering, private configuration preservation, image pull failure, paired health rollback, interruptions after rename/create, post-health cleanup recovery and independent event-free periodic checks. Live acceptance also requires observing an actual automatic new-pair rollout and checking the final image labels, health, compatibility report and preserved private runtime settings.

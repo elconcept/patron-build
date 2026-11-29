@@ -17,6 +17,9 @@ const PROJECT='patrom-stack';
 const RECIPE='elconcept/patron-build';
 const REPOSITORY='concept5400/patron';
 const BOOTSTRAP_FILES=['deployment/patrom-stack/operator-launcher.mjs','deployment/patrom-stack/stack.sh'];
+const POSTGRES_MODULE='overlay/docker/postgres.mjs';
+const WRITERS=['gateway','frontend','backend'];
+const WRITER_FORMAT='{"Id":{{json .Id}},"Name":{{json .Name}},"Image":{{json .Image}},"State":{"Status":{{json .State.Status}},"Health":{{if .State.Health}}{"Status":{{json .State.Health.Status}}}{{else}}null{{end}}},"Config":{"Labels":{"com.docker.compose.project":{{json (index .Config.Labels "com.docker.compose.project")}},"com.docker.compose.service":{{json (index .Config.Labels "com.docker.compose.service")}}}}}';
 const SERVICES=['backend','frontend','gateway','studio','api-gw','auth','rest','realtime','storage','imgproxy','meta','functions','db','supavisor','minio','adi','free-pool'];
 const REQUIRED_MOUNTS={
   backend:['/app/data','/app/node_modules/@huggingface/transformers/.cache','/home/patron/.patron','/opt/patron-overlay','/run/patron-ocr-token'],
@@ -129,6 +132,26 @@ function runtimeFiles(index){
   for(const required of ['overlay/ocr/start.py','overlay/ocr/service.py','overlay/ocr/requirements.txt','overlay/ocr/relay.cjs','scripts/refresh-gateway-free-pool.cjs'])if(!files.includes(required))throw new Error('Required public runtime module is missing');
   return files.sort();
 }
+function checkedPostgresModule(manifest){
+  const module=manifest?.postgres?.module;
+  if(module?.path!==POSTGRES_MODULE||!/^[0-9a-f]{64}$/.test(module.sha256||''))throw new Error('Completed release has no verified PostgreSQL module');
+  return module;
+}
+function postgresModuleSource(manifest,files){
+  const module=checkedPostgresModule(manifest),source=files?.[module.path];
+  if(typeof source!=='string'||sha(source)!==module.sha256)throw new Error('PostgreSQL module checksum mismatch');
+  return source;
+}
+function releaseRuntimeFiles(index,manifest){checkedPostgresModule(manifest);return [...runtimeFiles(index),POSTGRES_MODULE];}
+export async function loadReleasePostgres({root,manifest,files}){
+  const source=postgresModuleSource(manifest,files);
+  const file=path.join(root,'overlay/releases',manifest.recipeRevision,POSTGRES_MODULE);
+  await atomicWrite(root,file,source);
+  const module=await import(pathToFileURL(file).href+'?sha256='+manifest.postgres.module.sha256);
+  for(const name of ['validateReleaseSchema','createDockerSchemaExecutor','prepareReleaseSchema'])if(typeof module[name]!=='function')throw new Error('Completed PostgreSQL module has an incompatible interface');
+  module.validateReleaseSchema(manifest);
+  return module;
+}
 async function atomicWrite(root,file,contents,mode=0o644){
   await noSymlink(root,file);await fs.mkdir(path.dirname(file),{recursive:true,mode:0o755});
   const temporary=file+'.new-'+randomUUID();
@@ -183,9 +206,10 @@ export async function validateInputs(project,{root,manifest}){
 }
 async function writeBundle({root,manifest,template,images,packageIndex,files},lifecycle){
   const project=renderProject({root,manifest,template,images});
+  postgresModuleSource(manifest,files);
   await noSymlink(root,root);
   const release=path.join(root,'overlay/releases',manifest.recipeRevision);const hashes={};
-  for(const name of runtimeFiles(packageIndex)){
+  for(const name of releaseRuntimeFiles(packageIndex,manifest)){
     if(typeof files?.[name]!=='string')throw new Error('Public runtime source is missing: '+name);
     hashes[name]=sha(files[name]);await atomicWrite(root,path.join(release,name),files[name]);
   }
@@ -228,7 +252,8 @@ export async function resolveRemoteBundle({fetchImpl=fetch,manifest}={}){
   manifest??=JSON.parse(await readPublic(origin+'automation-state/state/pair.json?check='+Math.floor(Date.now()/60000),fetchImpl));validatePair(manifest);
   const base=origin+manifest.recipeRevision+'/';
   const [template,images,packageIndex]=await Promise.all(['deployment/patrom-stack/compose.template.json','deployment/patrom-stack/images.lock.json','overlay/package.json'].map(async file=>JSON.parse(await readPublic(base+file,fetchImpl))));
-  const files=Object.fromEntries(await Promise.all([...runtimeFiles(packageIndex),...BOOTSTRAP_FILES].map(async file=>[file,await readPublic(base+file,fetchImpl)])));
+  const files=Object.fromEntries(await Promise.all([...releaseRuntimeFiles(packageIndex,manifest),...BOOTSTRAP_FILES].map(async file=>[file,await readPublic(base+file,fetchImpl)])));
+  postgresModuleSource(manifest,files);
   return {manifest,template,images,packageIndex,files};
 }
 export async function dockerCommand(args,{executeImpl=execute,environment=process.env}={}){
@@ -255,6 +280,39 @@ async function checkJournal(root){
   const file=path.join(root,'overlay/update-state/state.json');await noSymlink(root,file);
   let state;try{state=JSON.parse(await fs.readFile(file,'utf8'));}catch(error){if(error.code==='ENOENT')return;throw new Error('Invalid WUD recovery journal; reconcile it before whole-project recreation');}
   if(state?.schemaVersion!==1||!['complete','recovered','rolled-back'].includes(state.phase))throw new Error('Interrupted WUD recovery journal must be reconciled before whole-project recreation');
+  if('schemaForwardOnly' in state&&typeof state.schemaForwardOnly!=='boolean')throw new Error('Invalid WUD schema recovery marker');
+  return state;
+}
+async function inspectWriters(runDocker,ids){
+  if(ids.some(id=>!/^[0-9a-f]{64}$/.test(id))||new Set(ids).size!==ids.length)throw new Error('Invalid scoped writer IDs');
+  if(!ids.length)return [];
+  const rows=(await runDocker(['container','inspect','--format',WRITER_FORMAT,...ids])).trim().split(/\r?\n/).map(line=>JSON.parse(line));
+  const services=new Set();
+  if(rows.length!==ids.length)throw new Error('Incomplete scoped writer inspection');
+  for(const row of rows){
+    const labels=row.Config?.Labels||{},service=labels['com.docker.compose.service'];
+    if(!ids.includes(row.Id)||labels['com.docker.compose.project']!==PROJECT||!WRITERS.includes(service)||services.has(service)||row.Name!=='/patron-'+service||!digest.test(row.Image||''))throw new Error('Writer scope or image identity mismatch');
+    services.add(service);
+  }
+  return rows;
+}
+async function restoreWriters(runDocker,original){
+  const ids=original.map(row=>row.Id);
+  const inspect=async()=>{
+    const rows=await inspectWriters(runDocker,ids);
+    for(const row of rows){const prior=original.find(item=>item.Id===row.Id);if(row.Name!==prior.Name||row.Image!==prior.Image||!['running','exited'].includes(row.State?.Status))throw new Error('Original writer identity changed');}
+    return rows;
+  };
+  let rows=await inspect();
+  const stopped=rows.filter(row=>row.State.Status!=='running').map(row=>row.Id);
+  if(stopped.length)await runDocker(['start',...stopped]);
+  const deadline=Date.now()+180000;
+  do{
+    rows=await inspect();
+    if(rows.every(row=>row.State.Status==='running'&&(!original.find(prior=>prior.Id===row.Id).State.Health||row.State.Health?.Status==='healthy')))return;
+    await new Promise(resolve=>setTimeout(resolve,1000));
+  }while(Date.now()<deadline);
+  throw new Error('Original writer availability was not restored');
 }
 async function checkDaemon(root,runDocker){
   const file=path.join(root,'deployment-daemon.json');await noSymlink(root,file);
@@ -268,19 +326,25 @@ function checkImageVolumes(image,service,name){
   for(const value of service.tmpfs||[])targets.add(typeof value==='string'?value.split(':')[0]:value.target);
   for(const target of Object.keys(image.Config?.Volumes||{}))if(!targets.has(target))throw new Error('Image would create an unscoped anonymous volume: '+name);
 }
-export async function runLifecycle({action,root,resolveBundle=resolveRemoteBundle,runDocker=dockerCommand,checkInputs=true,registryAuth='wud',lockHeld=false}){
+export async function runLifecycle({action,root,resolveBundle=resolveRemoteBundle,runDocker=dockerCommand,checkInputs=true,registryAuth='wud',lockHeld=false,loadPostgres=loadReleasePostgres}){
   if(!['up','recreate','restart'].includes(action))throw new Error('Unsupported project lifecycle action');
   if(!['wud','docker'].includes(registryAuth))throw new Error('Registry authentication must use existing WUD or the Docker client');
   checkedRoot(root);
   const release=lockHeld?undefined:await acquireLifecycle(root);
+  const compose=['compose','--project-name',PROJECT,'--project-directory',root,'--env-file',path.join(root,'supabase/stack.env'),'--env-file',path.join(root,'.env'),'-f',path.join(root,'compose.yaml')];
+  const quiesce=()=>runDocker([...compose,'stop','--timeout','30',...WRITERS]);
+  let schemaGate,originalWriters,applicationStartAttempted=false,inheritedForwardOnly=false;
   try{
-    await checkJournal(root);
+    const journal=await checkJournal(root);
+    inheritedForwardOnly=journal?.schemaForwardOnly===true&&journal.phase!=='complete';
     // Never use a saved pair as a fallback. WUD may have advanced the running
     // pair since compose.yaml was written.
     const bundle=await resolveBundle();const {manifest,images}=bundle;
     const project=renderProject({root,...bundle});
     await checkDaemon(root,runDocker);
     if(checkInputs)await validateInputs(project,{root,manifest});
+    const postgres=await loadPostgres({root,...bundle});
+    postgres.validateReleaseSchema(manifest);
     const references=new Map(Object.entries(images.services).map(([service,x])=>[service,x.image]));
     for(const role of ['backend','frontend'])references.set(role,REPOSITORY+'@'+manifest.images[role].digest);
     const inspected={};
@@ -297,14 +361,26 @@ export async function runLifecycle({action,root,resolveBundle=resolveRemoteBundl
       if(['backend','frontend'].includes(service)){
         const labels=image.Config?.Labels||{};
         if(!image.RepoDigests?.includes(reference)||labels['org.opencontainers.image.version']!==manifest.pairTag||labels['org.opencontainers.image.revision']!==manifest.upstreamRevision||labels['io.patron.image.role']!==service)throw new Error('Pulled application pair provenance mismatch');
+        if(service==='backend'&&labels['io.patron.postgres.sha256']!==manifest.postgres?.sha256)throw new Error('Backend PostgreSQL release checksum mismatch');
       }
       inspected[service]=image;
     }
     const result=await writeBundle({root,...bundle},'manifest-resolved-external-compose');
-    const compose=['compose','--project-name',PROJECT,'--project-directory',root,'--env-file',path.join(root,'supabase/stack.env'),'--env-file',path.join(root,'.env'),'-f',result.composePath];
     // config --quiet checks interpolation and schema without dumping secrets.
     await runDocker([...compose,'config','--quiet']);
-    await runDocker([...compose,'up','-d','--pull','never','--wait','--wait-timeout','600',...(action==='up'?[]:['--force-recreate'])]);
+    const up=['up','-d','--pull','never','--wait','--wait-timeout','600'];
+    // Keep one verified DB instance from planning through final acceptance.
+    // Forced recreation replaces it first, then only the other sixteen services.
+    await runDocker([...compose,...up,...(action==='up'?[]:['--force-recreate']),'db']);
+    const executor=await postgres.createDockerSchemaExecutor({project:PROJECT});
+    schemaGate=await postgres.prepareReleaseSchema({manifest,execute:executor.execute,project:PROJECT,directory:path.join(root,'overlay/update-state')});
+    const migration=await schemaGate.migrate({quiesce:async()=>{
+      const ids=(await runDocker([...compose,'ps','--all','--quiet',...WRITERS])).trim().split(/\s+/).filter(Boolean);
+      originalWriters=(await inspectWriters(runDocker,ids)).filter(row=>row.State.Status==='running');
+      await quiesce();
+    }});
+    applicationStartAttempted=true;
+    await runDocker([...compose,...up,...(action==='up'?[]:['--no-deps','--force-recreate',...SERVICES.filter(service=>service!=='db')])]);
     const ids=(await runDocker([...compose,'ps','--all','--quiet'])).trim().split(/\s+/).filter(Boolean);
     if(new Set(ids).size!==SERVICES.length)throw new Error('Actual project service count does not match the scoped manifest');
     const containerFormat='{"Id":{{json .Id}},"Name":{{json .Name}},"Image":{{json .Image}},"State":{{json .State}},"Mounts":{{json .Mounts}},"Config":{"Labels":{{json .Config.Labels}}}}';
@@ -331,7 +407,18 @@ export async function runLifecycle({action,root,resolveBundle=resolveRemoteBundl
       const c=containers.find(c=>c.Name==='/patron-'+role);
       if(c?.Image!==inspected[role].Id||c.State?.Status!=='running'||c.State?.Health?.Status!=='healthy')throw new Error('Running pair failed final health or image verification');
     }
-    return {...result,status:'healthy',project:PROJECT};
+    await schemaGate.accepted();
+    return {...result,status:'healthy',project:PROJECT,postgres:{applied:migration.applied,pending:0}};
+  }catch(error){
+    if(schemaGate?.forwardOnly||inheritedForwardOnly){
+      try{await quiesce();}catch{throw new Error('PostgreSQL forward recovery is required; writer shutdown could not be confirmed');}
+      throw new Error('PostgreSQL forward recovery is required; prior and replacement writers remain stopped', {cause:error});
+    }
+    if(!applicationStartAttempted&&originalWriters?.length){
+      try{await restoreWriters(runDocker,originalWriters);}catch{throw new Error('PostgreSQL migration did not commit; original writer restoration failed');}
+      throw new Error('PostgreSQL migration failed before commit; original writers restored', {cause:error});
+    }
+    throw error;
   }finally{if(release)await release();}
 }
 export async function bootstrapLifecycle({action,root,registryAuth='wud',fetchImpl=fetch,expectedRecipe=process.env.PATRON_OPERATOR_RECIPE,expectedPairTag=process.env.PATRON_OPERATOR_PAIR_TAG,expectedOperatorDigest=process.env.PATRON_OPERATOR_DIGEST}){
@@ -365,8 +452,9 @@ async function main(args){
       const repo=path.resolve(options['recipe-dir']);
       const read=async file=>JSON.parse(await fs.readFile(path.join(repo,file),'utf8'));
       const packageIndex=await read('overlay/package.json');
-      bundle={manifest:JSON.parse(await fs.readFile(options['pair-file'],'utf8')),template:await read('deployment/patrom-stack/compose.template.json'),images:await read('deployment/patrom-stack/images.lock.json'),packageIndex,
-        files:Object.fromEntries(await Promise.all([...runtimeFiles(packageIndex),...BOOTSTRAP_FILES].map(async file=>[file,await fs.readFile(path.join(repo,file),'utf8')])))};
+      const manifest=JSON.parse(await fs.readFile(options['pair-file'],'utf8'));
+      bundle={manifest,template:await read('deployment/patrom-stack/compose.template.json'),images:await read('deployment/patrom-stack/images.lock.json'),packageIndex,
+        files:Object.fromEntries(await Promise.all([...releaseRuntimeFiles(packageIndex,manifest),...BOOTSTRAP_FILES].map(async file=>[file,await fs.readFile(path.join(repo,file),'utf8')])))};
     }else bundle=await resolveRemoteBundle();
     return {...await materialize({root,...bundle}),status:'rendered-for-review'};
   }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { postgresBundleLabel, postgresModulePath, validateReleaseSchema } from './postgres.mjs';
 
 const sha = /^[0-9a-f]{40}$/;
 const digest = /^sha256:[0-9a-f]{64}$/;
@@ -11,6 +12,27 @@ const pairTag = /^sha-[0-9a-f]{20}$/;
 const repositoryPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const pairRoles = ['backend', 'frontend'];
 const releaseRoles = [...pairRoles, 'operator'];
+const hash = source => crypto.createHash('sha256').update(source).digest('hex');
+
+function postgresRelease({ migrationBundle, migrationSource, upstreamRevision, backend }) {
+  if (!migrationBundle || typeof migrationSource !== 'string' || !migrationSource) throw new Error('Missing PostgreSQL release artifacts');
+  const postgres = { bundle: migrationBundle, sha256: hash(JSON.stringify(migrationBundle)),
+    module: { path: postgresModulePath, sha256: hash(migrationSource) } };
+  validateReleaseSchema({ upstreamRevision, postgres });
+  if (backend?.Config?.Labels?.[postgresBundleLabel] !== postgres.sha256) {
+    throw new Error('PostgreSQL bundle checksum does not match the backend image');
+  }
+  return postgres;
+}
+
+function checkPostgresRelease(pair, migrationSource) {
+  validateReleaseSchema(pair);
+  const module = pair.postgres.module;
+  if (module?.path !== postgresModulePath || !/^[0-9a-f]{64}$/.test(module.sha256 || '') ||
+      (migrationSource !== undefined && module.sha256 !== hash(migrationSource))) {
+    throw new Error('Invalid PostgreSQL module provenance');
+  }
+}
 
 export function verifyStagedImages({ tag, repository, sourceLock, images, overlayReport, retained }) {
   const sources = Object.fromEntries(sourceLock.trim().split(/\r?\n/).map(line => line.split(/\s+/)));
@@ -86,6 +108,7 @@ function validOperatorReference(operator, repository, tag) {
 }
 
 export function makePair({ tag, sourceLock, overlayReport, images, operatorDescriptor, requireOperator = false,
+  migrationBundle, migrationSource, requirePostgres = false,
   updaterSource, publishedAt = new Date().toISOString() }) {
   if (!pairTag.test(tag)) throw new Error('Invalid pair tag');
   const sources = Object.fromEntries(sourceLock.trim().split(/\r?\n/).map(line => line.split(/\s+/)));
@@ -116,13 +139,16 @@ export function makePair({ tag, sourceLock, overlayReport, images, operatorDescr
   });
   const operator = images.length === 3 ? verifiedOperator({ images, repository, tag,
     recipeRevision: sources.recipe, descriptor: operatorDescriptor }) : undefined;
+  const postgres = requirePostgres || migrationBundle ? postgresRelease({ migrationBundle, migrationSource,
+    upstreamRevision: sources.patron, backend: images.find(image => image.RepoTags?.includes(`${repository}:backend-${tag}`)) }) : undefined;
   return { schemaVersion: 1, pairTag: tag, recipeRevision: sources.recipe, upstreamRevision: sources.patron,
     publishedAt, images: pairImages, overlays: { mode: overlayReport.mode, overlays },
     ...(operator ? { operator } : {}),
+    ...(postgres ? { postgres } : {}),
     updater: { path: 'overlay/docker/reconcile.mjs', sha256: crypto.createHash('sha256').update(updaterSource).digest('hex') } };
 }
 
-export function reusablePair({pair,tag,sourceLock,descriptors,updaterSource,requireOperator=false}) {
+export function reusablePair({pair,tag,sourceLock,descriptors,updaterSource,requireOperator=false,requirePostgres=false,migrationSource}) {
   const sources=Object.fromEntries(sourceLock.trim().split(/\r?\n/).map(line=>line.split(/\s+/)));
   if(pair?.schemaVersion!==1||pair.pairTag!==tag||pair.recipeRevision!==sources.recipe||pair.upstreamRevision!==sources.patron)return false;
   if(!['complete','partial','upstream-fallback'].includes(pair.overlays?.mode))return false;
@@ -130,18 +156,22 @@ export function reusablePair({pair,tag,sourceLock,descriptors,updaterSource,requ
   const matchingPair = pairRoles.every(role => pair.images?.[role]?.tag === role + '-' + tag &&
     digest.test(pair.images[role].digest || '') && pair.images[role].digest === descriptors[role]?.Descriptor?.digest);
   if (!matchingPair) return false;
+  if (requirePostgres || pair.postgres !== undefined) {
+    try { checkPostgresRelease(pair, migrationSource); } catch { return false; }
+  }
   if (!requireOperator && pair.operator === undefined) return true;
   const remote = operatorDigests(descriptors.operator);
   return Boolean(validOperatorReference(pair.operator, pair.images.backend.repository, tag) && remote &&
     pair.operator.digest === remote.digest && pair.operator.configDigest === remote.configDigest);
 }
 
-export async function publishState({ github, repository, pair, requireOperator = false, now = new Date().toISOString() }) {
+export async function publishState({ github, repository, pair, requireOperator = false, requirePostgres = false, now = new Date().toISOString() }) {
   if (!repositoryPattern.test(repository)) throw new Error('Invalid recipe repository');
   if ((requireOperator || pair?.operator !== undefined) &&
     !validOperatorReference(pair?.operator, pair?.images?.backend?.repository, pair?.pairTag)) {
     throw new Error('Completed state requires a verified operator image reference');
   }
+  if (requirePostgres || pair?.postgres !== undefined) checkPostgresRelease(pair);
   const prefix = '/repos/' + repository;
   const branch = 'automation-state';
   let head;
@@ -185,6 +215,7 @@ async function writePreparedPair(output, pair) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [mode, output = 'build-output'] = process.argv.slice(2);
   const input = file => fs.readFile(path.join(output, file), 'utf8');
+  const readMigrationSource = () => fs.readFile(new URL('./postgres.mjs', import.meta.url), 'utf8');
   if (['scan', 'guard', 'verify-staged'].includes(mode)) {
     const tag = (await input('tag')).trim();
     const repository = process.env.DOCKERHUB_USERNAME + '/patron';
@@ -192,9 +223,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       throw new Error('Invalid release repository or tag');
     }
     if (mode === 'verify-staged') {
-      verifyStagedImages({ tag, repository, sourceLock: await input('sources.lock'),
-        images: JSON.parse(await input('staged-images.json')), overlayReport: JSON.parse(await input('overlays.json')),
+      const sourceLock = await input('sources.lock'), images = JSON.parse(await input('staged-images.json'));
+      verifyStagedImages({ tag, repository, sourceLock, images, overlayReport: JSON.parse(await input('overlays.json')),
         retained: JSON.parse(await input('registry-images.json')) });
+      const upstreamRevision = sourceLock.match(/^patron ([0-9a-f]{40})$/m)?.[1];
+      postgresRelease({ migrationBundle: JSON.parse(await input('postgres-release.json')), migrationSource: await readMigrationSource(),
+        upstreamRevision, backend: images.find(image => image.RepoTags?.includes(`${repository}:backend-${tag}`)) });
     } else {
       const observed = Object.fromEntries(releaseRoles.map(role => [role, immutableTagDigest(`${repository}:${role}-${tag}`)]));
       if (mode === 'scan') await fs.writeFile(path.join(output, 'registry-images.json'), JSON.stringify(observed) + '\n');
@@ -212,7 +246,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const pair=makePair({tag,sourceLock:await input('sources.lock'),
       overlayReport:JSON.parse(await input('overlays.json')),images:JSON.parse(await input('published-images.json')),
       updaterSource:await fs.readFile(new URL('./reconcile.mjs',import.meta.url),'utf8'),
-      operatorDescriptor:registryDescriptor(imageRepository, 'operator', tag), requireOperator: true});
+      operatorDescriptor:registryDescriptor(imageRepository, 'operator', tag), requireOperator: true,
+      migrationBundle: JSON.parse(await input('postgres-release.json')), migrationSource: await readMigrationSource(), requirePostgres: true});
     await writePreparedPair(output, pair);
     console.log('Completed pair manifest prepared: '+pair.pairTag);
   } else if (mode === 'reuse') {
@@ -228,7 +263,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const descriptors=Object.fromEntries([...pairRoles,'operator'].map(role=>[role,registryDescriptor(imageRepository, role, tag)]));
       if(pairRoles.some(role=>pair.images?.[role]?.repository!==imageRepository)||!reusablePair({pair,tag,descriptors,
         sourceLock:await input('sources.lock'),updaterSource:await fs.readFile(new URL('./reconcile.mjs',import.meta.url),'utf8'),
-        requireOperator:true}))throw new Error('Stale state');
+        requireOperator:true,requirePostgres:true,migrationSource:await readMigrationSource()}))throw new Error('Stale state');
       await writePreparedPair(output, pair);
       console.log('Reused verified completed pair state: '+tag);
     } catch { console.log('Recovering completed pair state from existing immutable images.');process.exitCode=1; }
@@ -236,7 +271,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     let pair;
     if(mode==='publish')pair=JSON.parse(await fs.readFile(path.join(output,'pair.json'),'utf8'));
     const result=await publishState({github:githubClient(process.env.GITHUB_TOKEN),
-      repository:process.env.GITHUB_REPOSITORY || process.env.SOURCE_REPOSITORY,pair,requireOperator:mode==='publish'});
+      repository:process.env.GITHUB_REPOSITORY || process.env.SOURCE_REPOSITORY,pair,
+      requireOperator:mode==='publish',requirePostgres:mode==='publish'});
     console.log(JSON.stringify(result));
   } else throw new Error('Usage: publish-state.mjs scan|guard|verify-staged|prepare|reuse|publish|heartbeat [OUTPUT_DIR]');
 }

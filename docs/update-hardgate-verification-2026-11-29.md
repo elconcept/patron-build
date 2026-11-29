@@ -6,6 +6,8 @@ This report covers the official Windows desktop installation, the paired Docker 
 
 **Implementation and live acceptance are complete.** Docker automatically deployed the completed image pair, and Windows completed two genuine reinstalls of the current official release with profile, private configuration and the official update feed preserved. Both applications passed post-update OCR, local embedding and chat checks. The native Windows Business selection also survived a normal launcher restart.
 
+**Addendum, 2026-11-29 05:44 CET:** the completion statement above records the tested application-image and Windows-installer scope. Subsequent consolidation review found that upstream's PostgreSQL migrations still require manual execution; the paired Docker updater did not yet cover a future release that changes that schema. The overall unattended Docker update hardgate therefore remains incomplete until the external release-bound migration stage is implemented and verified. The current database is consistent: all 24 official migration files match all 24 live ledger entries, with zero pending files and zero checksum drift. The [consolidation plan](superpowers/plans/2026-11-29-patrom-stack-consolidation.md#task-5--close-the-postgresql-schema-update-hardgate-gap) tracks closure; the earlier actual rollout and installer evidence below remains valid for its tested scope.
+
 ## Initial hardgate failure and replacement design
 
 The initial installations did not satisfy automatic upstream-update preservation. Windows customization and gateway configuration lived in replaceable application resources. Docker had upstream image builds and WUD notifications, but no automatic paired deployment. Strict source-patch anchors could also stop future upstream builds.

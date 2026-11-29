@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT
 out="$root/build-output"
 mkdir -p "$out"
 rm -f "$out/already-current" "$out/pair.json" "$out/operator-image.json" "$out/published-images.json" \
-  "$out/registry-images.json" "$out/staged-images.json"
+  "$out/registry-images.json" "$out/staged-images.json" "$out/postgres-release.json"
 : > "$out/sources.lock"
 repos=(patron mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eu-sparql mcp-eu-compliance mcp-eureka)
 namespace=${DOCKERHUB_USERNAME:-patron-local}
@@ -38,10 +38,10 @@ build_frontend=true
 build_operator=true
 retained_mode=
 
-read_release_report() {
+read_image_file() {
   local probe
   probe=$(docker create --entrypoint /bin/true "$1") || return 1
-  if ! docker cp "$probe:/app/overlay-status.json" "$2"; then
+  if ! docker cp "$probe:$2" "$3"; then
     docker rm "$probe" >/dev/null
     return 1
   fi
@@ -51,7 +51,7 @@ read_release_report() {
 verify_staged() {
   local role
   for role in backend frontend; do
-    read_release_report "$namespace/patron:$role-$tag" "$work/$role-overlays.json"
+    read_image_file "$namespace/patron:$role-$tag" /app/overlay-status.json "$work/$role-overlays.json"
     cmp -s "$out/overlays.json" "$work/$role-overlays.json" || {
       echo "Overlay report mismatch for $role; immutable images have been preserved." >&2
       return 1
@@ -88,8 +88,11 @@ if [[ ${PUBLISH_IMAGES:-} == true ]]; then
     docker pull "$retained_ref"
     docker tag "$retained_ref" "$namespace/patron:$role-$tag"
     printf -v "build_$role" false
+    if [[ $role == backend ]]; then
+      read_image_file "$backend" /app/patron-postgres-release.json "$out/postgres-release.json"
+    fi
     if [[ $role != operator && -z $retained_mode ]]; then
-      read_release_report "$namespace/patron:$role-$tag" "$work/retained-overlays.json"
+      read_image_file "$namespace/patron:$role-$tag" /app/overlay-status.json "$work/retained-overlays.json"
       retained_mode=$(jq -r '.mode' "$work/retained-overlays.json")
       case "$retained_mode" in complete|partial|upstream-fallback) ;; *) exit 1 ;; esac
     fi
@@ -145,6 +148,9 @@ for repo in "${repos[@]}"; do
   git -C "$work/$repo" fetch -q --depth=1 origin "$sha"
   git -C "$work/$repo" checkout -q --detach FETCH_HEAD
 done
+if [[ $build_backend == true ]]; then
+  node "$root/overlay/docker/postgres.mjs" bundle "$work/patron" "$patron_sha" "$out/postgres-release.json"
+fi
 # Optional source overlays are transactional and never pin the upstream revision.
 if [[ $retained_mode == upstream-fallback ]]; then
   write_fallback_report

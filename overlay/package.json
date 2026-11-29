@@ -11,6 +11,7 @@
         "overlay/docker/bootstrap.mjs",
         "overlay/docker/build-pair.sh",
         "overlay/docker/overlays.mjs",
+        "overlay/docker/postgres.mjs",
         "overlay/docker/publish-state.mjs",
         "overlay/docker/reconcile.mjs",
         "scripts/build.sh",
@@ -21,7 +22,8 @@
         "publish": "bash scripts/publish.sh",
         "configureWud": "overlay/docker/bootstrap.mjs#wudEnvironment",
         "superviseWud": "overlay/docker/bootstrap.mjs#wudSupervisorCommand",
-        "reconcile": "overlay/docker/reconcile.mjs#run"
+        "reconcile": "overlay/docker/reconcile.mjs#run",
+        "preparePostgres": "overlay/docker/postgres.mjs#prepareReleaseSchema"
       },
       "health": {
         "type": "status-file",

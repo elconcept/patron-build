@@ -84,6 +84,24 @@ test('a new manifest binds the third artifact to its registry manifest and confi
   assert.throws(() => makePair(data), /operator.*revision/i);
 });
 
+test('new releases bind the checksummed PostgreSQL catalog to the immutable backend and module', async () => {
+  const { makePair } = await implementation();
+  const { makeMigrationBundle, postgresBundleLabel, postgresModulePath } = await import('./postgres.mjs');
+  const { createHash } = await import('node:crypto');
+  const sha256 = contents => createHash('sha256').update(contents).digest('hex');
+  const data = operatorInput();
+  const migrationBundle = makeMigrationBundle(hex('b'), [['001_fixture.sql', '-- UP\nSELECT 1;\n-- DOWN\nSELECT 2;']]);
+  const migrationSource = 'export const fixture = true;';
+  assert.throws(() => makePair({ ...data, requirePostgres: true }), /PostgreSQL/);
+  const bundleHash = sha256(JSON.stringify(migrationBundle));
+  data.images[0].Config.Labels[postgresBundleLabel] = bundleHash;
+  const pair = makePair({ ...data, requirePostgres: true, migrationBundle, migrationSource });
+  assert.deepEqual(pair.postgres, { bundle: migrationBundle, sha256: bundleHash,
+    module: { path: postgresModulePath, sha256: sha256(migrationSource) } });
+  data.images[0].Config.Labels[postgresBundleLabel] = '0'.repeat(64);
+  assert.throws(() => makePair({ ...data, migrationBundle, migrationSource }), /PostgreSQL.*image/);
+});
+
 test('new pair preparation rejects operator digest, config, platform and repository mismatches', async () => {
   const { makePair } = await implementation();
   const variants = [

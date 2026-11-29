@@ -7,8 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
+import { createHash } from 'node:crypto';
 import * as lifecycle from './stack.mjs';
-const { renderProject, validateProject, validateInputs, materialize, runLifecycle, pullWithWud }=lifecycle;
+const { renderProject, validateProject, validateInputs, materialize, pullWithWud }=lifecycle;
+const runLifecycle=options=>lifecycle.runLifecycle({loadPostgres:async()=>schemaFixture([],{pending:[]}),...options});
+const sha=value=>createHash('sha256').update(value).digest('hex');
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const repository=path.resolve(here,'../..');
@@ -18,8 +21,10 @@ async function bundle(manifest=pair('1')){
   const template=JSON.parse(await fs.readFile(path.join(here,'compose.template.json'),'utf8'));
   const images=JSON.parse(await fs.readFile(path.join(here,'images.lock.json'),'utf8'));
   const packageIndex=JSON.parse(await fs.readFile(path.join(repository,'overlay/package.json'),'utf8'));
-  const names=[...new Set(packageIndex.modules.filter(m=>['ocr','free-pool'].includes(m.id)).flatMap(m=>m.runtimeFiles)), 'deployment/patrom-stack/operator-launcher.mjs','deployment/patrom-stack/stack.sh'];
+  const names=[...new Set(packageIndex.modules.filter(m=>['ocr','free-pool'].includes(m.id)).flatMap(m=>m.runtimeFiles)), 'deployment/patrom-stack/operator-launcher.mjs','deployment/patrom-stack/stack.sh','overlay/docker/postgres.mjs'];
   const files=Object.fromEntries(await Promise.all(names.map(async name=>[name,await fs.readFile(path.join(repository,name),'utf8')])));
+  const catalog={schemaVersion:1,upstreamRevision:manifest.upstreamRevision,migrations:[{id:'001',name:'fixture',checksum:'e'.repeat(64),up:'SELECT 1;'}]};
+  manifest.postgres={bundle:catalog,sha256:sha(JSON.stringify(catalog)),module:{path:'overlay/docker/postgres.mjs',sha256:sha(files['overlay/docker/postgres.mjs'])}};
   return {manifest,template,images,packageIndex,files};
 }
 async function temporary(t){const parent=await fs.mkdtemp(path.join(os.tmpdir(),'patrom-stack-test-'));const root=path.join(parent,'patrom-stack');await fs.mkdir(root);t.after(()=>fs.rm(parent,{recursive:true,force:true}));return root;}
@@ -89,20 +94,28 @@ test('materialization refuses a symlink escaping the root without writing to its
 function dockerFixture(root,b,events){
   const configByRef=new Map(Object.values(b.images.services).map(x=>[x.image,x.configDigest]));
   for(const [role,image]of Object.entries(b.manifest.images))configByRef.set(image.repository+'@'+image.digest,'sha256:'+(role==='backend'?'b':'c').repeat(64));
+  const writerNames=['gateway','frontend','backend'];
+  let writers=writerNames.map((name,index)=>({Id:String(index+7).repeat(64),Name:'/patron-'+name,Image:'sha256:'+String(index+1).repeat(64),State:{Status:'running',Health:{Status:'healthy'}},Config:{Labels:{'com.docker.compose.project':'patrom-stack','com.docker.compose.service':name}}}));
   return async args=>{
     if(args[0]==='info')return JSON.stringify({ID:daemon.engineId,Name:daemon.name,DockerRootDir:daemon.dockerRootDir,OSType:'linux',Architecture:'x86_64'});
     if(args[0]==='pull'||args[0]==='exec'&&args[1]==='wud'){events.push({action:'pull',image:args.at(-1)});return '';}
     if(args[0]==='image'&&args[1]==='inspect'){
       const ref=args.at(-1);assert.ok(configByRef.has(ref),'unexpected image inspection: '+ref);
       const role=Object.keys(b.manifest.images).find(r=>ref.endsWith(b.manifest.images[r].digest));
-      return JSON.stringify([{Id:configByRef.get(ref),RepoDigests:ref.includes('@')?[ref]:[],Config:{Labels:role?{'org.opencontainers.image.version':b.manifest.pairTag,'org.opencontainers.image.revision':b.manifest.upstreamRevision,'io.patron.image.role':role}:{}}}]);
+      return JSON.stringify([{Id:configByRef.get(ref),RepoDigests:ref.includes('@')?[ref]:[],Config:{Labels:role?{'org.opencontainers.image.version':b.manifest.pairTag,'org.opencontainers.image.revision':b.manifest.upstreamRevision,'io.patron.image.role':role,'io.patron.postgres.sha256':b.manifest.postgres.sha256}:{}}}]);
     }
     if(args[0]==='compose'){
-      if(args.includes('up')){events.push({action:'up',project:JSON.parse(await fs.readFile(path.join(root,'compose.yaml'),'utf8'))});}
-      if(args.includes('ps'))return serviceNames.join('\n');
+      if(args.includes('up')){
+        const project=JSON.parse(await fs.readFile(path.join(root,'compose.yaml'),'utf8'));events.push({action:'up',args:[...args],project});
+        if(args.at(-1)!=='db')writers=writerNames.map((name,index)=>({Id:String(index+4).repeat(64),Name:'/patron-'+name,Image:configByRef.get(project.services[name].image),State:{Status:'running',Health:{Status:'healthy'}},Config:{Labels:{'com.docker.compose.project':'patrom-stack','com.docker.compose.service':name}}}));
+      }
+      if(args.includes('stop')){events.push({action:'stop',args:[...args]});writers.forEach(c=>c.State.Status='exited');}
+      if(args.includes('ps'))return args.includes('gateway')?writers.map(c=>c.Id).join('\n'):serviceNames.join('\n');
       return '';
     }
+    if(args[0]==='start'){events.push({action:'start',ids:args.slice(1)});for(const id of args.slice(1)){const writer=writers.find(c=>c.Id===id);assert.ok(writer);writer.State={Status:'running',Health:{Status:'healthy'}};}return '';}
     if(args[0]==='container'&&args[1]==='inspect'){
+      const ids=args.slice(4);if(ids.every(id=>/^[0-9a-f]{64}$/.test(id)))return ids.map(id=>{const writer=writers.find(c=>c.Id===id);assert.ok(writer);return JSON.stringify(writer);}).join('\n');
       const project=JSON.parse(await fs.readFile(path.join(root,'compose.yaml'),'utf8'));
       return serviceNames.map(name=>JSON.stringify({Id:name,Name:'/'+(project.services[name].container_name||'patrom-stack-'+name+'-1'),Image:configByRef.get(project.services[name].image),Config:{Labels:{'com.docker.compose.project':'patrom-stack','com.docker.compose.service':name}},Mounts:(project.services[name].volumes||[]).map(v=>({Type:'bind',Source:v.source,Destination:v.target})),State:{Status:'running',Health:{Status:'healthy'}}})).join('\n');
     }
@@ -295,4 +308,140 @@ test('an upstream pair change with the same recipe cannot run under the previous
   await assert.rejects(lifecycle.bootstrapLifecycle({action:'up',root,fetchImpl,expectedRecipe:'1'.repeat(40),expectedPairTag:'sha-'+'1'.repeat(20),expectedOperatorDigest:'sha256:'+'d'.repeat(64)}),error=>error.exitCode===75);
   assert.equal(requests.length,1);
   await assert.rejects(fs.stat(path.join(root,'overlay/runners')),error=>error.code==='ENOENT');
+});
+
+function schemaFixture(events,{pending=['025'],prepareError,applyError,unknown=false}={}){
+  let forwardOnly=false;
+  return {
+    validateReleaseSchema(){events.push({action:'schema-validate'});},
+    async createDockerSchemaExecutor(){events.push({action:'schema-executor'});return {execute:async()=>{},containerId:'d'.repeat(64)};},
+    async prepareReleaseSchema({project,directory}){
+      events.push({action:'schema-inspect',project,directory});if(prepareError)throw new Error(prepareError);
+      return {
+        get forwardOnly(){return forwardOnly;},
+        async migrate({quiesce}){
+          if(pending.length){await quiesce();events.push({action:'schema-apply'});forwardOnly=unknown||!applyError;if(applyError)throw new Error(applyError);}
+          return {pending:[],applied:pending.length,databaseId:'fixture-cluster:5'};
+        },
+        async accepted(){events.push({action:'schema-accepted'});},
+      };
+    },
+  };
+}
+
+test('PostgreSQL readiness, schema transaction and final pair acceptance occur in order',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[];
+  const result=await runLifecycle({action:'recreate',root,resolveBundle:async()=>b,runDocker:dockerFixture(root,b,events),checkInputs:false,loadPostgres:async()=>schemaFixture(events)});
+  const starts=events.filter(e=>e.action==='up');assert.equal(starts.length,2);
+  assert.equal(starts[0].args.at(-1),'db');assert.ok(starts[0].args.includes('--force-recreate'));
+  assert.ok(events.indexOf(starts[0])<events.findIndex(e=>e.action==='schema-inspect'));
+  assert.ok(events.findIndex(e=>e.action==='stop')<events.findIndex(e=>e.action==='schema-apply'));
+  assert.ok(events.findIndex(e=>e.action==='schema-apply')<events.indexOf(starts[1]));
+  assert.ok(starts[1].args.includes('--no-deps'));assert.ok(!starts[1].args.includes('db'));
+  assert.deepEqual(starts[1].args.slice(-16).sort(),serviceNames.filter(s=>s!=='db'));
+  assert.equal(events.at(-1).action,'schema-accepted');
+  assert.deepEqual(result.postgres,{applied:1,pending:0});
+});
+
+test('an already current PostgreSQL ledger does not quiesce Patron writers',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[];
+  await runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker:dockerFixture(root,b,events),checkInputs:false,loadPostgres:async()=>schemaFixture(events,{pending:[]})});
+  assert.ok(events.some(e=>e.action==='schema-inspect'));
+  assert.equal(events.filter(e=>e.action==='stop'||e.action==='schema-apply').length,0);
+  assert.equal(events.at(-1).action,'schema-accepted');
+});
+
+test('a PostgreSQL ledger mismatch prevents the application start',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[];
+  await assert.rejects(runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker:dockerFixture(root,b,events),checkInputs:false,loadPostgres:async()=>schemaFixture(events,{prepareError:'ledger mismatch'})}),/ledger mismatch/);
+  assert.deepEqual(events.filter(e=>e.action==='up').map(e=>e.args.at(-1)),['db']);
+  assert.ok(!events.some(e=>e.action==='schema-apply'||e.action==='schema-accepted'));
+});
+
+test('failed application availability after committed DDL keeps writers stopped and intent unaccepted',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[];const fixture=dockerFixture(root,b,events);
+  const runDocker=async args=>{const output=await fixture(args);if(args[0]==='compose'&&args.includes('up')&&args.at(-1)!=='db')throw new Error('new application failed');return output;};
+  await assert.rejects(runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker,checkInputs:false,loadPostgres:async()=>schemaFixture(events)}),/forward|schema|PostgreSQL/i);
+  assert.equal(events.filter(e=>e.action==='stop').length,2);
+  assert.deepEqual(events.at(-1).args.slice(-3),['gateway','frontend','backend']);
+  assert.ok(!events.some(e=>e.action==='schema-accepted'));
+});
+
+test('unknown PostgreSQL commit outcome cannot start a replacement application',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[];
+  await assert.rejects(runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker:dockerFixture(root,b,events),checkInputs:false,loadPostgres:async()=>schemaFixture(events,{applyError:'receipt lost',unknown:true})}),/forward|schema|PostgreSQL/i);
+  assert.deepEqual(events.filter(e=>e.action==='up').map(e=>e.args.at(-1)),['db']);
+  assert.equal(events.filter(e=>e.action==='stop').length,2);
+  assert.ok(!events.some(e=>e.action==='schema-accepted'));
+});
+
+test('the exact recipe PostgreSQL module is checksum verified before import and validates its catalog',async t=>{
+  const root=await temporary(t),b=await bundle();
+  const module=await lifecycle.loadReleasePostgres({root,...b});
+  assert.equal(typeof module.prepareReleaseSchema,'function');
+  assert.deepEqual(module.validateReleaseSchema(b.manifest),b.manifest.postgres.bundle);
+  const release=path.join(root,'overlay/releases',b.manifest.recipeRevision,'overlay/docker/postgres.mjs');
+  const before=await fs.readFile(release,'utf8');
+  const tampered={...b,files:{...b.files,'overlay/docker/postgres.mjs':'globalThis.__invalidPatronPgModule=true;'}};
+  await assert.rejects(lifecycle.loadReleasePostgres({root,...tampered}),/checksum/);
+  assert.equal(globalThis.__invalidPatronPgModule,undefined);
+  assert.equal(await fs.readFile(release,'utf8'),before);
+  b.manifest.postgres.module.path='../../private/module.mjs';
+  await assert.rejects(lifecycle.loadReleasePostgres({root,...b}),/verified|module/);
+});
+
+test('a backend from a different PostgreSQL catalog is refused before DB or application creation',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[],fixture=dockerFixture(root,b,events);
+  const reference='concept5400/patron@'+b.manifest.images.backend.digest;
+  const runDocker=async args=>{
+    const output=await fixture(args);
+    if(args[0]==='image'&&args.at(-1)===reference){const images=JSON.parse(output);images[0].Config.Labels['io.patron.postgres.sha256']='f'.repeat(64);return JSON.stringify(images);}
+    return output;
+  };
+  await assert.rejects(runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker,checkInputs:false}),/Backend PostgreSQL release checksum/);
+  assert.equal(events.filter(e=>e.action==='up').length,0);
+});
+
+test('completed release resolution rejects altered PostgreSQL module bytes before materialization',async()=>{
+  const b=await bundle();
+  const artifacts={'deployment/patrom-stack/compose.template.json':JSON.stringify(b.template),'deployment/patrom-stack/images.lock.json':JSON.stringify(b.images),'overlay/package.json':JSON.stringify(b.packageIndex),...b.files};
+  artifacts['overlay/docker/postgres.mjs']+='\n// changed after publication\n';
+  const fetchImpl=async url=>{
+    if(url.includes('/automation-state/'))return new Response(JSON.stringify(b.manifest));
+    const marker='/'+b.manifest.recipeRevision+'/',at=url.indexOf(marker);assert.ok(at>=0);
+    const file=url.slice(at+marker.length);assert.ok(file in artifacts);
+    return new Response(artifacts[file]);
+  };
+  await assert.rejects(lifecycle.resolveRemoteBundle({fetchImpl}),/PostgreSQL module checksum/);
+});
+
+test('a proven PostgreSQL rollback restores only the originally running writer IDs and verifies availability',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[];
+  await assert.rejects(runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker:dockerFixture(root,b,events),checkInputs:false,loadPostgres:async()=>schemaFixture(events,{applyError:'transaction rolled back'})}),/restored/);
+  assert.deepEqual(events.filter(e=>e.action==='up').map(e=>e.args.at(-1)),['db']);
+  assert.deepEqual(events.find(e=>e.action==='start')?.ids,['7'.repeat(64),'8'.repeat(64),'9'.repeat(64)]);
+  assert.ok(!events.some(e=>e.action==='schema-accepted'));
+});
+
+test('rolled-back SQL cannot restore a writer whose image identity changed',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[],fixture=dockerFixture(root,b,events);let inspected=false;
+  const runDocker=async args=>{const output=await fixture(args);if(args[0]==='container'&&args[1]==='inspect'&&args.slice(4).every(id=>/^[0-9a-f]{64}$/.test(id))){if(!inspected){inspected=true;return output;}const rows=output.split('\n').map(line=>JSON.parse(line));rows[0].Image='sha256:'+'f'.repeat(64);return rows.map(row=>JSON.stringify(row)).join('\n');}return output;};
+  await assert.rejects(runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker,checkInputs:false,loadPostgres:async()=>schemaFixture(events,{applyError:'transaction rolled back'})}),/restoration failed/);
+  assert.ok(!events.some(e=>e.action==='start'));
+});
+
+test('an initially cold project has no prior writer to restore after failed SQL',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[],fixture=dockerFixture(root,b,events);
+  const runDocker=async args=>args[0]==='compose'&&args.includes('ps')&&args.includes('gateway')?'':fixture(args);
+  await assert.rejects(runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker,checkInputs:false,loadPostgres:async()=>schemaFixture(events,{applyError:'transaction rolled back'})}),/transaction rolled back/);
+  assert.ok(!events.some(e=>e.action==='start'));
+});
+
+test('a recovered WUD schema-forward marker forbids older writer restoration even after current SQL rolls back',async t=>{
+  const root=await temporary(t);await enroll(root);const b=await bundle(),events=[];
+  await fs.mkdir(path.join(root,'overlay/update-state'),{recursive:true});
+  await fs.writeFile(path.join(root,'overlay/update-state/state.json'),JSON.stringify({schemaVersion:1,phase:'recovered',schemaForwardOnly:true}));
+  await assert.rejects(runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker:dockerFixture(root,b,events),checkInputs:false,loadPostgres:async()=>schemaFixture(events,{applyError:'transaction rolled back'})}),/forward recovery/);
+  assert.ok(!events.some(e=>e.action==='start'));
+  assert.equal(events.filter(e=>e.action==='stop').length,2);
 });

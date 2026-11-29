@@ -94,3 +94,34 @@ Status: narrow repair accepted; a new real CI run is required before cutover.
 - The failing comparison assumed Docker image inspection always uses the config digest as `Id`. The CI containerd image store uses a manifest-backed identity; the NAS classic image store uses the config digest. The repaired check validates the appropriate representation against the repository-bound registry manifest and preserves the actual registry config digest in the published operator reference.
 - The regression fixture uses the distinct manifest/config digests observed in that failed CI log. Root reran all eighteen publication tests successfully; independent review also accepted the focused repair. No existing immutable tag was overwritten, and no application data was moved.
 
+## 2026-11-29 05:44 CET — Completed registry publication; PostgreSQL update gap identified
+
+Status: the corrected completed release is accepted for consolidation; a newly identified database-update requirement is being implemented separately.
+
+- CI run `46225398694` succeeded from recipe `7f984ee6da0a6cc1883e89f2b52a0de37bb3be6c`. The completed manifest publishes matching backend/frontend/operator artifacts for pair `sha-8b1e1fc0c5fea0d8fc22`, with all nine overlays complete. The database source revision remains `66055857db5316735c7e970daa75e24ed50a1104`.
+- Inspected upstream PostgreSQL migration code: it plans SQL and marks completion separately; it does not automatically execute DDL on Docker startup. Windows SQLite does execute its migrations. Added this concrete gap to the implementation plan and qualified the earlier hardgate report instead of treating image health as schema-update proof.
+- Read the current ledger through authenticated application infrastructure and compared exact official source files: 24 migrations, 24 matching full-file checksums, no pending migrations and no drift. Consolidation at the current revision therefore needs no schema change.
+- Native PostgreSQL tests used only temporary tables and explicit rollback. Dynamic execution accepted multi-statement DDL and nested DO blocks; transaction control was rejected with SQLSTATE `0A000`. Disabling psql's pager resolved the earlier attached-session diagnostic hangs.
+- Selected an exact-release external migration stage with atomic UP SQL plus ledger writes, serialized application-writer quiescence and truthful forward recovery after a committed schema change. No Gemini embedding implementation or request was introduced.
+
+## 2026-11-29 05:47 CET — State relocation verified; consolidated startup begun
+
+Status: the old seventeen services are stopped; the new project is being started through its published lifecycle.
+
+- Stopped only the scoped application and its dependencies. PostgreSQL exited cleanly with code 0 at `04:44:18Z`.
+- Completed all eight state transfers at `04:46:25Z`. Each source/target digest matched over file contents, UID/GID, mode and modification time, including SQLite WAL/SHM siblings, model cache, PostgreSQL files, MinIO and both overlay workers' durable state.
+- Removed the bounded transfer helpers after successful verification. The old data sources remain only until new-service acceptance and will then be retired; no backup archive was created.
+- Preserved the exact six-entry MCP baseline and confirmed that no operator configuration file existed to transfer. Began the actual `stack.sh up` operation using the accepted completed release and immutable deployment operator.
+
+## 2026-11-29 06:04 CET — Unified stack running; PostgreSQL gate accepted for publication
+
+Status: seventeen consolidated services are healthy; full application acceptance and automatic rollout of the new PostgreSQL gate remain in progress.
+
+- The actual installed lifecycle completed with exit 0 at `04:52:17Z`; all seventeen image/health/mount checks passed. PostgreSQL retained system identifier `7708661939235262499`, and its new native stdin executor verified all 24 migration records with no pending SQL.
+- Recreated WUD with only its Patron project and scoped state mount changed. Its saved private env-file contract and unrelated policy are retained. The new scoped lock is shared by the lifecycle and controller during acceptance.
+- Windows A520 reused the shared cached three-page OCR result after consolidation; page codes, backend health, official 1.4.0 readiness, overlay compatibility and active updater hook passed. A separate authenticated OmniRoute catalog request returned HTTP 200.
+- Added exact-upstream UP SQL/full-file checksums and a module hash to completed publication, with a matching backend catalog label. Both WUD and whole-project lifecycle validate history and identity before applying an atomic migration/ledger transaction.
+- Independent native PostgreSQL 17 tests passed exact upstream migration 011 namespace placement, nested/multi-statement SQL, no-op reruns, wrong identity/history rejection and rollback of DDL plus ledger on a later failure. The separate fixture database was removed and confirmed absent.
+- Closed review findings in crash recovery: committed/unknown schema changes retain forward-only recovery across further crashes/retries; confirmed uncommitted transactions restore only unchanged previously running writer IDs. Root ran all 97 scoped CI tests successfully; Bash syntax and whitespace checks passed. An exact-value scan of all twenty changed public files against five retained private values found no matches.
+- Public HTTP acceptance encountered Cloudflare Access login and did not receive an authenticated browser session. The corrected verifier uses the normal authenticated private gateway and native current-version storage reference, records public URL shape separately and does not claim an authenticated public-edge download. No Access policy was changed. An automatic tool review temporarily rejected an unstarted helper as having an unknown command; reading its exact command/path/hash guards established the bounded scope and the same session was then permitted.
+

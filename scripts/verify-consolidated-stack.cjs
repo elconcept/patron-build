@@ -9,6 +9,9 @@ const {createClient} = require('/app/node_modules/@supabase/supabase-js');
   const opts={auth:{persistSession:false,autoRefreshToken:false}};
   const admin=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SECRET_KEY,opts);
   const fixtures=JSON.parse(process.env.PATRON_TEST_FIXTURES);
+  const internal=process.env.PATRON_TEST_ACCESS==='internal-gateway';
+  const apiBase=internal?'http://gateway:3000/backend':'https://patron.xlap.pl/backend';
+  out.access={api:internal?'authenticated-private-gateway':'authenticated-public-domain',publicRouteExercised:false};
   try {
     const users=await admin.auth.admin.listUsers({page:1,perPage:1000});
     const allowed=new Set((process.env.PATRON_ADMIN_EMAILS||'').split(',').map(x=>x.trim().toLowerCase()));
@@ -20,7 +23,7 @@ const {createClient} = require('/app/node_modules/@supabase/supabase-js');
     const login=await client.auth.verifyOtp({type:'magiclink',token_hash:link.data.properties.hashed_token});
     if(login.error||!login.data.session)throw Error('Temporary authorized session failed');
     token=login.data.session.access_token;
-    api=(route,init={})=>fetch('https://patron.xlap.pl/backend'+route,{...init,headers:{Authorization:'Bearer '+token,...init.headers},signal:AbortSignal.timeout(150000)});
+    api=(route,init={})=>fetch(apiBase+route,{...init,headers:{Authorization:'Bearer '+token,...init.headers},redirect:'error',signal:AbortSignal.timeout(150000)});
     const modelConfig=require('/app/dist/lib/llm/models.js');
     out.defaults={main:modelConfig.DEFAULT_MAIN_MODEL,tabular:modelConfig.DEFAULT_TABULAR_MODEL,title:modelConfig.DEFAULT_TITLE_MODEL};
     out.ocr={commandConfigured:process.env.PATRON_OCR_CMD==='node /opt/patron-overlay/overlay/ocr/relay.cjs {input}',relayPackaged:fs.existsSync('/opt/patron-overlay/overlay/ocr/relay.cjs'),serviceConfigured:Boolean(process.env.PATRON_OCR_SERVICE_URL&&process.env.PATRON_OCR_SERVICE_TOKEN_FILE&&fs.existsSync(process.env.PATRON_OCR_SERVICE_TOKEN_FILE))};
@@ -44,10 +47,21 @@ const {createClient} = require('/app/node_modules/@supabase/supabase-js');
       if(addressResponse.status!==200||!address.url)throw Error('Signed document URL unavailable');
       const signed=new URL(address.url);
       if(signed.origin!=='https://patron.xlap.pl'||!signed.pathname.startsWith('/patron/')||!signed.searchParams.has('X-Amz-Signature'))throw Error('Signed document URL scope mismatch');
-      const downloaded=await fetch(signed,{redirect:'error',signal:AbortSignal.timeout(60000)});
-      const downloadedHash=crypto.createHash('sha256').update(Buffer.from(await downloaded.arrayBuffer())).digest('hex');
-      r.signedDownload={status:downloaded.status,publicHost:true,bucketPath:true,bytesPreserved:downloadedHash===hash};
-      if(downloaded.status!==200||downloadedHash!==hash)throw Error('Public signed object download mismatch');
+      r.publicSignedUrl={publicHost:true,bucketPath:true,signaturePresent:true};
+      if(internal){
+        const stored=await require('/app/dist/lib/documentVersions.js').loadActiveVersion(doc.id,admin,address.version_id);
+        if(!stored?.storage_path)throw Error('Synthetic object reference unavailable');
+        const body=await require('/app/dist/lib/storage.js').downloadFile(stored.storage_path);
+        const downloadedHash=body?crypto.createHash('sha256').update(Buffer.from(body)).digest('hex'):null;
+        r.objectDownload={mode:'native-authenticated-private-storage',bytesPreserved:downloadedHash===hash};
+        if(downloadedHash!==hash)throw Error('Private object download mismatch');
+      }else{
+        const downloaded=await fetch(signed,{redirect:'error',signal:AbortSignal.timeout(60000)});
+        const downloadedHash=crypto.createHash('sha256').update(Buffer.from(await downloaded.arrayBuffer())).digest('hex');
+        r.objectDownload={mode:'original-public-signed-url',status:downloaded.status,bytesPreserved:downloadedHash===hash};
+        if(downloaded.status!==200||downloadedHash!==hash)throw Error('Public signed object download mismatch');
+        out.access.publicRouteExercised=true;
+      }
 
       const deadline=Date.now()+120000;let chunks=[];
       do {

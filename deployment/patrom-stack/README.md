@@ -48,6 +48,7 @@ OCR and free-pool runtime modules are staged at:
 
 ```text
 overlay/releases/<recipe-revision>/
+  overlay/docker/postgres.mjs
   overlay/ocr/{start.py,service.py,requirements.txt,relay.cjs}
   scripts/refresh-gateway-free-pool.cjs
 ```
@@ -58,6 +59,39 @@ backend/frontend-only WUD update preserves the mounted worker release; it does
 not silently replace those worker processes. The whole-project lifecycle
 applies the current package. Application compatibility and actual worker
 revision remain separate facts.
+
+## PostgreSQL release gate
+
+The completed manifest carries the ordered upstream PostgreSQL migration
+catalog, its checksum, and the exact recipe module path and checksum. The
+runner verifies that module before importing it, validates the catalog, and
+requires the backend image's PostgreSQL catalog label to agree with the
+manifest. An image and a different schema catalog cannot be combined.
+
+After image verification, Compose starts and waits for only the retained
+PostgreSQL service. The native Docker executor checks the unique healthy
+database in this project, its cluster/database identity and migration history.
+An already matching history performs no DDL and does not stop Patron writers.
+Pending migrations first create a durable `overlay/update-state/schema.json`
+intent, then stop the Patron gateway, frontend and backend before transactional
+DDL. The application starts only after that gate succeeds.
+
+`recreate` and `restart` replace PostgreSQL in the first stage. The subsequent
+forced stage explicitly recreates the other sixteen services with `--no-deps`,
+keeping the verified database container stable until final acceptance. After
+all image, mount and health checks pass, the gate rechecks the database and
+clears its intent. Failed application availability after a committed or unknown
+DDL result stops both prior and replacement Patron writers and retains the
+intent for forward recovery. It never restores older application images over a
+schema that may already have advanced.
+
+If the database proves that a failed transaction committed no changes and no
+new application creation has begun, the runner may restore only the exact
+writer containers that were running before quiescence. It validates their
+project, service, full ID, name and image before restarting and confirms their
+availability. An initially cold project has nothing to restore. A committed or
+unknown outcome, including an inherited WUD forward-recovery marker, forbids
+that restoration. Restoration failure is reported explicitly.
 
 ## Retained private inputs and data
 
@@ -85,7 +119,7 @@ does not establish equality with the running configuration.
 | `overlay/private/free-pool.env` | Existing gateway origin and authorized management authentication |
 | `overlay/ocr-state` | Former `/tmp` volume with `patron-adi` dependency cache, OCR cache and page ledger |
 | `overlay/free-pool-state` | Former `/tmp` volume with `patron-free-pool/manifest.json` and status |
-| `overlay/update-state` | Scoped WUD journal and shared kernel lock |
+| `overlay/update-state` | Scoped WUD journal, PostgreSQL forward-recovery intent and shared kernel lock |
 
 Every persistent bind and environment-file path stays inside this root.
 Symlinks are rejected. `create_host_path: false` prevents implicit empty data
@@ -214,7 +248,8 @@ Tests cover pair/operator selection, one-root coverage, private input types and
 durable markers, symlink rejection, A-to-B recreation, offline refusal to replay
 A, MinIO content mismatch, shared locks and recovery journals, automatic runner
 refresh, engine enrollment, controlled environment precedence, anonymous-volume
-refusal, interrupted writes and registry-error redaction. Live acceptance adds
+refusal, interrupted writes, registry-error redaction, PostgreSQL module/image
+provenance, database-first ordering and forward recovery after DDL. Live acceptance adds
 native Compose/daemon admission, credential equality, data identity/counts,
 service-user permissions, MCP hash survival, cached OCR ingestion, local
 384-dimensional retrieval, Business document reads, Free LLM policy and Windows

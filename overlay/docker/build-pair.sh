@@ -62,7 +62,11 @@ labels=(--label "org.opencontainers.image.source=https://github.com/matematicsol
 
 # Baseline entry points are required even when optional features have drifted.
 if [[ $build_backend == true ]]; then
-  docker build --platform linux/amd64 "${labels[@]}" --label io.patron.image.role=backend -f "$base/backend/Dockerfile.build" -t "$backend" "$base/backend"
+  cp "$out/postgres-release.json" "$base/backend/patron-postgres-release.json"
+  printf '\nCOPY patron-postgres-release.json /app/patron-postgres-release.json\n' >> "$base/backend/Dockerfile.build"
+  postgres_sha=$(sha256sum "$out/postgres-release.json" | cut -d' ' -f1)
+  docker build --platform linux/amd64 "${labels[@]}" --label io.patron.image.role=backend \
+    --label "io.patron.postgres.sha256=$postgres_sha" -f "$base/backend/Dockerfile.build" -t "$backend" "$base/backend"
   docker run --rm --entrypoint node "$backend" -e 'const fs=require("node:fs");const m=require("./mcp-servers.json");if(!m.length||!fs.existsSync("dist/index.js")||m.some(x=>!fs.existsSync(x.args[0])))process.exit(1);require("node:sqlite");JSON.parse(fs.readFileSync("overlay-status.json","utf8"))'
   if node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(r.overlays.filter(x=>["ocr-source","local-ocr-runtime"].includes(x.id)&&x.status!=="skipped").length===2?0:1)' "$out/overlays.json"; then
     docker run --rm --mount "type=bind,src=$recipe_root/scripts/smoke-ocr.mjs,dst=/tmp/smoke-ocr.mjs,readonly" --entrypoint node "$backend" /tmp/smoke-ocr.mjs /app

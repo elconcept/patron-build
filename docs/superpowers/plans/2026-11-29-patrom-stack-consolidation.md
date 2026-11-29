@@ -50,15 +50,15 @@ Produces: one validated project definition with all 17 scoped services, current 
 - [x] Implement the public recipe and private materialization contract, preserving native image/configuration interfaces.
 - [x] Validate the exact rendered project before live changes; verify entry-point repeatability without touching live data.
 - [x] Obtain independent review of the recipe and migration sequence; fix material findings.
-- [ ] Record recipe completion in the changelog and publish the reproducible sources.
+- [x] Record recipe completion in the changelog and publish the reproducible sources.
 
 ### Task 3 — Controlled same-host consolidation
 
 Consumes: reviewed rendered project and exact storage map from Task 2.
 Produces: one running project with the existing application state and compatible automatic updater.
 
-- [ ] Serialize against the existing Patron reconciler and stop only the scoped application services for consistent storage relocation.
-- [ ] Materialize the new root and transfer existing state through authorized, bounded operations without creating backups or exposing secrets.
+- [x] Serialize against the existing Patron reconciler and stop only the scoped application services for consistent storage relocation.
+- [x] Materialize the new root and transfer existing state through authorized, bounded operations without creating backups or exposing secrets.
 - [ ] Deploy the single project and retire the superseded application stacks after the new services are healthy.
 - [ ] Update only WUD's Patron project/state scope and release migration serialization.
 - [ ] Verify every scoped persistent mount and remove temporary migration resources.
@@ -70,8 +70,23 @@ Files: consolidated verification record, `docs/mcp-decisions-and-servers.md`, `d
 
 - [ ] Verify domain routes, authentication, audit and current MCP decisions after consolidation.
 - [ ] Reuse cached synthetic OCR fixtures to verify document ingestion, local 384-dimensional vectors and Business document reads without unnecessary Azure resubmission.
-- [ ] Verify Windows can still reach shared OCR and gateway services.
+- [x] Verify Windows can still reach shared OCR and gateway services.
 - [ ] Exercise project recreation and prove unchanged MCP baseline fingerprints, PostgreSQL identity/authentication, signed MinIO reads and updater current-pair recognition.
 - [x] Explain exact decision-counter semantics, the current connector review reason and native MCP configuration procedure.
 - [x] Complete sourced Gemini impact research without changing the active embedder or issuing embedding requests.
 - [ ] Review the whole result, scan public changes for private values, publish final evidence and append the completion milestone.
+
+### Task 5 — Close the PostgreSQL schema-update hardgate gap
+
+Added after inspecting the exact upstream migration runner and live ledger. The original paired-image updater covers application replacement but does not execute PostgreSQL DDL. Windows SQLite runs its upstream migrations automatically. This additional task is necessary to meet the already authorized automatic-update requirement.
+
+Files: a self-contained `overlay/docker/postgres.mjs` module and focused tests; exact-source migration catalog publication; integration with the scoped reconciler and consolidated lifecycle; verification report and changelog.
+
+- [x] Compare every current official PostgreSQL migration ID/name/full-file checksum with the live ledger: 24 files, 24 matching rows, no pending migration or drift.
+- [x] Prove the native PostgreSQL execution contract with temporary objects and rolled-back transactions: multi-statement SQL and nested DO work; transaction-control commands are rejected inside dynamic execution.
+- [ ] Publish exact-revision, checksummed UP-only migration input with the completed application pair, independently verifiable by both lifecycle entry points.
+- [ ] Apply pending migrations and ledger writes atomically under a database advisory lock and shared durable updater journal; validate retained database identity and historical checksums.
+- [ ] Stop application writers before changing schema. After a committed or ambiguous DDL operation, recover forward to the compatible new application rather than presenting an image rollback as a database rollback.
+- [ ] Verify idempotence on the current 24-row live ledger and rollback/retry behavior in isolated synthetic migration tests.
+- [ ] Obtain independent review, publish the release, observe automatic application replacement in the consolidated project, then recreate the same completed pair.
+- [ ] Add the observed result and limits to the hardgate report without erasing the earlier image-update and Windows evidence.
