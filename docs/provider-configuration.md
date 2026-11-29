@@ -20,14 +20,41 @@ Configured bases apply to all requests for that provider. Set the matching
 these server keys precedence over encrypted per-user keys. Provider-issued
 credentials belong at the gateway, not in a client configured for the gateway.
 
-Patron forwards native model IDs unchanged. Configure aliases and account/model
-routing at the gateway; the old `OPENAI_MODEL_MAP_JSON` setting is no longer used.
-The refreshed native catalog contains GPT-6.2 Astra, GPT-6 Astra, and all four
-Gemini 4 variants. Saved retired native choices migrate within the same provider.
-Claude 5.5 and the existing OpenRouter list remain unchanged. The initial chat
-selection is GPT-6.2 Astra; auxiliary defaults use Gemini 4 Argon for titles and
-Hydrogen for tabular review. Defaults must be verified with the active gateway
-accounts: a model's presence in a catalog does not establish account access.
+## Model choices and routing
+
+Patron forwards explicit native model IDs unchanged and also exposes the logical
+Business and Free LLM aliases below. Configure aliases and account/model routing
+at the gateway; the old `OPENAI_MODEL_MAP_JSON` setting is no longer used.
+
+| OpenAI choice | Routing contract |
+| --- | --- |
+| `gpt-business` — ChatGPT Business (Codex → GPT Web) | Default chat choice; Business/team Codex connections, followed by the actual GPT Web Gateway when its capabilities match the request |
+| `gpt-6.2-astra` | Exact Codex model choice |
+| `gpt-6.2-sol` | Exact Codex model choice |
+| `gpt-6-astra` | Exact Codex model choice |
+
+The GPT Web Gateway uses ChatGPT modes and ignores the requested model name. It
+does not establish exact Codex model equivalence. Gateway capability filtering
+excludes that fallback for tools, structured output, vision and attachments;
+those requests require a compatible route or fail explicitly. Exact model choices
+do not use the Business alias's Web substitution. Native streaming and tool
+continuation must be checked against the route that actually handles a request.
+
+OpenRouter exposes one **Free LLM** choice: picker ID
+`openrouter/patron-free-llm`, gateway alias `patron-free-llm`. Retired OpenRouter
+picker aliases migrate to it. The public refresher enumerates account-available
+text models with `:free` IDs and zero advertised prices, and keeps the fallback
+list free-only. It checks eligibility at refresh time; provider quotas,
+availability and changes between refreshes remain limits. A paid fallback must
+not be added behind the free choice.
+
+Anthropic Opus/Sonnet 5.5 and all four Gemini 4 variants remain available in the
+catalog. Saved retired native choices migrate within the same provider.
+Auxiliary defaults use Gemini 4 Argon for titles and Hydrogen for tabular review.
+Defaults must be verified with the active gateway accounts: a model's presence
+in a catalog does not establish account access. The
+[current verification report](update-hardgate-verification-2026-11-29.md) records
+the tested routes and deployment acceptance status.
 
 Responses tool loops first use the provider's normal `previous_response_id`.
 If the gateway explicitly returns `previous_response_not_found` with HTTP 400 or
@@ -36,21 +63,27 @@ output items and tool results, and continues without stored response state.
 It does not execute the tools a second time or retry unrelated provider errors.
 Streamed token usage is accumulated across successful iterations.
 
-The new native IDs have standard text-token estimates from the
+Configured native-model price entries use standard text-token estimates from the
 [OpenAI price list](https://developers.openai.com/api/docs/pricing) and
 [Google price list](https://aistudio.google.com/docs/pricing), checked on
 2026-11-29. The GPT long-context multiplier and Google's published December 1
 Carbon/Argon price transition are represented. These are current-rate estimates,
 not historical invoices or negotiated gateway prices; reported actual costs take
-precedence. The existing case budget includes measured usage of the new models.
+precedence. Catalog presence does not establish a price entry for every alias or
+added model. In particular, token usage on the logical Business/Web route is not
+an actual subscription charge. The existing case budget uses measured usage and
+the applicable configured price entries.
 The upstream audit records a tool loop's aggregate tokens, so the long-context
 threshold is evaluated against that aggregate and can overestimate a long loop
 whose individual requests each remain below the threshold.
 
 The web frontend forwards the authenticated Supabase Bearer session to protected
 operational APIs. The backend's authorization and audit controls are unchanged.
-Document OCR and multilingual E5 embeddings run locally. Docker includes Polish
-and English Tesseract data; scanned PDFs are rendered to images before Tesseract.
+Document OCR uses the [external Azure ADI bridge](../overlay/ocr/README.md) through
+`PATRON_OCR_CMD`. This is cloud OCR: source pages are sent to the configured Azure
+account, independently of the selected chat model. Multilingual E5 embeddings
+remain local. Polish/English Tesseract and scanned-PDF rendering remain an
+explicit local OCR alternative; there is no silent engine fallback.
 The same conversion path is used when the chat model calls `read_document` on
 an attached PDF or image. Meaningful native PDF text remains available if an OCR
 attempt on a short text layer fails; empty scans still fail visibly, and the
@@ -65,15 +98,27 @@ All endpoint values, routing maps, and credentials belong in runtime configurati
 The recipe contains no private deployment values. Verification must include native
 streaming, Responses tool continuation, real scanned-PDF OCR, and document retrieval.
 
-For the PATRON 1.4.0 Windows release, `scripts/windows-maintenance.mjs` packages
-the compiled backend changes and updates the two existing model-picker bundles.
-Apply it with the application stopped and the explicit Electron profile path.
-Only the HTTP and code caches are invalidated so immutable chunk URLs reload;
-the database, cookies, sessions and local storage are preserved. An official
-desktop application update can replace these installed maintenance files, so
-recheck compatibility before reapplying the recipe to a later release.
+## Windows installation and verification
 
-`scripts/smoke-windows-ingest.cjs` exercises synthetic image/PDF ingestion,
-vector retrieval and deletion against a running desktop installation.
-`scripts/smoke-windows-chat.cjs` exercises an actual GPT-6.2 tool roundtrip over
-an attached two-page scan. Both remove the document/chat fixtures they create.
+Use [the persistent Windows overlay](../overlay/windows/README.md), installed by
+`overlay/windows/install.ps1`. Its controller, contextual recipes and private
+`overlay.env` live under `%LOCALAPPDATA%\PatronOverlay`, outside replaceable
+application resources. The official updater retains its feed, download and
+installer verification. An external helper waits for the official installer,
+regenerates compatible overlays from the newly installed files, restores launch
+shortcuts and relaunches when requested. The normal launcher and logon watcher
+cover startup and replacement outside the controlled installer handoff.
+
+Unsupported future layouts retain the new upstream resources and record an
+incompatibility instead of restoring old compiled modules. Only Electron `Cache`
+and `Code Cache` are invalidated after resource changes; the database, cookies,
+sessions and local storage are preserved. See the Windows guide for updater and
+manual-installer limitations.
+
+The earlier `scripts/windows-maintenance.mjs` payload and its
+[verification report](windows-verification-2026-11-29.md) describe the superseded
+1.4.0 maintenance approach. Do not reapply that compiled payload over a later
+official release. Current tests include `overlay/windows/*.test.cjs`, the
+pristine-resource replacement fixture `verify-replacement.cjs`, and live checks
+in `smoke-live.cjs`. Their results and the separate official-installer acceptance
+are recorded in the [current verification report](update-hardgate-verification-2026-11-29.md).

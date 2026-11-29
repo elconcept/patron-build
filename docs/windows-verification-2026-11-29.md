@@ -1,4 +1,13 @@
-# Windows Patron maintenance verification — 2026-11-29
+# Historical Windows Patron maintenance verification — 2026-11-29
+
+> **Superseded operating approach.** This report preserves the observations from
+> the earlier, version-specific 1.4.0 maintenance deployment. Its compiled payload,
+> environment location, model choices and local OCR configuration are historical.
+> Use the [persistent Windows overlay](../overlay/windows/README.md) for current
+> installation and automatic official updates. The
+> [update-overlay verification report](update-hardgate-verification-2026-11-29.md)
+> records the replacement design and its acceptance status; the observations below
+> do not establish acceptance of that newer update path.
 
 ## Installed target
 
@@ -51,8 +60,8 @@ The final ingestion/retrieval smoke completed in 5.16 seconds. The scanned-PDF c
 
 All synthetic documents and chats were deleted through the application. A read-only database check found zero remaining documents with the maintenance fixture prefixes. Associated indexes were verified removed. The ephemeral RSA receiver was closed, and the temporary maintenance directory and staged credential material were deleted. The active gateway configuration remains installed.
 
-## Operational limits
+## Limits of the superseded approach
 
 Model availability also depends on the configured gateway accounts. Native choices remain explicit and are not silently substituted when an upstream account cannot serve a model. Existing OpenRouter picker entries are intentionally unchanged.
 
-This is a reproducible maintenance patch for desktop 1.4.0. A later desktop update can replace patched resources or the backend environment file; its release must incorporate the same recipes/configuration or the appropriate maintenance package must be applied again.
+This maintenance patch was specific to desktop 1.4.0. An official update could replace its patched resources and backend environment file, so it did not satisfy the automatic-update requirement. The persistent overlay now keeps configuration outside those resources and regenerates compatible changes from each newly installed release. The old compiled payload must not be reapplied over a later official release. See the [current Windows guide](../overlay/windows/README.md) and [separate live acceptance record](update-hardgate-verification-2026-11-29.md).

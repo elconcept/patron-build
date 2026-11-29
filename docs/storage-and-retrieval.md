@@ -11,7 +11,6 @@ PATRON_STORAGE=r2
 R2_ENDPOINT_URL=http://minio:9000
 R2_PUBLIC_ENDPOINT_URL=https://patron.example.invalid
 R2_BUCKET_NAME=patron
-PATRON_OCR_CMD=tesseract {input} stdout -l pol+eng
 ```
 
 The S3 access and secret keys remain private runtime configuration. The internal
@@ -24,8 +23,8 @@ The public proxy must preserve the original request host and the path
 or path after signing invalidates the signature. Keep server-to-server S3 I/O
 off a public login gateway: an HTML redirect is not an S3 response.
 
-The backend image runs as UID/GID `1100:1100`. Create a dedicated private data
-directory owned by that user and mount it at `/app/data`:
+The current backend image runs as UID/GID `1100:1100`. Create a dedicated private
+data directory owned by that user and mount it at `/app/data`:
 
 ```yaml
 services:
@@ -37,8 +36,27 @@ services:
 
 Use the deployment's existing absolute volume paths where appropriate. The
 SQLite database, WAL and shared-memory files must remain in the same persistent
-directory. Model weights live in the separate cache. OCR runs locally with Polish
-and English Tesseract data; scanned PDF pages are rendered before OCR.
+directory. Model weights live in the separate cache; multilingual E5 embeddings
+remain local.
+
+OCR is independently configured through `PATRON_OCR_CMD`. The selected Azure ADI
+bridge sends source pages to the operator's Azure account and stores its cache,
+raw results and page ledger in a separate persistent service volume. Docker
+runtime settings and the Windows external `overlay.env` hold the relay URL and
+service token; the Azure key stays in the service. Application replacement must
+preserve those runtime settings and the service volume.
+
+```dotenv
+PATRON_OCR_CMD="node /app/overlay/ocr/relay.cjs {input}"
+PATRON_OCR_SERVICE_URL=http://PRIVATE-OCR-HOST:8097/v1/ocr
+PATRON_OCR_SERVICE_TOKEN=PRIVATE_SERVICE_TOKEN
+```
+
+See the [external OCR guide](../overlay/ocr/README.md) for Windows path quoting,
+cache behavior and quota accounting. For an explicitly local OCR deployment,
+`PATRON_OCR_CMD=tesseract {input} stdout -l pol+eng` remains an alternative when
+the Tesseract runtime is installed; scanned PDF pages are rendered before OCR.
+There is no silent fallback between engines.
 
 `configure-server-retrieval.mjs` makes the authenticated admin status endpoint
 read this local index in Supabase mode. Document and case deletion clear the

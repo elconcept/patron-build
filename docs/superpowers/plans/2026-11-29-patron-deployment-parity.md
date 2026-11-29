@@ -1,4 +1,13 @@
-# Patron deployment parity and gateway routing implementation plan
+# Historical Patron deployment parity and gateway routing implementation plan
+
+> **Superseded plan.** The constraints, checklist and verification below record
+> the earlier repair phase, including its version-specific Windows payload,
+> unchanged OpenRouter list and local OCR configuration. They are retained as
+> historical evidence. Use the [automatic update-overlay plan](2026-11-29-patron-update-overlay-hardgate.md)
+> and [persistent Windows guide](../../../overlay/windows/README.md) for the
+> current approach, with Business routing, one Free LLM choice and the external
+> Azure OCR bridge. The [current verification report](../../update-hardgate-verification-2026-11-29.md)
+> records implementation evidence and live acceptance status.
 
 > **For agentic workers:** Use superpowers:executing-plans or superpowers:subagent-driven-development. The operator has explicitly authorized implementation without further confirmations. Track work with the checkboxes below.
 

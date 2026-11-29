@@ -4,6 +4,8 @@
 
 Keep both test deployments automatically following official upstream releases/patches. Local behavior is an external, reproducible overlay, never a long-lived upstream source fork. The operator authorized implementation and redeployment without additional approval or backups. Credentials and the operator's private Azure skill are excluded from this repository.
 
+**Status: implemented and accepted on 2026-11-29.** The [verification report](../../update-hardgate-verification-2026-11-29.md) records the natural-timer Docker rollout and WUD restart, two genuine Windows official-installer replacements, preserved configuration and updater behavior, Business/Free LLM routing, and post-update OCR/retrieval checks. The [Windows evidence](../../../overlay/windows/verification-2026-11-29.json) includes the final normal launcher restart and persisted Business selection. The initial defects below describe the starting state, not the current deployment.
+
 ## Verified starting defects
 
 - Windows uses the official GitHub feed and unmodified electron-updater, but maintenance edits and provider configuration are inside the installer-managed resources tree. There is no automatic reapplication after an update. The existing version-pinned maintenance payload is insufficient.
@@ -15,7 +17,7 @@ Keep both test deployments automatically following official upstream releases/pa
 
 ### Windows
 
-Store overlay recipes, runtime configuration and state outside the installation. A minimal reproducible app bootstrap loads that configuration and integrates with the official updater without replacing its feed, integrity verification or installer. At the verified NSIS spawn boundary, a persistent helper installs silently without premature relaunch, derives patches from the new files, reapplies the bootstrap, and then relaunches. A normal-launch wrapper and periodic installation watcher cover restarts and externally installed releases. Never copy old compiled application modules over a new release. Record per-feature compatibility; an incompatible optional overlay must not freeze upstream installation.
+Store overlay recipes, runtime configuration and state outside the installation. A minimal reproducible app bootstrap loads that configuration and integrates with the official updater without replacing its feed, integrity verification or installer. At the verified NSIS spawn boundary, a persistent helper installs silently without premature relaunch, derives patches from the new files, reapplies the bootstrap, and then relaunches. A normal-launch wrapper and periodic installation watcher cover restarts and externally installed releases. Never copy old compiled application modules over a new release. Record bootstrap compatibility and compatibility of the atomic backend/UI bundle; an incompatible optional overlay must not freeze upstream installation.
 
 ### Docker
 

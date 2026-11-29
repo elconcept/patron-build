@@ -72,11 +72,12 @@
 
 - [x] Re-read current Compose and preserve the latest root-owned OCR/runtime configuration.
 - [x] Install the scoped trigger without changing other application update policies.
-- [ ] Publish the root-approved recipe, let the automatic command acquire and deploy the new pair, and observe both health checks.
-- [ ] Verify the exact image pair, source labels, persisted configuration and compatibility status after replacement.
-- [ ] Record actual automated replay evidence and the honest limitation that unknown upstream build/runtime failures cannot be pre-guaranteed.
+- [x] Publish the root-approved recipe, let the automatic command acquire and deploy the new pair, and observe both health checks.
+- [x] Verify the exact image pair, source labels, persisted configuration and compatibility status after replacement.
+- [x] Record actual automated replay evidence and the honest limitation that unknown upstream build/runtime failures cannot be pre-guaranteed.
+- [x] Restart only the installed WUD controller and observe automatic startup reconciliation reporting the current pair without replacing either Patron container.
 
-## Decisions and evidence
+## Initial audit observations (before implementation)
 
 - Existing workflow is active and a scheduled run succeeded; it resolves upstream HEAD rather than a permanently pinned version.
 - Existing WUD 9.8 watches digests every six hours and has only an NTFY trigger. It currently does not redeploy containers.
@@ -92,3 +93,14 @@
 - WUD `ONCE=false` was replayed against the installed 9.8.0 handler: unchanged available digests trigger again.
 - WUD `watchall=false` omits stopped containers, so an independent 15-minute timer in its existing process supervision checks the same exact-revision, SHA-256-verified public updater and manifest and enables interrupted-swap recovery. No new privileges, host mounts or helper containers are introduced.
 - Scoped journal recovery covers interruption after rename, after create but before journal persistence, and after paired health but during old-container cleanup.
+
+## Final live acceptance — 2026-11-29 UTC
+
+- The first automatic attempt restored the previous healthy pair after the actual Docker Engine API 1.43 rejected multiple network endpoints in container creation. A bounded unstarted-container probe reproduced the rejection. The corrected implementation creates on the primary network, journals the new ID, and connects secondary networks before starting either replacement. The positive daemon probe and both focused regressions passed; the complete Docker suite passed 30 tests.
+- GitHub Actions run `46218164877` published completed pair `sha-b54fdaff40dcf0a9cc46`, recipe `95044117d8c8dd169101c90314bcfe815a59d947`, upstream `66055857db5316735c7e970daa75e24ed50a1104`. Its compatibility report records all nine overlays and mode `complete`.
+- The installed supervisor's natural timer started reconciliation at `03:05:43.961Z` and completed at `03:09:14.180Z`. The persisted result was `updated`, both replacement containers were healthy, and no old-container cleanup remained. No manual image deployment or direct reconciler invocation was used to obtain this result.
+- The later private Portainer configuration update enabled the packaged OCR relay and retained the provider-configuration fingerprint, database path, data/cache mounts, networks, and latest image tags. Both services use `pull_policy: if_not_present`; the reconciler owns immutable image pulls. A cold reinstall must select initial images from the completed-pair manifest rather than assume an empty cache makes moving-tag pulls atomic.
+- Authenticated acceptance uploaded the existing three-page PDF and one-page PNG, indexed three and one chunks with 384-dimensional multilingual embeddings, and used the Business model's actual `read_document` tool to return the synthetic page codes, amount, signature, and Polish text. Both chats and documents were deleted through the API; no synthetic chunks remained and temporary sessions were revoked.
+- The visible UI exposed Business, three exact Codex choices, one Free LLM entry, MCP, evidence, consent, model-settings navigation, and the audit page. Business selection survived a reload in the isolated test context; the operator's separate browser storage was not accessed. Audit integrity was OK; the upstream server-mode database-guard status remained unknown, and actual MCP blocked-decision counts remained visible.
+- WUD alone restarted at `03:16:06.924Z`. Its installed startup reconciliation reported `current` at `03:16:22.633Z` for the same completed pair. Both Patron IDs and start times stayed unchanged, both Docker health states were healthy, backend `/health` returned 200, and the frontend's configured health path `/` returned 200.
+- Sanitized live proof and screenshots are retained outside the public repository. These checks establish the observed build, automatic update, recovery, and restart behavior; they cannot guarantee that every unknown future upstream packaging or runtime change will remain usable. Optional-overlay incompatibility is reported explicitly and does not itself freeze upstream publication. Genuine upstream build or runtime failures remain failures requiring correction.

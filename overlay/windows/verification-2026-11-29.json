@@ -1,0 +1,233 @@
+{
+  "verifiedAt": "2026-11-29T03:24:01.114Z",
+  "tests": {
+    "portableFinal": {
+      "total": 28,
+      "passed": 26,
+      "skippedWindowsOnly": 2,
+      "failed": 0
+    },
+    "nativeFullBeforeWatcherChange": {
+      "total": 26,
+      "passed": 26,
+      "failed": 0
+    },
+    "nativeAdditionalWatcherRegression": {
+      "total": 2,
+      "passed": 2,
+      "failed": 0
+    },
+    "nativePrivacyAssertions": {
+      "count": 6,
+      "passed": true
+    }
+  },
+  "officialInstallerRuns": [
+    {
+      "at": "2026-11-29T02:59:22.044Z",
+      "exitCode": 0,
+      "version": "1.4.0"
+    },
+    {
+      "at": "2026-11-29T03:17:24.171Z",
+      "exitCode": 0,
+      "version": "1.4.0"
+    }
+  ],
+  "update": {
+    "officialSameVersionReinstall": "1.4.0",
+    "genuineInstallerChecksumVerified": true,
+    "installerExitCode": 0,
+    "actualNsisLongPathMove": {
+      "sourceLength": 250,
+      "nsisDestinationLength": 248,
+      "contentPreserved": true
+    },
+    "overlayRevision": "114b1ba1cd63dfe6",
+    "compatible": true,
+    "bootstrapInstalled": true,
+    "updaterHook": "active",
+    "officialUpdateCheck": "current",
+    "updatePolicy": {
+      "pollingMilliseconds": 21600000,
+      "minimumGraceSeconds": 60,
+      "maximumGraceSeconds": 900
+    },
+    "backendHealth": 200,
+    "frontendHealth": 200,
+    "sameProfileDatabase": true,
+    "profileSettingsPreserved": true,
+    "privateConfigurationPreserved": true,
+    "resourcesEnvAbsent": true,
+    "officialFeedPreserved": true,
+    "syntheticCacheRemoved": true,
+    "actualUacExecutionTested": false,
+    "elapsedMs": 553422
+  },
+  "electron": {
+    "main": {
+      "processType": "browser",
+      "electronVersion": "35.7.5",
+      "runAsNodeEnvironmentUnset": true,
+      "ordinaryFsAsarIsDirectory": true,
+      "noAsarUnchanged": true,
+      "repair": {
+        "outcome": "completed",
+        "upstreamVersion": "1.4.0",
+        "compatible": true,
+        "bootstrapInstalled": true
+      }
+    },
+    "runAsNode": {
+      "electronVersion": "35.7.5",
+      "mode": "1",
+      "engineImport": true,
+      "physicalArchiveVersion": "1.4.0",
+      "noAsarUnchanged": true
+    },
+    "state": {
+      "phase": "ready",
+      "compatible": true,
+      "bootstrapInstalled": true,
+      "updaterHook": "active",
+      "updateCheck": "current"
+    }
+  },
+  "watcher": {
+    "legacyLivePidIgnored": true,
+    "duplicateWatcherExcluded": true,
+    "normalOperationLeaseIndependent": true,
+    "killedOwnedWatcherOnly": true,
+    "restartRecoveredDeadOwner": true,
+    "generationChanged": true,
+    "watcherRunning": true
+  },
+  "lifecycle": {
+    "normalLauncherRestartObserved": true,
+    "uiSelectionMethod": "normal dropdown",
+    "uiSelectedModel": "gpt-business",
+    "uiSelectionPersistedAfterLauncherRestart": true,
+    "uiStatusBarModel": "gpt-business",
+    "desktopAndMenuLauncher": true,
+    "startupWatcherShortcut": true,
+    "watcherCount": 1,
+    "watcherLeaseMatchesLiveProcess": true,
+    "privateEnvAclOnlyUserAndSystem": true,
+    "verifiedAt": "2026-11-29T03:22:56.8275026Z"
+  },
+  "live": {
+    "acceptance": {
+      "services": {
+        "health": true,
+        "vector": true,
+        "ocr": true,
+        "usProviders": true,
+        "mcpMode": "enforce",
+        "tabularModel": "gemini-4-hydrogen"
+      },
+      "azureOcr": {
+        "engine": "azure-adi-layout",
+        "cached": true,
+        "pages": 3,
+        "pageMarkers": true,
+        "polishText": true
+      },
+      "retrieval": {
+        "embedder": "Xenova/multilingual-e5-small",
+        "dimension": 384,
+        "indexedChunks": 4,
+        "pdfPages": [
+          1,
+          2,
+          3
+        ],
+        "vectorHit": true,
+        "lexicalPage": 1,
+        "lexicalExactPageRank": 3
+      },
+      "business": {
+        "model": "gpt-business",
+        "documentReads": 1,
+        "exactFixtureAnswer": true,
+        "events": [
+          "chat_id",
+          "tool_call_start",
+          "doc_read_start",
+          "doc_read",
+          "content_delta",
+          "citations"
+        ]
+      },
+      "freeLlm": {
+        "model": "openrouter/patron-free-llm",
+        "exactMarker": true
+      },
+      "audit": {
+        "verdict": "ok",
+        "guardKnown": true,
+        "pending": false
+      }
+    },
+    "cleanup": {
+      "syntheticDocumentsRemoved": 2,
+      "syntheticChatsRemoved": 2
+    }
+  },
+  "finalState": {
+    "phase": "ready",
+    "upstreamVersion": "1.4.0",
+    "overlayRevision": "114b1ba1cd63dfe6",
+    "compatible": true,
+    "bootstrapInstalled": true,
+    "updaterHook": "active",
+    "officialUpdateCheck": "current",
+    "lastCheckAt": "2026-11-29T03:21:30.990Z",
+    "updatePolicy": {
+      "pollingMilliseconds": 21600000,
+      "minimumGraceSeconds": 60,
+      "maximumGraceSeconds": 900
+    },
+    "startupRuntime": {
+      "processType": "browser",
+      "electronVersion": "35.7.5",
+      "runAsNodeEnvironmentUnset": true,
+      "ordinaryFsAsarIsDirectory": true,
+      "noAsarUnchanged": true,
+      "repair": {
+        "outcome": "completed",
+        "upstreamVersion": "1.4.0",
+        "compatible": true,
+        "bootstrapInstalled": true
+      }
+    },
+    "backendHealth": 200,
+    "frontendHealth": 200,
+    "tabularModel": "gemini-4-hydrogen"
+  },
+  "configuration": {
+    "privateVariableNames": [
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_BASE_URL",
+      "GEMINI_API_KEY",
+      "GEMINI_BASE_URL",
+      "GOOGLE_GEMINI_BASE_URL",
+      "OPENAI_API_KEY",
+      "OPENAI_BASE_URL",
+      "OPENROUTER_API_KEY",
+      "OPENROUTER_BASE_URL",
+      "PATRON_OCR_CMD",
+      "PATRON_OCR_SERVICE_TOKEN",
+      "PATRON_OCR_SERVICE_URL"
+    ],
+    "allProviderBaseUrlsUseOneGatewayOrigin": true,
+    "resourcesEnvAbsent": true
+  },
+  "cleanup": {
+    "validationStagingRemoved": true,
+    "privateInstallerTempOnlyMarker": true,
+    "syntheticDocumentsRemoved": 4,
+    "syntheticChatsRemoved": 2,
+    "receiverClosed": true,
+    "noApplicationBackupCreated": true
+  }
+}
