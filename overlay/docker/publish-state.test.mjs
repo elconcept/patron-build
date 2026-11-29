@@ -99,6 +99,25 @@ test('new pair preparation rejects operator digest, config, platform and reposit
   }
 });
 
+test('operator publication accepts the containerd manifest ID while retaining the registry config digest', async () => {
+  const { makePair } = await implementation();
+  const data = operatorInput();
+  // CI run 46224734184 reported these distinct BuildKit manifest and config digests.
+  const manifestDigest = 'sha256:8a061bd917de61965d8a8312dfd193d2304a59c151c21e0bccbf0dc32d8702da';
+  const configDigest = 'sha256:d07bddf9833cef4c68dc10b9f53fc9e3adcbd2f23d344d828568d0b3cae6d5c5';
+  const operator = data.images[2];
+  operator.Id = manifestDigest;
+  operator.Descriptor = { digest: manifestDigest, mediaType: 'application/vnd.oci.image.manifest.v1+json' };
+  operator.RepoDigests = [`test-owner/patron@${manifestDigest}`];
+  data.operatorDescriptor = { Descriptor: operator.Descriptor, OCIManifest: { config: { digest: configDigest } } };
+
+  assert.deepEqual(makePair(data).operator, {
+    repository: 'test-owner/patron', tag: 'operator-' + data.tag, digest: manifestDigest, configDigest,
+  });
+  operator.Descriptor = { ...operator.Descriptor, digest: digest('7') };
+  assert.throws(() => makePair(data), /Unverified operator manifest or config digest/);
+});
+
 test('staged releases require a unified overlay mode and the retained immutable digest', async () => {
   const { verifyStagedImages } = await implementation();
   const data = { ...operatorInput(), repository: 'test-owner/patron',

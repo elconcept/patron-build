@@ -69,7 +69,12 @@ function verifiedOperator({ images, repository, tag, recipeRevision, descriptor 
     throw new Error('Operator image role or pair version mismatch');
   }
   const remote = operatorDigests(descriptor);
-  if (!remote || !image.RepoDigests?.includes(`${repository}@${remote.digest}`) || image.Id !== remote.configDigest) {
+  // The containerd image store reports its target manifest as Id; the classic
+  // store reports the image config as Id and has no target Descriptor.
+  const matchesLocalImage = remote && (image.Descriptor
+    ? image.Descriptor.digest === remote.digest && [remote.digest, remote.configDigest].includes(image.Id)
+    : image.Id === remote.configDigest);
+  if (!matchesLocalImage || !image.RepoDigests?.includes(`${repository}@${remote.digest}`)) {
     throw new Error('Unverified operator manifest or config digest');
   }
   return { repository, tag: operatorTag, ...remote };

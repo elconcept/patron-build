@@ -77,3 +77,20 @@ Status: reviewed implementation and native preflight complete; registry publicat
 - Added resumable three-artifact publication. Interrupted uploads retain verified immutable roles, build/upload only missing roles and publish the completed state after matching provenance and overlay reports. A degraded read of a complete existing set fails without replacing its immutable tags.
 - Root verification passed all 71 tests covering the changed Docker publication, reconciliation and deployment scope. An exact-value scan of 124 public files against five retained private values found no matches. The new cached-fixture live acceptance script passed syntax validation; it has not yet been run against the consolidated stack.
 - Independent review accepted the implementation for publication and cutover, with actual registry and post-recreation application acceptance still required. No Gemini embedding implementation was added.
+
+## 2026-11-29 05:26 CET — Reproducible stack recipe published
+
+Status: image build in progress; the original seventeen application services remain running.
+
+- Published the complete nineteen-file changeset in `e0f4df178643a3537d32688cf12dc6b9232bcc42`, including the deployment operator, lifecycle, publication recovery, scoped acceptance script and incremental records.
+- GitHub Actions run `46224734184` started from that exact commit; its update-isolation gate passed. Actual image publication and completed-manifest verification remain required before cutover.
+- Prepared exact-byte copies of the already cached synthetic OCR fixtures for post-cutover Docker and Windows checks. No OCR request or Gemini embedding inference was made during this preparation.
+
+## 2026-11-29 05:34 CET — First registry run exposed an image-store representation difference
+
+Status: narrow repair accepted; a new real CI run is required before cutover.
+
+- CI run `46224734184` built and uploaded all three images, then correctly withheld the completed manifest after operator verification failed. Neither the moving application aliases nor the live services were advanced by that failed publication.
+- The failing comparison assumed Docker image inspection always uses the config digest as `Id`. The CI containerd image store uses a manifest-backed identity; the NAS classic image store uses the config digest. The repaired check validates the appropriate representation against the repository-bound registry manifest and preserves the actual registry config digest in the published operator reference.
+- The regression fixture uses the distinct manifest/config digests observed in that failed CI log. Root reran all eighteen publication tests successfully; independent review also accepted the focused repair. No existing immutable tag was overwritten, and no application data was moved.
+
