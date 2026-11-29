@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "pairTag": "sha-5bbbc0cf5a7e2139bc71",
+  "recipeRevision": "fa53fcee9840bf078ecf09c6a9139591d3e90456",
+  "upstreamRevision": "66055857db5316735c7e970daa75e24ed50a1104",
+  "publishedAt": "2026-11-29T02:42:22.036Z",
+  "images": {
+    "backend": {
+      "repository": "concept5400/patron",
+      "tag": "backend-sha-5bbbc0cf5a7e2139bc71",
+      "digest": "sha256:168f73b7b56988b2cad72c62a03dacbb822e42ad664988d83e981d834bbb7c76"
+    },
+    "frontend": {
+      "repository": "concept5400/patron",
+      "tag": "frontend-sha-5bbbc0cf5a7e2139bc71",
+      "digest": "sha256:acb8e4ec0ee65db39edc50be0919862fc26af14b9a182501128b1b380151cf2d"
+    }
+  },
+  "overlays": {
+    "mode": "complete",
+    "overlays": [
+      {
+        "id": "web-origin",
+        "status": "applied"
+      },
+      {
+        "id": "web-auth",
+        "status": "applied"
+      },
+      {
+        "id": "models-and-providers",
+        "status": "applied"
+      },
+      {
+        "id": "business-catalog",
+        "status": "applied"
+      },
+      {
+        "id": "ocr-source",
+        "status": "applied"
+      },
+      {
+        "id": "storage-endpoints",
+        "status": "applied"
+      },
+      {
+        "id": "server-retrieval",
+        "status": "applied"
+      },
+      {
+        "id": "audit-timestamps",
+        "status": "applied"
+      },
+      {
+        "id": "local-ocr-runtime",
+        "status": "applied"
+      }
+    ]
+  },
+  "updater": {
+    "path": "overlay/docker/reconcile.mjs",
+    "sha256": "68c5c3bfac9e8ec4893c267d1123c9f11d71f507bed2fea5696a680c497dfef9"
+  }
+}
