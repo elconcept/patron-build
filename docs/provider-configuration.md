@@ -28,10 +28,21 @@ at the gateway; the old `OPENAI_MODEL_MAP_JSON` setting is no longer used.
 
 | OpenAI choice | Routing contract |
 | --- | --- |
-| `gpt-business` — ChatGPT Business | Default chat choice; Business/team Codex connections, followed by the actual GPT Web Gateway when its capabilities match the request |
-| `gpt-6.2-astra` | Exact Codex model choice |
-| `gpt-6.2-sol` | Exact Codex model choice |
-| `gpt-6-astra` | Exact Codex model choice |
+| `gpt-business` — ChatGPT Business auto | Default chat choice; Business/team Codex connections, followed by the actual GPT Web Gateway when its capabilities match the request |
+| `gpt-6.2-astra-low` | Exact Codex model choice, effort tier 1 |
+| `gpt-6.2-astra-medium` | Exact Codex model choice, effort tier 2 |
+| `gpt-6.2-astra-high` | Exact Codex model choice, effort tier 3 |
+| `gpt-6.2-astra-xhigh` | Exact Codex model choice, effort tier 4 |
+| `gpt-6-astra-low` | Exact Codex model choice, effort tier 1 |
+| `gpt-6-astra-medium` | Exact Codex model choice, effort tier 2 |
+| `gpt-6-astra-high` | Exact Codex model choice, effort tier 3 |
+| `gpt-6-astra-xhigh` | Exact Codex model choice, effort tier 4 |
+
+Effort tiers are selected by the model id alone: `1` = low, `2` = medium,
+`3` = high, `4` = xhigh. Each id is a gateway Combo name; the gateway picks the
+reasoning effort and the upstream route. Patron forwards the id unchanged and
+never sends `reasoning.effort`, so a client cannot raise or lower the tier and the
+picker labels carry no effort settings of their own.
 
 The GPT Web Gateway uses ChatGPT modes and ignores the requested model name. It
 does not establish exact Codex model equivalence. Gateway capability filtering
@@ -58,7 +69,9 @@ tabular preferences are retained; update the intended user's Models setting or
 when that user's review should use OpenLLM. The frontend, new-profile API insert
 and fresh-database schema share that default; existing database column defaults
 are not changed by rebuilding the application. Native Codex choices keep their
-exact model names, and the picker omits Bielik and ChatGPT Pro.
+exact model names, and the picker omits Bielik and ChatGPT Pro. The Windows
+in-place overlay still patches the previous four OpenAI choices; it is
+intentionally left unchanged here and needs a separate update.
 Defaults must be verified with the active gateway accounts: a model's presence
 in a catalog does not establish account access. The
 [current verification report](update-hardgate-verification-2026-11-29.md) records

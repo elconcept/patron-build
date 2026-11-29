@@ -14,19 +14,46 @@ function replace(file, before, after) {
 const backend = 'backend/src/lib/llm/models.ts';
 const frontend = 'frontend/src/app/components/assistant/ModelToggle.tsx';
 const free = 'openrouter/patron-free-llm';
-const openai = ['gpt-business', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra'];
+// The gateway Combo owns the effort tier; Patron only sends the exact model id.
+const openaiChoices = [
+  ['gpt-business', 'ChatGPT Business auto'],
+  ['gpt-6.2-astra-low', 'GPT-6.2 Astra · 1 Low'],
+  ['gpt-6.2-astra-medium', 'GPT-6.2 Astra · 2 Medium'],
+  ['gpt-6.2-astra-high', 'GPT-6.2 Astra · 3 High'],
+  ['gpt-6.2-astra-xhigh', 'GPT-6.2 Astra · 4 XHigh'],
+  ['gpt-6-astra-low', 'GPT-6 Astra · 1 Low'],
+  ['gpt-6-astra-medium', 'GPT-6 Astra · 2 Medium'],
+  ['gpt-6-astra-high', 'GPT-6 Astra · 3 High'],
+  ['gpt-6-astra-xhigh', 'GPT-6 Astra · 4 XHigh'],
+];
+const openai = openaiChoices.map(([id]) => id);
 replace(backend, 'export const OPENAI_MAIN_MODELS = ["gpt-6.2-astra", "gpt-6-astra"] as const;',
   `export const OPENAI_MAIN_MODELS = ${JSON.stringify(openai)} as const;`);
+replace(backend, 'export const CLAUDE_MAIN_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5"] as const;',
+  'export const CLAUDE_MAIN_MODELS = ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5"] as const;');
+for (const [name, before, after] of [
+  ['OPENAI_MID_MODELS', 'gpt-6-astra', 'gpt-6-astra-medium'],
+  ['OPENAI_LOW_MODELS', 'gpt-6-luna', 'gpt-6-astra-low'],
+]) replace(backend, `export const ${name} = ["${before}"] as const;`, `export const ${name} = ["${after}"] as const;`);
 replace(backend, 'export const DEFAULT_MAIN_MODEL = "gpt-6.2-astra";', 'export const DEFAULT_MAIN_MODEL = "gpt-business";');
 replace(frontend, 'export const DEFAULT_MODEL_ID = "gpt-6.2-astra";', 'export const DEFAULT_MODEL_ID = "gpt-business";');
 replace(frontend,
   '    { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", group: "OpenAI" },\n    { id: "gpt-6-astra", label: "GPT-6 Astra", group: "OpenAI" },',
-  [
-    ['gpt-business', 'ChatGPT Business'],
-    ['gpt-6.2-astra', 'GPT-6.2 Astra'],
-    ['gpt-6.2-sol', 'GPT-6.2 Sol'],
-    ['gpt-6-astra', 'GPT-6 Astra'],
-  ].map(([id, label]) => `    { id: "${id}", label: "${label}", group: "OpenAI" },`).join('\n'));
+  openaiChoices.map(([id, label]) => `    { id: "${id}", label: "${label}", group: "OpenAI" },`).join('\n'));
+// Effort ids are separate gateway Combos of the same underlying model, so they
+// inherit the base model's price; the cost panel must not report them unpriced.
+const pricing = 'backend/src/lib/llm/pricing.ts';
+const effortPrices = { 'gpt-6.2-astra': [8, 40], 'gpt-6-astra': [10, 50] };
+replace(pricing, '    "gpt-6-luna": currentGptPrice(0.1, 0.5),', [
+  '    "gpt-6-luna": currentGptPrice(0.1, 0.5),',
+  // The Business alias routes to the same Codex family as the 6.2 base model.
+  '    "gpt-business": currentGptPrice(8, 40),',
+  ...Object.entries(effortPrices).flatMap(([base, [input, output]]) =>
+    ['low', 'medium', 'high', 'xhigh'].map(effort => `    "${base}-${effort}": currentGptPrice(${input}, ${output}),`)),
+].join('\n'));
+replace(pricing,
+  '    "claude-opus-5-5": { inputPerMtokUsd: 4, outputPerMtokUsd: 20, source: ANTHROPIC, asOf: AS_OF_1008 },',
+  '    "claude-opus-5-5": { inputPerMtokUsd: 4, outputPerMtokUsd: 20, source: ANTHROPIC, asOf: AS_OF_1008 },\n    "claude-fable-5-1": { inputPerMtokUsd: 4, outputPerMtokUsd: 20, source: ANTHROPIC, asOf: AS_OF_1008 },');
 const oldChoices = [
   ['anthropic/claude-opus-5.5', 'Claude Opus 5.5'],
   ['anthropic/claude-sonnet-5.5', 'Claude Sonnet 5.5'],
@@ -43,6 +70,8 @@ replace(frontend,
 for (const name of ['Opus', 'Sonnet']) {
   replace(frontend, `label: "Claude ${name} 5.5 (wlasny klucz Anthropic)"`, `label: "Claude ${name} 5.5"`);
 }
+replace(frontend, '    { id: "claude-opus-5-5", label: "Claude Opus 5.5", group: "Anthropic" },',
+  '    { id: "claude-fable-5-1", label: "Claude Fable 5.1", group: "Anthropic" },\n    { id: "claude-opus-5-5", label: "Claude Opus 5.5", group: "Anthropic" },');
 replace(frontend, 'const GROUP_ORDER: ModelGroup[] = [\n    "Lokalny",\n    "OpenRouter",',
   'const GROUP_ORDER: ModelGroup[] = [\n    "OpenRouter",');
 const account = 'frontend/src/app/(pages)/account/models/page.tsx';
@@ -89,11 +118,33 @@ for (const [locale, titleHint] of Object.entries(messages)) {
 }
 const retired = oldChoices.map(([id]) => 'openrouter/' + id);
 const older = ['openrouter/anthropic/claude-opus-4.8', 'openrouter/anthropic/claude-sonnet-4.6'];
+// Flat, single-hop aliases: no value is itself an alias key.
+const migrated = [
+  ['gpt-6.2-astra', 'gpt-6.2-astra-medium'],
+  ['gpt-6-astra', 'gpt-6-astra-medium'],
+  ['gpt-6.2-sol', 'gpt-6.2-astra-low'],
+  ['gpt-6-luna', 'gpt-6-astra-low'],
+];
+// The picker never listed the title-tier nano id; it gains the same alias so the
+// frontend/backend mirror stays complete now that its successor is selectable.
+const pickerMigrated = [['gpt-5.4-nano', 'gpt-6-astra-low']];
 const anchor = 'export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = {';
 for (const file of [backend, frontend]) {
-  const aliases = (file === backend ? [...retired, ...older] : retired)
-    .map(id => `    "${id}": "openrouter/patron-free-llm",`).join('\n');
+  const aliases = [
+    ...(file === backend ? [...retired, ...older] : retired).map(id => [id, 'openrouter/patron-free-llm']),
+    ...migrated,
+    ...(file === frontend ? pickerMigrated : []),
+  ].map(([id, next]) => `    "${id}": "${next}",`).join('\n');
   replace(file, anchor, anchor + '\n' + aliases);
+}
+for (const [old, before, after] of [
+  ['gpt-5.5', 'gpt-6.2-astra', 'gpt-6.2-astra-medium'],
+  ['gpt-5.4-mini', 'gpt-6-astra', 'gpt-6-astra-medium'],
+  ['gpt-5.4-nano', 'gpt-6-luna', 'gpt-6-astra-low'],
+]) {
+  for (const file of old === 'gpt-5.4-nano' ? [backend] : [backend, frontend]) {
+    replace(file, `"${old}": "${before}",`, `"${old}": "${after}",`);
+  }
 }
 for (const [old, replacement] of [[older[0], retired[0]], [older[1], retired[1]]]) {
   replace(frontend, `"${old}": "${replacement}"`, `"${old}": "openrouter/patron-free-llm"`);
@@ -110,5 +161,15 @@ replace(aliasTest,
 replace(aliasTest,
   'expect(dozwolonyModel("openrouter/anthropic/claude-sonnet-4.6")).toBe("openrouter/anthropic/claude-sonnet-5.5");',
   'expect(dozwolonyModel("openrouter/anthropic/claude-sonnet-4.6")).toBe("openrouter/patron-free-llm");');
+// Keep the upstream alias/mirror regressions aligned with the effort tiers.
+replace(aliasTest,
+  '    it("stary Claude na wlasnym kluczu -> Claude 5.5 na wlasnym kluczu", () => {\n        expect(dozwolonyModel("claude-opus-4-8")).toBe("claude-opus-5-5");\n        expect(dozwolonyModel("claude-sonnet-4-6")).toBe("claude-sonnet-5-5");\n    });',
+  '    it("stary Claude na wlasnym kluczu -> Claude 5.5 na wlasnym kluczu", () => {\n        expect(dozwolonyModel("claude-opus-4-8")).toBe("claude-opus-5-5");\n        expect(dozwolonyModel("claude-sonnet-4-6")).toBe("claude-sonnet-5-5");\n    });\n\n    it("wycofane wybory GPT -> wybrany poziom effort", () => {\n        expect(dozwolonyModel("gpt-6.2-sol")).toBe("gpt-6.2-astra-low");\n        expect(dozwolonyModel("gpt-6.2-astra")).toBe("gpt-6.2-astra-medium");\n        expect(dozwolonyModel("gpt-6-astra")).toBe("gpt-6-astra-medium");\n        expect(dozwolonyModel("gpt-5.5")).toBe("gpt-6.2-astra-medium");\n    });');
+replace('backend/src/lib/llm/openrouter.test.ts',
+  'expect(resolveModel("gpt-5.5", "fb")).toBe("gpt-6.2-astra");',
+  'expect(resolveModel("gpt-5.5", "fb")).toBe("gpt-6.2-astra-medium");');
+replace('backend/src/lib/llm/models-mirror.test.ts',
+  'expect([...CLAUDE_MAIN_MODELS]).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);',
+  'expect([...CLAUDE_MAIN_MODELS]).toEqual(["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5"]);');
 for (const [file, source] of changes) fs.writeFileSync(file, source);
-console.log('Configured Business alias, exact Codex choices, OpenLLM labels and auxiliary defaults.');
+console.log('Configured Business alias, effort tiers, prices, OpenLLM labels and auxiliary defaults.');

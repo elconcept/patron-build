@@ -11,19 +11,66 @@ const model = new vm.SourceTextModule(stripTypeScriptTypes(backend));
 await model.link(() => { throw new Error('Unexpected model module dependency'); });
 await model.evaluate();
 const catalogue = model.namespace;
-const openai = ['gpt-business', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra'];
+const openai = ['gpt-business', 'gpt-6.2-astra-low', 'gpt-6.2-astra-medium', 'gpt-6.2-astra-high', 'gpt-6.2-astra-xhigh', 'gpt-6-astra-low', 'gpt-6-astra-medium', 'gpt-6-astra-high', 'gpt-6-astra-xhigh'];
 assert.deepEqual(Array.from(catalogue.OPENAI_MAIN_MODELS), openai);
+assert.deepEqual(Array.from(catalogue.OPENAI_MID_MODELS), ['gpt-6-astra-medium']);
+assert.deepEqual(Array.from(catalogue.OPENAI_LOW_MODELS), ['gpt-6-astra-low']);
+assert.deepEqual(Array.from(catalogue.CLAUDE_MAIN_MODELS), ['claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5']);
 assert.equal(catalogue.DEFAULT_MAIN_MODEL, 'gpt-business');
 for (const id of openai) {
   assert.equal(catalogue.resolveModel(id, 'BAD'), id);
   assert.equal(catalogue.providerForModel(id), 'openai');
   assert.ok(frontend.includes(`id: "${id}"`));
 }
+// Flat migration table: every retired id points straight at its final successor.
+const migrations = {
+  'gpt-6.2-astra': 'gpt-6.2-astra-medium',
+  'gpt-6-astra': 'gpt-6-astra-medium',
+  'gpt-6.2-sol': 'gpt-6.2-astra-low',
+  'gpt-6-luna': 'gpt-6-astra-low',
+  'gpt-5.5': 'gpt-6.2-astra-medium',
+  'gpt-5.4-mini': 'gpt-6-astra-medium',
+  'gpt-5.4-nano': 'gpt-6-astra-low',
+};
+for (const [old, current] of Object.entries(migrations)) {
+  assert.equal(catalogue.resolveModel(old, 'BAD'), current);
+  assert.equal(catalogue.LEGACY_MODEL_ALIASES[old], current);
+}
+// Both mirrors carry every migration, including the title-tier nano id.
+const migrationEntries = Object.entries(migrations);
+for (const [old, current] of migrationEntries) {
+  assert.ok(frontend.includes(`"${old}": "${current}"`), old);
+}
+for (const [old, current] of Object.entries(catalogue.LEGACY_MODEL_ALIASES)) {
+  assert.ok(!(current in catalogue.LEGACY_MODEL_ALIASES), `alias chain: ${old} -> ${current}`);
+}
+// Every selectable id must have a cost-table entry; effort Combos inherit the
+// base model's price and must not report "unpriced" in the cost panel.
+const pricing = new vm.SourceTextModule(stripTypeScriptTypes(
+  fs.readFileSync(path.join(root, 'backend/src/lib/llm/pricing.ts'), 'utf8')));
+await pricing.link(specifier => {
+  if (specifier !== './models') throw new Error('Unexpected pricing dependency: ' + specifier);
+  return new vm.SyntheticModule(['OPENROUTER_PREFIX'], function () {
+    this.setExport('OPENROUTER_PREFIX', catalogue.OPENROUTER_PREFIX);
+  });
+});
+await pricing.evaluate();
+for (const id of [...openai, 'claude-fable-5-1']) {
+  const cost = pricing.namespace.resolveCost(id, 1000, 1000, null);
+  assert.equal(cost.unpriced, false, `missing price for ${id}`);
+  assert.ok(cost.costUsd > 0, `zero price for ${id}`);
+}
+for (const [base, tiers] of [['gpt-6.2-astra', ['low', 'medium', 'high', 'xhigh']], ['gpt-6-astra', ['low', 'medium', 'high', 'xhigh']]]) {
+  const expected = pricing.namespace.resolveCost(base, 1000, 1000, null).costUsd;
+  for (const tier of tiers) assert.equal(pricing.namespace.resolveCost(`${base}-${tier}`, 1000, 1000, null).costUsd, expected);
+}
+assert.equal(pricing.namespace.resolveCost('claude-fable-5-1', 1000, 1000, null).costUsd,
+  pricing.namespace.resolveCost('claude-opus-5-5', 1000, 1000, null).costUsd);
 const free = 'openrouter/patron-free-llm';
 const options = [...frontend.matchAll(/\bid: "([^"]+)"/g)].map(m => m[1]);
 assert.deepEqual(options.filter(id => id.startsWith('openrouter/')), [free]);
 assert.ok(frontend.includes('label: "OpenLLM"'));
-assert.ok(frontend.includes('label: "ChatGPT Business"'));
+assert.ok(frontend.includes('label: "ChatGPT Business auto"'));
 assert.ok(frontend.includes('group: "OpenRouter"'));
 assert.ok(!frontend.includes('{group === "OpenRouter" ? "OpenLLM" : group}'));
 assert.ok(!options.some(id => /bielik/i.test(id)));
@@ -44,6 +91,12 @@ assert.equal(picker.namespace.dozwolonyModel('ollama/SpeakLeash/bielik-11b-v2.3-
 assert.equal(picker.namespace.dozwolonyModel('gpt-6-pro'), null);
 assert.equal(picker.namespace.dozwolonyModel('gpt-5.6-pro'), null);
 for (const id of openai) assert.equal(picker.namespace.dozwolonyModel(id), id);
+// The picker's OpenAI group is exactly the backend list, in the same order.
+const pickerOpenAI = picker.namespace.MODELS.filter(option => option.group === 'OpenAI').map(option => option.id);
+assert.deepEqual(Array.from(pickerOpenAI), openai);
+for (const [old, current] of migrationEntries) {
+  assert.equal(picker.namespace.dozwolonyModel(old), current, old);
+}
 
 assert.equal(catalogue.DEFAULT_TITLE_MODEL, free);
 assert.equal(catalogue.DEFAULT_TABULAR_MODEL, free);
@@ -114,4 +167,4 @@ for (const keys of [{}, { openai: 'synthetic' }, { claude: 'synthetic' }, { gemi
     cases++;
   }
 }
-console.log(`Business catalogue verified: OpenLLM labels/defaults, no Bielik/Pro, stable transport IDs, native Codex choices and ${cases} key/preference cases.`);
+console.log(`Business catalogue verified: ${openai.length} OpenAI choices, Claude Fable 5.1, flat legacy migrations, OpenLLM labels/defaults, no Bielik/Pro, stable transport IDs and ${cases} key/preference cases.`);

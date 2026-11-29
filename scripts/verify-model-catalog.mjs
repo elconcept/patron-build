@@ -12,18 +12,22 @@ await module.link(() => { throw new Error("Unexpected runtime dependency"); });
 await module.evaluate();
 const models = module.namespace;
 const google = ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"];
-const openai = ["gpt-6.2-astra", "gpt-6-astra"];
 assert.deepEqual(Array.from(models.GEMINI_MAIN_MODELS), google);
 const businessOverlay = Array.from(models.OPENAI_MAIN_MODELS).includes("gpt-business");
-assert.deepEqual(Array.from(models.OPENAI_MAIN_MODELS), businessOverlay
-  ? ["gpt-business", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra"] : openai);
+const openai = businessOverlay
+  ? ["gpt-business", "gpt-6.2-astra-low", "gpt-6.2-astra-medium", "gpt-6.2-astra-high",
+    "gpt-6.2-astra-xhigh", "gpt-6-astra-low", "gpt-6-astra-medium", "gpt-6-astra-high", "gpt-6-astra-xhigh"]
+  : ["gpt-6.2-astra", "gpt-6-astra"];
+assert.deepEqual(Array.from(models.OPENAI_MAIN_MODELS), openai);
 const visible = [...frontend.matchAll(/\bid: "([^"]+)"/g)].map(m => m[1]);
 for (const id of [...google, ...openai]) {
   assert.ok(visible.includes(id), `frontend missing ${id}`);
   assert.equal(models.resolveModel(id, "FALLBACK"), id);
 }
 for (const [old, current] of Object.entries({
-  "gpt-5.5": "gpt-6.2-astra", "gpt-5.4-mini": "gpt-6-astra", "gpt-5.4-nano": "gpt-6-luna",
+  "gpt-5.5": businessOverlay ? "gpt-6.2-astra-medium" : "gpt-6.2-astra",
+  "gpt-5.4-mini": businessOverlay ? "gpt-6-astra-medium" : "gpt-6-astra",
+  "gpt-5.4-nano": businessOverlay ? "gpt-6-astra-low" : "gpt-6-luna",
   "gemini-3.1-pro-preview": "gemini-4-hydrogen", "gemini-3-flash-preview": "gemini-4-hydrogen",
   "gemini-3.1-flash-lite-preview": "gemini-4-argon",
 })) {
@@ -48,5 +52,7 @@ if (businessOverlay) {
   assert.ok(visible.includes("openrouter/google/gemini-3-flash-preview"));
   assert.ok(visible.includes("openrouter/anthropic/claude-opus-5.5"));
 }
-assert.deepEqual(Array.from(models.CLAUDE_MAIN_MODELS), ["claude-opus-5-5", "claude-sonnet-5-5"]);
+assert.deepEqual(Array.from(models.CLAUDE_MAIN_MODELS), businessOverlay
+  ? ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5"]
+  : ["claude-opus-5-5", "claude-sonnet-5-5"]);
 console.log("Model catalog verified: native choices, frontend/backend parity, same-provider legacy migration and auxiliary defaults; compatible with the subsequent Business/free overlay.");
