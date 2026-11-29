@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "pairTag": "sha-5bbbc0cf5a7e2139bc71",
-  "recipeRevision": "fa53fcee9840bf078ecf09c6a9139591d3e90456",
+  "pairTag": "sha-b54fdaff40dcf0a9cc46",
+  "recipeRevision": "95044117d8c8dd169101c90314bcfe815a59d947",
   "upstreamRevision": "66055857db5316735c7e970daa75e24ed50a1104",
-  "publishedAt": "2026-11-29T02:42:22.036Z",
+  "publishedAt": "2026-11-29T03:03:59.111Z",
   "images": {
     "backend": {
       "repository": "concept5400/patron",
-      "tag": "backend-sha-5bbbc0cf5a7e2139bc71",
-      "digest": "sha256:168f73b7b56988b2cad72c62a03dacbb822e42ad664988d83e981d834bbb7c76"
+      "tag": "backend-sha-b54fdaff40dcf0a9cc46",
+      "digest": "sha256:c476c9c1787b7896f904edee94371c1e4f7e3d287400ad936d749ed04d4261ce"
     },
     "frontend": {
       "repository": "concept5400/patron",
-      "tag": "frontend-sha-5bbbc0cf5a7e2139bc71",
-      "digest": "sha256:acb8e4ec0ee65db39edc50be0919862fc26af14b9a182501128b1b380151cf2d"
+      "tag": "frontend-sha-b54fdaff40dcf0a9cc46",
+      "digest": "sha256:b91388b7548b94e11779fe95797d5f851dfddef1400a6635f72ebd9332ac0053"
     }
   },
   "overlays": {
@@ -59,6 +59,6 @@
   },
   "updater": {
     "path": "overlay/docker/reconcile.mjs",
-    "sha256": "68c5c3bfac9e8ec4893c267d1123c9f11d71f507bed2fea5696a680c497dfef9"
+    "sha256": "7ea8218d8c8d063ba7c6242e8270d30d668fec03d25ac839f11beca202f2f332"
   }
 }
