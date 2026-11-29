@@ -8,8 +8,8 @@ import { spawnSync } from "node:child_process";
 const upstream = process.argv[2];
 if (!upstream) throw new Error("Usage: node verify-ocr-patch.mjs UPSTREAM_DIR");
 const configure = fileURLToPath(new URL("./configure-ocr.mjs", import.meta.url));
-const sources = ["backend/src/lib/convert/ocrRunner.ts", "backend/src/lib/documentIngest.ts"];
-const tests = ["backend/src/lib/convert/ocrRunner.pdf.test.ts", "backend/src/lib/documentIngest.ocr.test.ts"];
+const sources = ["backend/src/lib/convert/ocrRunner.ts", "backend/src/lib/documentIngest.ts", "backend/src/lib/chat/tool-dispatch.ts", "backend/src/lib/convert/toMarkdown.ts"];
+const tests = ["backend/src/lib/convert/ocrRunner.pdf.test.ts", "backend/src/lib/documentIngest.ocr.test.ts", "backend/src/lib/chat/read-document-ocr.test.ts", "backend/src/lib/convert/toMarkdown.fallback.test.ts"];
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "patron-ocr-patch-test-"));
 const run = () => spawnSync(process.execPath, [configure, root], { encoding: "utf8" });
 function seed() {

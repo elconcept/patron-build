@@ -15,7 +15,7 @@ const check = apply(["--check"]);
 if (check.status === 0) {
   const result = apply([]);
   if (result.status !== 0) throw new Error(result.stderr || "OCR patch failed");
-  console.log("OCR: scanned PDF rasterisation and visible ingest failures applied");
+  console.log("OCR: scanned PDF rasterisation, attached-scan reading and visible ingest failures applied");
 } else if (apply(["--reverse", "--check"]).status === 0) {
   console.log("OCR: patch already applied");
 } else {

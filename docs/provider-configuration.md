@@ -24,8 +24,10 @@ Patron forwards native model IDs unchanged. Configure aliases and account/model
 routing at the gateway; the old `OPENAI_MODEL_MAP_JSON` setting is no longer used.
 The refreshed native catalog contains GPT-6.2 Astra, GPT-6 Astra, and all four
 Gemini 4 variants. Saved retired native choices migrate within the same provider.
-Claude 5.5 and the existing OpenRouter list remain unchanged. Auxiliary defaults
-use Gemini 4 Argon for titles and Carbon for tabular review.
+Claude 5.5 and the existing OpenRouter list remain unchanged. The initial chat
+selection is GPT-6.2 Astra; auxiliary defaults use Gemini 4 Argon for titles and
+Hydrogen for tabular review. Defaults must be verified with the active gateway
+accounts: a model's presence in a catalog does not establish account access.
 
 Responses tool loops first use the provider's normal `previous_response_id`.
 If the gateway explicitly returns `previous_response_not_found` with HTTP 400 or
@@ -49,6 +51,15 @@ The web frontend forwards the authenticated Supabase Bearer session to protected
 operational APIs. The backend's authorization and audit controls are unchanged.
 Document OCR and multilingual E5 embeddings run locally. Docker includes Polish
 and English Tesseract data; scanned PDFs are rendered to images before Tesseract.
+The same conversion path is used when the chat model calls `read_document` on
+an attached PDF or image. Meaningful native PDF text remains available if an OCR
+attempt on a short text layer fails; empty scans still fail visibly, and the
+existing input-security check examines the text before it reaches the model.
+
+The server audit verifier shares the export code's row-hash handling for
+PostgreSQL timestamp transport. Equivalent zoned timestamps are accepted only
+when their recomputed hash matches, without discarding nonzero microseconds.
+Stored history and hashes are unchanged.
 
 All endpoint values, routing maps, and credentials belong in runtime configuration.
 The recipe contains no private deployment values. Verification must include native
@@ -61,3 +72,8 @@ Only the HTTP and code caches are invalidated so immutable chunk URLs reload;
 the database, cookies, sessions and local storage are preserved. An official
 desktop application update can replace these installed maintenance files, so
 recheck compatibility before reapplying the recipe to a later release.
+
+`scripts/smoke-windows-ingest.cjs` exercises synthetic image/PDF ingestion,
+vector retrieval and deletion against a running desktop installation.
+`scripts/smoke-windows-chat.cjs` exercises an actual GPT-6.2 tool roundtrip over
+an attached two-page scan. Both remove the document/chat fixtures they create.

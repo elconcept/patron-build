@@ -22,17 +22,23 @@ for (const id of [...google, ...openai]) {
 }
 for (const [old, current] of Object.entries({
   "gpt-5.5": "gpt-6.2-astra", "gpt-5.4-mini": "gpt-6-astra", "gpt-5.4-nano": "gpt-6-luna",
-  "gemini-3.1-pro-preview": "gemini-4-hydrogen", "gemini-3-flash-preview": "gemini-4-carbon",
+  "gemini-3.1-pro-preview": "gemini-4-hydrogen", "gemini-3-flash-preview": "gemini-4-hydrogen",
   "gemini-3.1-flash-lite-preview": "gemini-4-argon",
 })) {
   assert.equal(models.resolveModel(old, "FALLBACK"), current);
   assert.equal(models.providerForModel(current), models.providerForModel(old));
   if (visible.includes(current)) assert.ok(frontend.includes(`"${old}": "${current}"`));
 }
-assert.equal(models.DEFAULT_MAIN_MODEL, "gemini-4-neon");
+assert.equal(models.DEFAULT_MAIN_MODEL, "gpt-6.2-astra");
 assert.equal(models.DEFAULT_TITLE_MODEL, "gemini-4-argon");
-assert.equal(models.DEFAULT_TABULAR_MODEL, "gemini-4-carbon");
-assert.ok(frontend.includes('DEFAULT_MODEL_ID = "gemini-4-neon"'));
+assert.equal(models.DEFAULT_TABULAR_MODEL, "gemini-4-hydrogen");
+assert.ok(frontend.includes('DEFAULT_MODEL_ID = "gpt-6.2-astra"'));
+for (const relative of ["backend/schema.sql", "backend/src/lib/db/schema.sqlite.ts"]) {
+  const schema = fs.readFileSync(path.join(root, relative), "utf8");
+  const savedDefault = schema.match(/tabular_model[^\r\n,]*\bDEFAULT\s+'([^']+)'/i)?.[1];
+  assert.ok(savedDefault, `tabular schema default missing in ${relative}`);
+  assert.equal(models.resolveModel(savedDefault, models.DEFAULT_TABULAR_MODEL), "gemini-4-hydrogen");
+}
 assert.ok(visible.includes("openrouter/google/gemini-3-flash-preview"));
 assert.ok(visible.includes("openrouter/anthropic/claude-opus-5.5"));
 assert.deepEqual(Array.from(models.CLAUDE_MAIN_MODELS), ["claude-opus-5-5", "claude-sonnet-5-5"]);

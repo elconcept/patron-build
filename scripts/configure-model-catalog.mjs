@@ -23,14 +23,14 @@ for (const [name, old, current] of [
   ["OPENAI_MID_MODELS", "gpt-5.4-mini", "gpt-6-astra"],
   ["OPENAI_LOW_MODELS", "gpt-5.4-nano", "gpt-6-luna"],
 ]) replace(be, `export const ${name} = ["${old}"] as const;`, `export const ${name} = ["${current}"] as const;`);
-for (const [name, current] of [["MAIN", "gemini-4-neon"], ["TITLE", "gemini-4-argon"], ["TABULAR", "gemini-4-carbon"]])
+for (const [name, current] of [["MAIN", "gpt-6.2-astra"], ["TITLE", "gemini-4-argon"], ["TABULAR", "gemini-4-hydrogen"]])
   replace(be, `export const DEFAULT_${name}_MODEL = "openrouter/google/gemini-3-flash-preview";`, `export const DEFAULT_${name}_MODEL = "${current}";`);
 replace(be,
   '// Domyslne modele dla WSZYSTKICH zadan pomocniczych (glowny fallback, generowanie\n// tytulu czatu, przeglad tabelaryczny). Celowo OpenRouter, nie chmura-direct:\n// jeden klucz OPENROUTER_API_KEY Operatora pokrywa je wszystkie, wiec gdy mecenas\n// wybierze dowolny model, KAZDA funkcja dziala na tym samym kluczu. Wczesniej byly\n// to modele Gemini-direct (wlasny klucz Google) - bez tego klucza tytuly i tabela\n// cicho padaly, mimo ze czat na OpenRouterze dzialal ("wybieram model, a czesc\n// rzeczy nie dziala"). OpenRouter Gemini Flash = tani i szybki do zadan pomocniczych.',
   '// Current native defaults. All provider keys and endpoint overrides are\n// configured by the operator; model-to-upstream routing belongs to the gateway.');
 const migrations = {
   "gpt-5.5": "gpt-6.2-astra", "gpt-5.4-mini": "gpt-6-astra", "gpt-5.4-nano": "gpt-6-luna",
-  "gemini-3.1-pro-preview": "gemini-4-hydrogen", "gemini-3-flash-preview": "gemini-4-carbon",
+  "gemini-3.1-pro-preview": "gemini-4-hydrogen", "gemini-3-flash-preview": "gemini-4-hydrogen",
   "gemini-3.1-flash-lite-preview": "gemini-4-argon",
 };
 const aliasAnchor = "export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = {";
@@ -45,7 +45,7 @@ replace(fe,
 replace(fe,
   '    { id: "gpt-5.5", label: "GPT-5.5 (wlasny klucz OpenAI)", group: "OpenAI" },\n    { id: "gpt-5.4-mini", label: "GPT-5.4 Mini (wlasny klucz OpenAI)", group: "OpenAI" },',
   '    { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", group: "OpenAI" },\n    { id: "gpt-6-astra", label: "GPT-6 Astra", group: "OpenAI" },');
-replace(fe, 'export const DEFAULT_MODEL_ID = "openrouter/google/gemini-3-flash-preview";', 'export const DEFAULT_MODEL_ID = "gemini-4-neon";');
+replace(fe, 'export const DEFAULT_MODEL_ID = "openrouter/google/gemini-3-flash-preview";', 'export const DEFAULT_MODEL_ID = "gpt-6.2-astra";');
 replace(fe,
   '// Domyslny model: OpenRouter Gemini 3 Flash - tani i szybki, jeden klucz Operatora\n// pokrywa wszystkie modele OpenRouter, wiec dziala "z pudelka". Wczesniej domyslny\n// byl Gemini-direct (gemini-3-flash-preview), ktory wymaga osobnego klucza Google\n// -> swiezy build padal na starcie. Mecenas zmienia model jednym klikiem (Sonnet,\n// Bielik lokalny itd.) jesli chce mocniejszy/zero-cloud.',
   '// Native default, mirrored in the backend. The configured gateway determines\n// its upstream route; the existing OpenRouter choices remain unchanged.');
@@ -54,7 +54,7 @@ for (const file of [
   "frontend/src/app/components/tabular/TRChatPanel.tsx",
   "frontend/src/app/components/tabular/TabularReviewView.tsx",
   "frontend/src/app/(pages)/account/models/page.tsx",
-]) replace(file, '"gemini-3-flash-preview"', '"gemini-4-carbon"');
+]) replace(file, '"gemini-3-flash-preview"', '"gemini-4-hydrogen"');
 // Keep the upstream regression assertion aligned with the intentional legacy migration.
 replace("backend/src/lib/llm/openrouter.test.ts",
   'expect(resolveModel("gpt-5.5", "fb")).toBe("gpt-5.5");',

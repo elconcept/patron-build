@@ -63,6 +63,7 @@ node --experimental-vm-modules "$root/scripts/verify-model-catalog.mjs" "$work/p
 node "$root/scripts/configure-ocr.mjs" "$work/patron"
 node "$root/scripts/configure-storage.mjs" "$work/patron"
 node "$root/scripts/configure-server-retrieval.mjs" "$work/patron"
+node "$root/scripts/configure-audit-timestamps.mjs" "$work/patron"
 # Build native modules on the same Node major and Debian family as the runtime.
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work node:22-bookworm bash -ec '
   for repo in mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eu-sparql mcp-eu-compliance mcp-eureka; do

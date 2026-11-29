@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 const backendFiles = [
   "lib/llm/openai.js", "lib/llm/openrouter.js", "lib/llm/claude.js",
   "lib/llm/gemini.js", "lib/llm/models.js", "lib/llm/pricing.js", "lib/convert/ocrRunner.js",
-  "lib/documentIngest.js",
+  "lib/documentIngest.js", "lib/chat/tool-dispatch.js", "lib/convert/toMarkdown.js",
 ];
 const googleBefore = '{id:"gemini-3.1-pro-preview",label:"Gemini 3.1 Pro (wlasny klucz Google)",group:"Google"},{id:"gemini-3-flash-preview",label:"Gemini 3 Flash (wlasny klucz Google)",group:"Google"}';
 const googleAfter = ["hydrogen", "neon", "carbon", "argon"].map((id) => `{id:"gemini-4-${id}",label:"Gemini 4 ${id[0].toUpperCase() + id.slice(1)}",group:"Google"}`).join(",");
@@ -15,28 +15,32 @@ const openaiBefore = '{id:"gpt-5.5",label:"GPT-5.5 (wlasny klucz OpenAI)",group:
 const openaiAfter = '{id:"gpt-6.2-astra",label:"GPT-6.2 Astra",group:"OpenAI"},{id:"gpt-6-astra",label:"GPT-6 Astra",group:"OpenAI"}';
 const aliases = {
   "gpt-5.5": "gpt-6.2-astra", "gpt-5.4-mini": "gpt-6-astra",
-  "gemini-3.1-pro-preview": "gemini-4-hydrogen", "gemini-3-flash-preview": "gemini-4-carbon",
+  "gemini-3.1-pro-preview": "gemini-4-hydrogen", "gemini-3-flash-preview": "gemini-4-hydrogen",
   "gemini-3.1-flash-lite-preview": "gemini-4-argon",
 };
 
 export function patchBuiltUi(original) {
-  if (original.includes(googleAfter) && original.includes(openaiAfter)) return original;
   let result = original;
-  if (original.includes(googleBefore) || original.includes(openaiBefore)) {
+  const oldPicker = original.includes(googleBefore) || original.includes(openaiBefore);
+  const newPicker = original.includes(googleAfter) || original.includes(openaiAfter);
+  if (oldPicker) {
     for (const anchor of [googleBefore, openaiBefore, '={"claude-opus-4-8"']) {
       if (original.split(anchor).length !== 2) throw new Error("Installed model picker differs from PATRON 1.4.0");
     }
     result = result.replace(googleBefore, googleAfter).replace(openaiBefore, openaiAfter);
-    const oldDefault = /="openrouter\/google\/gemini-3-flash-preview",(?=[\w$]+=new Set\()/g;
-    if ([...result.matchAll(oldDefault)].length !== 1) throw new Error("Installed picker default anchor changed");
-    result = result.replace(oldDefault, '="gemini-4-neon",');
-    // Change remaining tabular defaults before introducing legacy alias keys.
-    result = result.replaceAll('"gemini-3-flash-preview"', '"gemini-4-carbon"');
     result = result.replace('={"claude-opus-4-8"', `={${JSON.stringify(aliases).slice(1, -1)},"claude-opus-4-8"`);
-  } else {
-    result = result.replaceAll('"gemini-3-flash-preview"', '"gemini-4-carbon"');
+  } else if (newPicker && !(original.includes(googleAfter) && original.includes(openaiAfter))) {
+    throw new Error("Installed model picker differs from PATRON 1.4.0 maintenance");
   }
-  return result;
+  if (oldPicker || newPicker) {
+    const defaultAnchor = /="(?:openrouter\/google\/gemini-3-flash-preview|gemini-4-neon|gpt-6.2-astra)",(?=[\w$]+=new Set\()/g;
+    if ([...result.matchAll(defaultAnchor)].length !== 1) throw new Error("Installed picker default anchor changed");
+    result = result.replace(defaultAnchor, '="gpt-6.2-astra",');
+    result = result.replaceAll('"gemini-3-flash-preview":"gemini-4-carbon"', '"gemini-3-flash-preview":"gemini-4-hydrogen"');
+  }
+  // Carbon remains an explicit selectable choice; defaults and the retired
+  // Google Flash alias use available Hydrogen. OpenRouter IDs are untouched.
+  return result.replace(/(\btabularModel(?:\?\?|:))"(?:gemini-3-flash-preview|gemini-4-carbon)"/g, '$1"gemini-4-hydrogen"');
 }
 
 const sha = (content) => crypto.createHash("sha256").update(content).digest("hex");

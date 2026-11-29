@@ -15,8 +15,8 @@ test("installed model selection uses new native IDs while retaining the OpenRout
   assert.deepEqual(result.models.filter((x) => x.group === "Google").map((x) => x.id), ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"]);
   assert.deepEqual(result.models.filter((x) => x.group === "OpenAI").map((x) => x.id), ["gpt-6.2-astra", "gpt-6-astra"]);
   assert.deepEqual(result.models[0], { id: "openrouter/google/gemini-3-flash-preview", label: "Gemini 3 Flash", group: "OpenRouter" });
-  assert.equal(result.defaultModel, "gemini-4-neon");
-  assert.equal(result.aliases["gemini-3-flash-preview"], "gemini-4-carbon");
+  assert.equal(result.defaultModel, "gpt-6.2-astra");
+  assert.equal(result.aliases["gemini-3-flash-preview"], "gemini-4-hydrogen");
   assert.equal(result.aliases["gpt-5.5"], "gpt-6.2-astra");
   assert.equal(patchBuiltUi(patchBuiltUi(compiled)), patchBuiltUi(compiled));
 });
@@ -26,7 +26,19 @@ test("upstream picker drift refuses partial model replacement", () => {
 });
 
 test("tabular fallback migration does not rewrite an OpenRouter slug", () => {
-  assert.equal(patchBuiltUi('return ["gemini-3-flash-preview","openrouter/google/gemini-3-flash-preview"];'), 'return ["gemini-4-carbon","openrouter/google/gemini-3-flash-preview"];');
+  assert.equal(patchBuiltUi('let p={tabularModel:"gemini-3-flash-preview"};return [p?.tabularModel??"gemini-3-flash-preview","openrouter/google/gemini-3-flash-preview"];'), 'let p={tabularModel:"gemini-4-hydrogen"};return [p?.tabularModel??"gemini-4-hydrogen","openrouter/google/gemini-3-flash-preview"];');
+});
+
+test("upgrading the first maintenance version changes defaults without changing Carbon choices", () => {
+  const firstPicker = patchBuiltUi(compiled).replace('defaultModel="gpt-6.2-astra"', 'defaultModel="gemini-4-neon"').replace('"gemini-3-flash-preview":"gemini-4-hydrogen"', '"gemini-3-flash-preview":"gemini-4-carbon"');
+  const first = 'let p={tabularModel:"gemini-4-carbon"};let tab=p?.tabularModel??"gemini-4-carbon";' + firstPicker.replace('return {models,defaultModel,aliases};', 'return {models,defaultModel,aliases,tab};');
+  const upgraded = patchBuiltUi(first);
+  const result = Function(upgraded)();
+  assert.equal(result.defaultModel, "gpt-6.2-astra");
+  assert.equal(result.tab, "gemini-4-hydrogen");
+  assert.ok(result.models.some(model => model.id === "gemini-4-carbon"));
+  assert.equal(result.aliases["gemini-3-flash-preview"], "gemini-4-hydrogen");
+  assert.equal(patchBuiltUi(upgraded), upgraded);
 });
 
 test("cache invalidation preserves the database, sessions and local storage", () => {
@@ -59,7 +71,7 @@ test("cache invalidation rejects a directory that is not a Patron profile", () =
 test("packaging a maintenance payload does not require an installed Electron profile", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "patron-package-test-"));
   try {
-    const files = ["lib/llm/openai.js", "lib/llm/openrouter.js", "lib/llm/claude.js", "lib/llm/gemini.js", "lib/llm/models.js", "lib/llm/pricing.js", "lib/convert/ocrRunner.js", "lib/documentIngest.js"];
+    const files = ["lib/llm/openai.js", "lib/llm/openrouter.js", "lib/llm/claude.js", "lib/llm/gemini.js", "lib/llm/models.js", "lib/llm/pricing.js", "lib/convert/ocrRunner.js", "lib/convert/toMarkdown.js", "lib/documentIngest.js", "lib/chat/tool-dispatch.js"];
     for (const file of files) {
       const target = path.join(root, "backend/dist", file);
       fs.mkdirSync(path.dirname(target), { recursive: true });

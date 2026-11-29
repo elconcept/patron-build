@@ -87,13 +87,17 @@
 - Add verified standard prices for the new native models so measured usage remains included in existing case budgets.
 - Invalidate only Electron HTTP/code caches after changing immutable model-picker chunks; preserve profile state.
 - Run the synthetic two-page OCR check against the packaged Docker backend before publication.
+- Route attached-scan reads through the same local converter as ingestion; preserve a short, meaningful native PDF text layer when attempted OCR fails, and keep the input-security guard after conversion.
+- Use verified live defaults (GPT-6.2 main chat, Hydrogen tabular review, Argon titles). Migrate the retired native Flash alias to Hydrogen so persisted schema defaults also resolve to the working model; preserve explicit Carbon and Neon choices.
+- Reuse precise audit row-hash timestamp handling for the chain verifier. PostgreSQL's equivalent UTC representation must not create false mismatches, and meaningful microsecond changes must remain detectable.
 
 ## Pre-deployment validation
 
 - Upstream source: `66055857db5316735c7e970daa75e24ed50a1104`.
-- Backend TypeScript build passed. Full backend suite: 185 files, 2245 tests passed; one skipped and five todo.
+- Backend TypeScript build passed. Final full backend suite: 188 files, 2265 tests passed; one skipped and five todo.
 - Frontend suite: 43 files and 306 tests passed after authentication/catalog changes.
 - Fresh-checkout recipe and repeat application passed, including 18 origin cases, eight authenticated-fetch cases, ten protected call sites, native model resolution, native HTTP routing and tool-state recovery.
-- Windows maintenance tests passed; the compiled payload contains eight backend files and validates both model-picker bundles before applying.
+- Windows maintenance tests passed; the final compiled payload contains ten backend files and validates both model-picker bundles before applying.
 - Real local Tesseract read synthetic PNG and two-page raster PDF fixtures, preserving both page markers.
 - External deployment tests and provider availability remain separate from these code gates and are checked after restart.
+- The final Windows maintenance passed real image/PDF ingest, vector/BM25 retrieval, empty-scan failure handling, and a GPT-6.2 `read_document` roundtrip that recovered both facts from a two-page scan. Audit chain status was `ok`; synthetic fixtures were deleted.
