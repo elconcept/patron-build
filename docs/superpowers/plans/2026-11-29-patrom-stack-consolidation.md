@@ -1,0 +1,77 @@
+# DS1821+ Patron stack consolidation implementation plan
+
+> **For agentic workers:** Use Superpowers implementation and independent review workflows. The operator has already authorized migration without further confirmations. Gemini embedding deployment remains explicitly prohibited until separately approved.
+
+**Goal:** Consolidate Patron, its overlay services, Supabase and MinIO into one reproducible `patrom-stack` project and directory while preserving automatic upstream updates.
+
+**Architecture:** A public parameterized Compose/deployment recipe consumes a completed image-pair manifest and private host inputs. One overlay package contains the existing platform adapters and independent OCR/free-pool services. Shared gateway, tunnel and WUD infrastructure remain external; WUD's Patron scope follows the new project.
+
+**Tech Stack:** Docker Compose / Portainer, Docker Engine API 1.43, Node and Python, existing official service images and Patron build pipeline.
+
+**Spec:** `docs/superpowers/specs/2026-11-29-patrom-stack-design.md`
+
+## Global constraints
+
+- Exact project/root name: `patrom-stack`; target `/volume2/docker/patrom-stack` on DS1821+, current Portainer environment 3.
+- Preserve official upstream updates and matched backend/frontend image publication/reconciliation.
+- One application-owned persistent root under the Docker share; no private values in public sources or logs.
+- Retain local multilingual E5-small embeddings at dimension 384; Gemini is research only and requires later approval before implementation or inference.
+- Preserve MCP state without approving connectors or weakening enforcement.
+- No backups or repeated confirmation prompts. Respect actual tool/access-control boundaries and report concrete blockers.
+- Root maintains append-only milestone entries in `CHANGELOG.md`.
+
+## Review focus
+
+- A cold recreate must not independently select mismatched moving image tags.
+- Service names, aliases, port bindings and authentication references must still resolve after project/network consolidation.
+- Every named or bind-mounted scoped persistent directory, including OCR budget and MCP baseline, must be accounted for.
+- The scoped updater must not race storage movement or retain the old Compose project scope.
+- After an automatic pair A → B update, the authoritative recreation path must resolve B again; a stale GUI redeploy is not a supported alternate path.
+- Private materialization must not expose keys, overwrite unrelated files or claim success when a tool boundary prevented migration.
+
+### Task 1 — Inventory and package boundary
+
+Files: this plan, its spec, `CHANGELOG.md`, `overlay/README.md`, `overlay/package.json`.
+
+- [x] Identify the exact NAS, Docker endpoint and current application stacks.
+- [x] Record current bind and named-volume dependencies and the research-only boundary.
+- [x] Confirm Docker share mapping, all service aliases/ports and updater configuration.
+- [ ] Define one public overlay package index with existing runtime entry points and private-input boundaries.
+- [ ] Append the chosen architecture and verified host path to the changelog.
+
+### Task 2 — Reproducible project recipe
+
+Files: create a focused `deployment/patrom-stack/` recipe, materialization/validation entry point, examples and operational README.
+
+Consumes: complete current service inventory; public overlay package index; completed-pair manifest; private host configuration.
+Produces: one validated project definition with all 17 scoped services, current immutable Patron digests and persistent paths below one root.
+
+- [ ] Write focused failing checks for paired-digest selection, path containment, complete service/mount coverage and secrets-free public output.
+- [ ] Implement the public recipe and private materialization contract, preserving native image/configuration interfaces.
+- [ ] Validate the exact rendered project before live changes; verify entry-point repeatability without touching live data.
+- [ ] Obtain independent review of the recipe and migration sequence; fix material findings.
+- [ ] Record recipe completion in the changelog and publish the reproducible sources.
+
+### Task 3 — Controlled same-host consolidation
+
+Consumes: reviewed rendered project and exact storage map from Task 2.
+Produces: one running project with the existing application state and compatible automatic updater.
+
+- [ ] Serialize against the existing Patron reconciler and stop only the scoped application services for consistent storage relocation.
+- [ ] Materialize the new root and transfer existing state through authorized, bounded operations without creating backups or exposing secrets.
+- [ ] Deploy the single project and retire the superseded application stacks after the new services are healthy.
+- [ ] Update only WUD's Patron project/state scope and release migration serialization.
+- [ ] Verify every scoped persistent mount and remove temporary migration resources.
+- [ ] Append actual deployment evidence and any concrete limitation to the changelog.
+
+### Task 4 — Acceptance and user explanations
+
+Files: consolidated verification record, `docs/mcp-decisions-and-servers.md`, `docs/research/2026-11-29-gemini-embedding-overlay.md`, `CHANGELOG.md`.
+
+- [ ] Verify domain routes, authentication, audit and current MCP decisions after consolidation.
+- [ ] Reuse cached synthetic OCR fixtures to verify document ingestion, local 384-dimensional vectors and Business document reads without unnecessary Azure resubmission.
+- [ ] Verify Windows can still reach shared OCR and gateway services.
+- [ ] Exercise project recreation and prove unchanged MCP baseline fingerprints, PostgreSQL identity/authentication, signed MinIO reads and updater current-pair recognition.
+- [x] Explain exact decision-counter semantics, the current connector review reason and native MCP configuration procedure.
+- [x] Complete sourced Gemini impact research without changing the active embedder or issuing embedding requests.
+- [ ] Review the whole result, scan public changes for private values, publish final evidence and append the completion milestone.
