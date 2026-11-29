@@ -6,6 +6,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 out="$root/build-output"
 mkdir -p "$out"
+rm -f "$out/already-current" "$out/pair.json" "$out/operator-image.json" "$out/published-images.json" \
+  "$out/registry-images.json" "$out/staged-images.json"
 : > "$out/sources.lock"
 repos=(patron mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eu-sparql mcp-eu-compliance mcp-eureka)
 namespace=${DOCKERHUB_USERNAME:-patron-local}
@@ -30,37 +32,112 @@ printf '%s\n' "$tag" > "$out/tag"
 patron_sha=$(awk '$1=="patron"{print $2}' "$out/sources.lock")
 backend="$namespace/patron:backend-$tag"
 frontend="$namespace/patron:frontend-$tag"
-source_url="https://github.com/$source_repo"
+operator="$namespace/patron:operator-$tag"
+build_backend=true
+build_frontend=true
+build_operator=true
+retained_mode=
 
-# If both current registry tags are already identical to this pair, avoid a rebuild.
+read_release_report() {
+  local probe
+  probe=$(docker create --entrypoint /bin/true "$1") || return 1
+  if ! docker cp "$probe:/app/overlay-status.json" "$2"; then
+    docker rm "$probe" >/dev/null
+    return 1
+  fi
+  docker rm "$probe" >/dev/null
+}
+
+verify_staged() {
+  local role
+  for role in backend frontend; do
+    read_release_report "$namespace/patron:$role-$tag" "$work/$role-overlays.json"
+    cmp -s "$out/overlays.json" "$work/$role-overlays.json" || {
+      echo "Overlay report mismatch for $role; immutable images have been preserved." >&2
+      return 1
+    }
+  done
+  docker image inspect "$backend" "$frontend" "$operator" > "$out/staged-images.json"
+  node "$root/overlay/docker/publish-state.mjs" verify-staged "$out"
+}
+
 if [[ ${PUBLISH_IMAGES:-} == true ]]; then
+  node "$root/overlay/docker/publish-state.mjs" scan "$out"
   same_tag() {
     local image=$1 a b
     a=$(docker manifest inspect "$namespace/patron:$image-$tag" 2>/dev/null) || return 1
     b=$(docker manifest inspect "$namespace/patron:$image-latest" 2>/dev/null) || return 1
     [[ "$a" == "$b" ]]
   }
-  if same_tag backend && same_tag frontend; then
-    echo "Both registry images already current: $tag"
-    # A failed state publication after successful image pushes must be recoverable.
-    # Usually the tiny public state can be reused; only a missing/stale state pulls images.
-    if ! node "$root/overlay/docker/publish-state.mjs" reuse "$out"; then
-      docker pull "$backend"
-      docker pull "$frontend"
-      docker image inspect "$backend" "$frontend" > "$out/published-images.json"
-      probe=$(docker create --entrypoint /bin/true "$backend")
-      if ! docker cp "$probe:/app/overlay-status.json" "$out/overlays.json"; then
-        docker rm "$probe" >/dev/null
-        exit 1
-      fi
-      docker rm "$probe" >/dev/null
-      node "$root/overlay/docker/publish-state.mjs" prepare "$out"
+  backend_digest=$(jq -r '.backend // empty' "$out/registry-images.json")
+  frontend_digest=$(jq -r '.frontend // empty' "$out/registry-images.json")
+  operator_digest=$(jq -r '.operator // empty' "$out/registry-images.json")
+  aliases_current=false
+  if [[ -n $backend_digest && -n $frontend_digest && -n $operator_digest ]] && same_tag backend && same_tag frontend; then
+    aliases_current=true
+    if node "$root/overlay/docker/publish-state.mjs" reuse "$out"; then
+      touch "$out/already-current"
+      exit 0
     fi
-    touch "$out/already-current"
-    exit 0
+  fi
+  for role in backend frontend operator; do
+    digest_variable="${role}_digest"
+    retained_digest=${!digest_variable}
+    [[ -n $retained_digest ]] || continue
+    retained_ref="$namespace/patron@$retained_digest"
+    docker pull "$retained_ref"
+    docker tag "$retained_ref" "$namespace/patron:$role-$tag"
+    printf -v "build_$role" false
+    if [[ $role != operator && -z $retained_mode ]]; then
+      read_release_report "$namespace/patron:$role-$tag" "$work/retained-overlays.json"
+      retained_mode=$(jq -r '.mode' "$work/retained-overlays.json")
+      case "$retained_mode" in complete|partial|upstream-fallback) ;; *) exit 1 ;; esac
+    fi
+  done
+  if [[ $build_backend == false && $build_frontend == false ]]; then
+    cp "$work/retained-overlays.json" "$out/overlays.json"
+    if [[ $build_operator == false && $aliases_current == true ]]; then
+      verify_staged
+      docker image inspect "$backend" "$frontend" "$operator" > "$out/published-images.json"
+      node "$root/overlay/docker/publish-state.mjs" prepare "$out"
+      touch "$out/already-current"
+      exit 0
+    fi
   fi
 fi
-rm -f "$out/already-current"
+
+# Use only committed recipe files as the operator image context.
+if [[ $build_operator == true ]]; then
+  git archive "$recipe" | BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build --platform linux/amd64 \
+  --label "org.opencontainers.image.source=https://github.com/$source_repo" \
+  --label "org.opencontainers.image.revision=$recipe" \
+  --label "org.opencontainers.image.version=$tag" --label io.patron.image.role=operator \
+  -f deployment/patrom-stack/operator.Dockerfile -t "$operator" -
+  docker run --rm --entrypoint sh "$operator" -ec '
+  node -e "if (process.versions.node.split(\".\")[0] !== \"22\") process.exit(1)"
+  docker --version
+  docker compose version
+  flock --version
+'
+fi
+
+if [[ $build_backend == false && $build_frontend == false ]]; then
+  verify_staged
+  exit 0
+fi
+export PATRON_BUILD_BACKEND="$build_backend" PATRON_BUILD_FRONTEND="$build_frontend"
+
+write_fallback_report() {
+  node --input-type=module - "$root" "$out" <<'JS'
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const [root,out]=process.argv.slice(2);
+const {sourceOverlays}=await import(pathToFileURL(path.join(root,'overlay/docker/overlays.mjs')));
+fs.writeFileSync(path.join(out,'source-overlays.json'),JSON.stringify({schemaVersion:1,mode:'upstream-fallback',overlays:sourceOverlays.map(x=>({id:x.id,status:'skipped',reason:'candidate_build_failed',changedFiles:[]}))},null,2)+'\n');
+JS
+}
+
 for repo in "${repos[@]}"; do
   sha=$(awk -v r="$repo" '$1==r{print $2}' "$out/sources.lock")
   git init -q "$work/$repo"
@@ -69,7 +146,11 @@ for repo in "${repos[@]}"; do
   git -C "$work/$repo" checkout -q --detach FETCH_HEAD
 done
 # Optional source overlays are transactional and never pin the upstream revision.
-node "$root/overlay/docker/apply-overlays.mjs" "$work/patron" "$out/source-overlays.json"
+if [[ $retained_mode == upstream-fallback ]]; then
+  write_fallback_report
+else
+  node "$root/overlay/docker/apply-overlays.mjs" "$work/patron" "$out/source-overlays.json"
+fi
 # Build native modules on the same Node major and Debian family as the runtime.
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work node:22-bookworm bash -ec '
   for repo in mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eu-sparql mcp-eu-compliance mcp-eureka; do
@@ -98,19 +179,18 @@ export NEXT_PUBLIC_API_BASE_URL="$api"
 export NEXT_PUBLIC_SUPABASE_URL="$supabase"
 export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY="$anon"
 export SOURCE_REPOSITORY="$source_repo"
-if ! bash "$root/overlay/docker/build-pair.sh" "$work/patron" "$root" "$out" "$namespace" "$tag" "$patron_sha" overlays; then
+if [[ $retained_mode == upstream-fallback ]]; then
+  bash "$root/overlay/docker/build-pair.sh" "$work/patron" "$root" "$out" "$namespace" "$tag" "$patron_sha" upstream-fallback
+elif ! bash "$root/overlay/docker/build-pair.sh" "$work/patron" "$root" "$out" "$namespace" "$tag" "$patron_sha" overlays; then
+  if [[ -n $retained_mode ]]; then
+    echo "Retrying this incomplete release requires the retained overlay mode $retained_mode." >&2
+    exit 1
+  fi
   echo "::warning::Candidate build failed; retrying the same upstream revision without optional source overlays."
   # Only the disposable checkout is reset. Runtime data and repositories are untouched.
   git -C "$work/patron" reset --hard "$patron_sha"
   git -C "$work/patron" clean -fdx
-  node --input-type=module - "$root" "$out" <<'JS'
-import fs from 'node:fs';
-import path from 'node:path';
-import {pathToFileURL} from 'node:url';
-const [root,out]=process.argv.slice(2);
-const {sourceOverlays}=await import(pathToFileURL(path.join(root,'overlay/docker/overlays.mjs')));
-fs.writeFileSync(path.join(out,'source-overlays.json'),JSON.stringify({schemaVersion:1,mode:'upstream-fallback',overlays:sourceOverlays.map(x=>({id:x.id,status:'skipped',reason:'candidate_build_failed',changedFiles:[]}))},null,2)+'\n');
-JS
+  write_fallback_report
   docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work/patron node:22-bookworm node scripts/bundle-mcp.cjs
   for repo in "${repos[@]:1}"; do
     short=${repo#mcp-}
@@ -122,4 +202,5 @@ JS
   done
   bash "$root/overlay/docker/build-pair.sh" "$work/patron" "$root" "$out" "$namespace" "$tag" "$patron_sha" upstream-fallback
 fi
-echo "Built both images: $tag"
+if [[ ${PUBLISH_IMAGES:-} == true ]]; then verify_staged; fi
+echo "Built the application image pair and operator image: $tag"

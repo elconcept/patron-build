@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const url = new URL('./publish-state.mjs', import.meta.url);
 async function implementation() {
@@ -26,6 +30,30 @@ function input() {
   };
 }
 
+function operatorInput() {
+  const data = input();
+  for (const image of data.images) {
+    image.Os = 'linux';
+    image.Architecture = 'amd64';
+    image.Config.Labels['io.patron.overlay.mode'] = 'complete';
+  }
+  data.requireOperator = true;
+  data.operatorDescriptor = {
+    Descriptor: { digest: digest('5') },
+    SchemaV2Manifest: { config: { digest: digest('6') } },
+  };
+  data.images.push({
+    Id: digest('6'),
+    Os: 'linux',
+    Architecture: 'amd64',
+    RepoTags: ['test-owner/patron:operator-' + data.tag],
+    RepoDigests: ['test-owner/patron@' + digest('5')],
+    Config: { Labels: { 'org.opencontainers.image.version': data.tag,
+      'org.opencontainers.image.revision': hex('a'), 'io.patron.image.role': 'operator' } },
+  });
+  return data;
+}
+
 test('manifest is created only for a matching complete image pair', async () => {
   const { makePair } = await implementation();
   const pair = makePair(input());
@@ -35,6 +63,79 @@ test('manifest is created only for a matching complete image pair', async () => 
   assert.equal(pair.images.backend.digest, digest('3'));
   assert.equal(pair.images.frontend.digest, digest('4'));
   assert.match(pair.updater.sha256, /^[0-9a-f]{64}$/);
+});
+
+test('a new manifest binds the third artifact to its registry manifest and config', async () => {
+  const { makePair } = await implementation();
+  const data = operatorInput();
+  const pair = makePair(data);
+  assert.deepEqual(Object.keys(pair.images).sort(), ['backend', 'frontend']);
+  assert.deepEqual(pair.operator, {
+    repository: 'test-owner/patron', tag: 'operator-' + data.tag,
+    digest: digest('5'), configDigest: digest('6'),
+  });
+  assert.deepEqual(makePair({ ...data, operatorDescriptor: {
+    Descriptor: data.operatorDescriptor.Descriptor, OCIManifest: data.operatorDescriptor.SchemaV2Manifest,
+  } }).operator, pair.operator);
+  assert.throws(() => makePair({ ...input(), requireOperator: true }), /operator image/i);
+  assert.throws(() => makePair({ ...data, operatorDescriptor: undefined }), /operator manifest/i);
+  assert.throws(() => makePair({ ...data, operatorDescriptor: [data.operatorDescriptor] }), /operator manifest/i);
+  data.images[2].Config.Labels['org.opencontainers.image.revision'] = hex('b');
+  assert.throws(() => makePair(data), /operator.*revision/i);
+});
+
+test('new pair preparation rejects operator digest, config, platform and repository mismatches', async () => {
+  const { makePair } = await implementation();
+  const variants = [
+    (data, image) => { image.RepoDigests = ['test-owner/patron@' + digest('7')]; },
+    (data, image) => { image.Id = digest('7'); },
+    (data, image) => { image.Architecture = 'arm64'; },
+    (data, image) => { image.RepoTags = ['other-owner/patron:operator-' + data.tag]; },
+  ];
+  for (const mutate of variants) {
+    const data = operatorInput();
+    mutate(data, data.images[2]);
+    assert.throws(() => makePair(data), /operator/i);
+  }
+});
+
+test('staged releases require a unified overlay mode and the retained immutable digest', async () => {
+  const { verifyStagedImages } = await implementation();
+  const data = { ...operatorInput(), repository: 'test-owner/patron',
+    retained: { backend: digest('3'), frontend: null, operator: null } };
+  assert.doesNotThrow(() => verifyStagedImages(data));
+  assert.throws(() => verifyStagedImages({ ...data, retained: { ...data.retained, backend: digest('7') } }), /backend.*digest/);
+  data.images[1].Config.Labels['io.patron.overlay.mode'] = 'upstream-fallback';
+  assert.throws(() => verifyStagedImages(data), /Staged frontend/);
+});
+
+test('registry scan distinguishes absence from registry failure and guards planned tags', t => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'patron-registry-tag-plan-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  writeFileSync(path.join(directory, 'tag'), input().tag + '\n');
+  writeFileSync(path.join(directory, 'docker'), `#!/bin/sh
+[ "$1:$2:$3:$4:$5" = 'buildx:imagetools:inspect:--format:{{json .Manifest}}' ] || exit 2
+case "$6:$REGISTRY_STATE" in
+  *:frontend-*:before) printf 'ERROR: docker.io/%s: not found\\n' "$6" >&2; exit 1 ;;
+  *:frontend-*:denied) printf 'ERROR: registry authorization failed\\n' >&2; exit 1 ;;
+  *) printf '{"digest":"${digest('3')}"}\\n' ;;
+esac
+`, { mode: 0o700 });
+  const invoke = (mode, registryState) => spawnSync(process.execPath, [fileURLToPath(url), mode, directory], {
+    encoding: 'utf8', env: { ...process.env, PATH: directory + path.delimiter + process.env.PATH,
+      REGISTRY_STATE: registryState, DOCKERHUB_USERNAME: 'test-owner' },
+  });
+  const scan = invoke('scan', 'before');
+  assert.equal(scan.status, 0, scan.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(directory, 'registry-images.json'), 'utf8')),
+    { backend: digest('3'), frontend: null, operator: digest('3') });
+  assert.equal(invoke('guard', 'before').status, 0);
+  const changed = invoke('guard', 'after');
+  assert.notEqual(changed.status, 0);
+  assert.match(changed.stderr, /tags changed/);
+  const denied = invoke('scan', 'denied');
+  assert.notEqual(denied.status, 0);
+  assert.match(denied.stderr, /Unable to determine immutable tag status/);
 });
 
 test('missing image, wrong source revision and mixed version are rejected', async () => {
@@ -114,6 +215,136 @@ test('unchanged images can reuse state only when both registry digests and sourc
   assert.equal(reusablePair({...args,pair:{...pair,pairTag:'sha-'+'f'.repeat(20)}}),false);
   assert.equal(reusablePair({...args,descriptors:{...descriptors,backend:{Descriptor:{digest:digest('5')}}}}),false);
 });
+
+test('operator-enabled state reuse verifies both digests and rejects legacy state', async () => {
+  const { makePair, reusablePair } = await implementation();
+  const data = operatorInput(), pair = makePair(data);
+  const descriptors = { backend: { Descriptor: { digest: digest('3') } },
+    frontend: { Descriptor: { digest: digest('4') } }, operator: data.operatorDescriptor };
+  const args = { pair, tag: data.tag, sourceLock: data.sourceLock, descriptors,
+    updaterSource: data.updaterSource, requireOperator: true };
+  assert.equal(reusablePair(args), true);
+  assert.equal(reusablePair({ ...args, pair: makePair(input()) }), false);
+  assert.equal(reusablePair({ ...args, descriptors: { ...descriptors, operator: undefined } }), false);
+  assert.equal(reusablePair({ ...args, descriptors: { ...descriptors,
+    operator: { ...data.operatorDescriptor, Descriptor: { digest: digest('7') } } } }), false);
+  assert.equal(reusablePair({ ...args, descriptors: { ...descriptors, operator: {
+    Descriptor: { digest: digest('5') }, OCIManifest: { config: { digest: digest('7') } },
+  } } }), false);
+});
+
+test('new publication refuses a missing operator before changing GitHub state', async () => {
+  const { makePair, publishState } = await implementation();
+  const github = fakeGithub();
+  const args = { github, repository: 'test-owner/recipe', requireOperator: true };
+  await assert.rejects(publishState({ ...args, pair: makePair(input()) }), /operator/i);
+  assert.equal(github.calls.length, 0);
+  const pair = makePair(operatorInput());
+  await publishState({ ...args, pair });
+  const tree = github.calls.find(x => x.route.endsWith('/git/trees')).body.tree;
+  assert.deepEqual(JSON.parse(tree.find(x => x.path === 'state/pair.json').content).operator, pair.operator);
+});
+
+test('a failed operator upload leaves moving application tags and publication untouched', t => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'patron-publish-failure-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', directory]);
+  const commands = path.join(directory, 'bin');
+  mkdirSync(commands);
+  mkdirSync(path.join(directory, 'build-output'));
+  const { tag } = input();
+  writeFileSync(path.join(directory, 'build-output/tag'), tag + '\n');
+  writeFileSync(path.join(directory, 'build-output/registry-images.json'),
+    JSON.stringify({ backend: null, frontend: null, operator: null }));
+  const commandLog = path.join(directory, 'commands.log');
+  const mock = (name, script) => writeFileSync(path.join(commands, name), '#!/bin/sh\n' + script, { mode: 0o700 });
+  mock('curl', 'cat >/dev/null\nprintf "{}\\n"\n');
+  const jq = execFileSync('which', ['jq'], { encoding: 'utf8' }).trim();
+  mock('jq', `case "$1" in -r) exec '${jq}' "$@" ;; *) cat >/dev/null; printf 'fixture\\n' ;; esac\n`);
+  mock('node', 'printf "node %s\\n" "$*" >> "$COMMAND_LOG"\n');
+  mock('docker', `printf 'docker %s\\n' "$*" >> "$COMMAND_LOG"
+case "$1:$2" in push:*:operator-*) exit 1 ;; esac
+`);
+  const script = fileURLToPath(new URL('../../scripts/publish.sh', import.meta.url));
+  const result = spawnSync('bash', [script], { cwd: directory, encoding: 'utf8', env: {
+    ...process.env, PATH: commands + path.delimiter + process.env.PATH,
+    COMMAND_LOG: commandLog, DOCKERHUB_USERNAME: 'test-owner', DOCKERHUB_TOKEN: 'fixture',
+  } });
+
+  const calls = readFileSync(commandLog, 'utf8').trim().split('\n');
+  assert.deepEqual(calls, ['node overlay/docker/publish-state.mjs guard build-output',
+    ...['backend', 'frontend', 'operator'].map(role => `docker push test-owner/patron:${role}-${tag}`)]);
+  assert.equal(result.status, 1);
+});
+
+function mockedBuild(t, roles, failRecovery = false) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'patron-build-recovery-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const commands = path.join(directory, 'bin');
+  mkdirSync(commands);
+  mkdirSync(path.join(directory, 'overlay', 'docker'), { recursive: true });
+  const commandLog = path.join(directory, 'commands.log');
+  writeFileSync(commandLog, '');
+  const registry = JSON.stringify(Object.fromEntries(['backend', 'frontend', 'operator'].map((role, index) =>
+    [role, roles.includes(role) ? digest(String(index + 3)) : null])));
+  const mock = (name, script) => writeFileSync(path.join(commands, name), '#!/bin/sh\n' + script, { mode: 0o700 });
+  mock('git', `case "$*" in
+  'rev-parse --show-toplevel') pwd ;; 'rev-parse HEAD') echo '${hex('a')}' ;;
+  'ls-remote '*) echo '${hex('b')}    HEAD' ;; 'archive '*) printf 'archive' ;;
+  'init -q '*) mkdir -p "$3" ;;
+esac
+`);
+  mock('node', `printf 'node %s\\n' "$*" >> "$COMMAND_LOG"
+case "$2" in
+  scan) printf '%s\\n' '$REGISTRY' > "$3/registry-images.json" ;;
+  reuse) exit 1 ;;
+esac
+`.replace('$REGISTRY', registry));
+  mock('docker', `printf 'docker %s\\n' "$*" >> "$COMMAND_LOG"
+case "$1:$2" in
+  manifest:inspect) echo 'fixture manifest' ;;
+  pull:*) exit ${failRecovery ? 1 : 0} ;;
+  create:*) echo 'fixture-probe' ;;
+  cp:*) printf '{"mode":"complete"}\\n' > "$3" ;;
+  image:inspect) printf '[]\\n' ;;
+  build:*) cat >/dev/null ;;
+esac
+`);
+  writeFileSync(path.join(directory, 'overlay/docker/build-pair.sh'), `#!/bin/bash
+printf 'build-pair %s %s\\n' "$PATRON_BUILD_BACKEND" "$PATRON_BUILD_FRONTEND" >> "$COMMAND_LOG"
+printf '{"mode":"complete"}\\n' > "$3/overlays.json"
+`);
+  mock('curl', 'cat >/dev/null\nprintf "{}\\n"\n');
+  const jq = execFileSync('which', ['jq'], { encoding: 'utf8' }).trim();
+  mock('jq', `case "$1" in -n|-e|-er) cat >/dev/null; printf 'fixture\\n' ;; *) exec '${jq}' "$@" ;; esac\n`);
+  const env = { ...process.env, PATH: commands + path.delimiter + process.env.PATH,
+    COMMAND_LOG: commandLog, DOCKERHUB_USERNAME: 'test-owner', DOCKERHUB_TOKEN: 'fixture', PUBLISH_IMAGES: 'true' };
+  const run = name => spawnSync('bash', [fileURLToPath(new URL('../../scripts/' + name, import.meta.url))],
+    { cwd: directory, env, encoding: 'utf8' });
+  return { run, commands: () => readFileSync(commandLog, 'utf8').trim().split('\n') };
+}
+
+test('a complete confirmed release with a recovery failure triggers no replacement build', t => {
+  const fixture = mockedBuild(t, ['backend', 'frontend', 'operator'], true);
+  assert.equal(fixture.run('build.sh').status, 1);
+  assert.ok(fixture.commands().some(line => line.startsWith('docker pull ')));
+  assert.ok(fixture.commands().every(line => !/^(?:docker (?:build|push) |build-pair )/.test(line)));
+});
+
+for (const roles of [['backend'], ['backend', 'frontend']]) {
+  test(`partial publication retains ${roles.join(' and ')} while uploading only absent immutable roles`, t => {
+    const fixture = mockedBuild(t, roles);
+    const built = fixture.run('build.sh');
+    assert.equal(built.status, 0, built.stderr);
+    const publication = fixture.run('publish.sh');
+    assert.equal(publication.status, 0, publication.stderr);
+    const log = fixture.commands();
+    assert.equal(log.includes('build-pair false true'), roles.length === 1);
+    const immutablePushes = log.filter(line => line.startsWith('docker push ') && !line.endsWith('-latest'));
+    assert.deepEqual(immutablePushes.map(line => line.split(':')[1].split('-sha-')[0]),
+      roles.length === 1 ? ['frontend', 'operator'] : ['operator']);
+  });
+}
 
 test('retry after a failed state ref publication publishes the completed pair again', async () => {
   const { makePair, publishState } = await implementation();

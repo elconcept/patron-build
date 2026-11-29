@@ -46,10 +46,10 @@ Files: create a focused `deployment/patrom-stack/` recipe, materialization/valid
 Consumes: complete current service inventory; public overlay package index; completed-pair manifest; private host configuration.
 Produces: one validated project definition with all 17 scoped services, current immutable Patron digests and persistent paths below one root.
 
-- [ ] Write focused failing checks for paired-digest selection, path containment, complete service/mount coverage and secrets-free public output.
-- [ ] Implement the public recipe and private materialization contract, preserving native image/configuration interfaces.
-- [ ] Validate the exact rendered project before live changes; verify entry-point repeatability without touching live data.
-- [ ] Obtain independent review of the recipe and migration sequence; fix material findings.
+- [x] Write focused failing checks for paired-digest selection, path containment, complete service/mount coverage and secrets-free public output.
+- [x] Implement the public recipe and private materialization contract, preserving native image/configuration interfaces.
+- [x] Validate the exact rendered project before live changes; verify entry-point repeatability without touching live data.
+- [x] Obtain independent review of the recipe and migration sequence; fix material findings.
 - [ ] Record recipe completion in the changelog and publish the reproducible sources.
 
 ### Task 3 — Controlled same-host consolidation

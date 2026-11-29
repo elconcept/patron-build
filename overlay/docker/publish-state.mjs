@@ -7,16 +7,89 @@ import { execFileSync } from 'node:child_process';
 
 const sha = /^[0-9a-f]{40}$/;
 const digest = /^sha256:[0-9a-f]{64}$/;
+const pairTag = /^sha-[0-9a-f]{20}$/;
 const repositoryPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const pairRoles = ['backend', 'frontend'];
+const releaseRoles = [...pairRoles, 'operator'];
 
-export function makePair({ tag, sourceLock, overlayReport, images, updaterSource, publishedAt = new Date().toISOString() }) {
-  if (!/^sha-[0-9a-f]{20}$/.test(tag)) throw new Error('Invalid pair tag');
+export function verifyStagedImages({ tag, repository, sourceLock, images, overlayReport, retained }) {
+  const sources = Object.fromEntries(sourceLock.trim().split(/\r?\n/).map(line => line.split(/\s+/)));
+  if (!pairTag.test(tag) || !sha.test(sources.recipe || '') || !sha.test(sources.patron || '')) {
+    throw new Error('Invalid release source provenance');
+  }
+  if (!['complete', 'partial', 'upstream-fallback'].includes(overlayReport?.mode)) throw new Error('Invalid staged overlay report');
+  for (const role of releaseRoles) {
+    const image = images.find(item => item.RepoTags?.includes(`${repository}:${role}-${tag}`));
+    const labels = image?.Config?.Labels;
+    const revision = role === 'operator' ? sources.recipe : sources.patron;
+    if (image?.Os !== 'linux' || image?.Architecture !== 'amd64' || !digest.test(image.Id || '') ||
+        labels?.['io.patron.image.role'] !== role || labels?.['org.opencontainers.image.revision'] !== revision ||
+        labels?.['org.opencontainers.image.version'] !== tag ||
+        (role !== 'operator' && labels?.['io.patron.overlay.mode'] !== overlayReport.mode)) {
+      throw new Error(`Staged ${role} image does not match the release`);
+    }
+    if (retained[role] && !image.RepoDigests?.includes(`${repository}@${retained[role]}`)) {
+      throw new Error(`Staged ${role} image does not match its immutable registry digest`);
+    }
+  }
+}
+
+function immutableTagDigest(reference) {
+  // Buildx uses the configured registry login and distinguishes a missing
+  // reference from failed authentication, transport, or registry responses.
+  let manifest;
+  try {
+    manifest = execFileSync('docker', ['buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', reference],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
+  } catch (error) {
+    const diagnostic = String(error.stderr || '').trim();
+    if ([reference, 'docker.io/' + reference].some(ref => diagnostic === `ERROR: ${ref}: not found`)) return null;
+    throw new Error('Unable to determine immutable tag status: ' + reference);
+  }
+  const registryDigest = JSON.parse(manifest)?.digest;
+  if (!digest.test(registryDigest || '')) throw new Error('Invalid immutable tag digest: ' + reference);
+  return registryDigest;
+}
+
+function operatorDigests(descriptor) {
+  const manifestDigest = descriptor?.Descriptor?.digest;
+  const configDigest = (descriptor?.SchemaV2Manifest ?? descriptor?.OCIManifest)?.config?.digest;
+  if (!digest.test(manifestDigest || '') || !digest.test(configDigest || '')) return undefined;
+  return { digest: manifestDigest, configDigest };
+}
+
+function verifiedOperator({ images, repository, tag, recipeRevision, descriptor }) {
+  const operatorTag = 'operator-' + tag;
+  const image = images.find(item => item.RepoTags?.includes(`${repository}:${operatorTag}`));
+  if (!image) throw new Error('Missing operator image in the pair repository');
+  if (image.Os !== 'linux' || image.Architecture !== 'amd64') throw new Error('Invalid operator image platform');
+  const labels = image.Config?.Labels || {};
+  if (labels['org.opencontainers.image.revision'] !== recipeRevision) throw new Error('Operator recipe revision mismatch');
+  if (labels['org.opencontainers.image.version'] !== tag || labels['io.patron.image.role'] !== 'operator') {
+    throw new Error('Operator image role or pair version mismatch');
+  }
+  const remote = operatorDigests(descriptor);
+  if (!remote || !image.RepoDigests?.includes(`${repository}@${remote.digest}`) || image.Id !== remote.configDigest) {
+    throw new Error('Unverified operator manifest or config digest');
+  }
+  return { repository, tag: operatorTag, ...remote };
+}
+
+function validOperatorReference(operator, repository, tag) {
+  return pairTag.test(tag || '') && repositoryPattern.test(repository || '') && operator?.repository === repository &&
+    operator.tag === 'operator-' + tag && digest.test(operator.digest || '') && digest.test(operator.configDigest || '');
+}
+
+export function makePair({ tag, sourceLock, overlayReport, images, operatorDescriptor, requireOperator = false,
+  updaterSource, publishedAt = new Date().toISOString() }) {
+  if (!pairTag.test(tag)) throw new Error('Invalid pair tag');
   const sources = Object.fromEntries(sourceLock.trim().split(/\r?\n/).map(line => line.split(/\s+/)));
   if (!sha.test(sources.recipe || '') || !sha.test(sources.patron || '')) throw new Error('Invalid source revision');
-  if (!Array.isArray(images) || images.length !== 2) throw new Error('A complete image pair is required');
+  if (!Array.isArray(images) || ![2, 3].includes(images.length)) throw new Error('A complete image pair is required');
+  if (requireOperator && images.length !== 3) throw new Error('Missing operator image');
   const pairImages = {};
   let repository;
-  for (const role of ['backend', 'frontend']) {
+  for (const role of pairRoles) {
     const item = images.find(image => image.RepoTags?.some(value => value.endsWith(':' + role + '-' + tag)));
     if (!item) throw new Error('Missing pair image: ' + role);
     const tagged = item.RepoTags.find(value => value.endsWith(':' + role + '-' + tag));
@@ -36,22 +109,34 @@ export function makePair({ tag, sourceLock, overlayReport, images, updaterSource
     if (!/^[a-z][a-z0-9-]*$/.test(item.id) || !['applied', 'already-satisfied', 'skipped'].includes(item.status)) throw new Error('Invalid overlay compatibility result');
     return { id: item.id, status: item.status, ...(item.reason ? { reason: String(item.reason).replace(/[^a-z_]/g, '').slice(0,80) } : {}) };
   });
+  const operator = images.length === 3 ? verifiedOperator({ images, repository, tag,
+    recipeRevision: sources.recipe, descriptor: operatorDescriptor }) : undefined;
   return { schemaVersion: 1, pairTag: tag, recipeRevision: sources.recipe, upstreamRevision: sources.patron,
     publishedAt, images: pairImages, overlays: { mode: overlayReport.mode, overlays },
+    ...(operator ? { operator } : {}),
     updater: { path: 'overlay/docker/reconcile.mjs', sha256: crypto.createHash('sha256').update(updaterSource).digest('hex') } };
 }
 
-export function reusablePair({pair,tag,sourceLock,descriptors,updaterSource}) {
+export function reusablePair({pair,tag,sourceLock,descriptors,updaterSource,requireOperator=false}) {
   const sources=Object.fromEntries(sourceLock.trim().split(/\r?\n/).map(line=>line.split(/\s+/)));
   if(pair?.schemaVersion!==1||pair.pairTag!==tag||pair.recipeRevision!==sources.recipe||pair.upstreamRevision!==sources.patron)return false;
   if(!['complete','partial','upstream-fallback'].includes(pair.overlays?.mode))return false;
   if(pair.updater?.path!=='overlay/docker/reconcile.mjs'||pair.updater.sha256!==crypto.createHash('sha256').update(updaterSource).digest('hex'))return false;
-  return ['backend','frontend'].every(role=>pair.images?.[role]?.tag===role+'-'+tag&&
-    digest.test(pair.images[role].digest||'')&&pair.images[role].digest===descriptors[role]?.Descriptor?.digest);
+  const matchingPair = pairRoles.every(role => pair.images?.[role]?.tag === role + '-' + tag &&
+    digest.test(pair.images[role].digest || '') && pair.images[role].digest === descriptors[role]?.Descriptor?.digest);
+  if (!matchingPair) return false;
+  if (!requireOperator && pair.operator === undefined) return true;
+  const remote = operatorDigests(descriptors.operator);
+  return Boolean(validOperatorReference(pair.operator, pair.images.backend.repository, tag) && remote &&
+    pair.operator.digest === remote.digest && pair.operator.configDigest === remote.configDigest);
 }
 
-export async function publishState({ github, repository, pair, now = new Date().toISOString() }) {
+export async function publishState({ github, repository, pair, requireOperator = false, now = new Date().toISOString() }) {
   if (!repositoryPattern.test(repository)) throw new Error('Invalid recipe repository');
+  if ((requireOperator || pair?.operator !== undefined) &&
+    !validOperatorReference(pair?.operator, pair?.images?.backend?.repository, pair?.pairTag)) {
+    throw new Error('Completed state requires a verified operator image reference');
+  }
   const prefix = '/repos/' + repository;
   const branch = 'automation-state';
   let head;
@@ -82,14 +167,48 @@ function githubClient(token) {
   }};
 }
 
+function registryDescriptor(repository, role, tag) {
+  return JSON.parse(execFileSync('docker', ['manifest', 'inspect', '--verbose', `${repository}:${role}-${tag}`],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }));
+}
+
+async function writePreparedPair(output, pair) {
+  await fs.writeFile(path.join(output, 'operator-image.json'), JSON.stringify(pair.operator, null, 2) + '\n');
+  await fs.writeFile(path.join(output, 'pair.json'), JSON.stringify(pair, null, 2) + '\n');
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [mode, output = 'build-output'] = process.argv.slice(2);
-  if (mode === 'prepare') {
-    const input = async file => fs.readFile(path.join(output,file),'utf8');
-    const pair=makePair({tag:(await input('tag')).trim(),sourceLock:await input('sources.lock'),
+  const input = file => fs.readFile(path.join(output, file), 'utf8');
+  if (['scan', 'guard', 'verify-staged'].includes(mode)) {
+    const tag = (await input('tag')).trim();
+    const repository = process.env.DOCKERHUB_USERNAME + '/patron';
+    if (!process.env.DOCKERHUB_USERNAME || !repositoryPattern.test(repository) || !pairTag.test(tag)) {
+      throw new Error('Invalid release repository or tag');
+    }
+    if (mode === 'verify-staged') {
+      verifyStagedImages({ tag, repository, sourceLock: await input('sources.lock'),
+        images: JSON.parse(await input('staged-images.json')), overlayReport: JSON.parse(await input('overlays.json')),
+        retained: JSON.parse(await input('registry-images.json')) });
+    } else {
+      const observed = Object.fromEntries(releaseRoles.map(role => [role, immutableTagDigest(`${repository}:${role}-${tag}`)]));
+      if (mode === 'scan') await fs.writeFile(path.join(output, 'registry-images.json'), JSON.stringify(observed) + '\n');
+      else {
+        const planned = JSON.parse(await input('registry-images.json'));
+        if (releaseRoles.some(role => planned[role] !== observed[role])) {
+          throw new Error('Immutable release tags changed since planning; retry with the current registry state');
+        }
+      }
+    }
+  } else if (mode === 'prepare') {
+    const tag = (await input('tag')).trim();
+    const imageRepository = process.env.DOCKERHUB_USERNAME + '/patron';
+    if (!process.env.DOCKERHUB_USERNAME || !repositoryPattern.test(imageRepository)) throw new Error('Invalid image repository');
+    const pair=makePair({tag,sourceLock:await input('sources.lock'),
       overlayReport:JSON.parse(await input('overlays.json')),images:JSON.parse(await input('published-images.json')),
-      updaterSource:await fs.readFile(new URL('./reconcile.mjs',import.meta.url),'utf8')});
-    await fs.writeFile(path.join(output,'pair.json'),JSON.stringify(pair,null,2)+'\n');
+      updaterSource:await fs.readFile(new URL('./reconcile.mjs',import.meta.url),'utf8'),
+      operatorDescriptor:registryDescriptor(imageRepository, 'operator', tag), requireOperator: true});
+    await writePreparedPair(output, pair);
     console.log('Completed pair manifest prepared: '+pair.pairTag);
   } else if (mode === 'reuse') {
     // Fast unchanged-source path. A missing/stale state is recovered from existing images by build.sh.
@@ -101,19 +220,19 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if(!response.ok)throw new Error('State unavailable');
       const pair=await response.json(),tag=(await fs.readFile(path.join(output,'tag'),'utf8')).trim();
       const imageRepository=process.env.DOCKERHUB_USERNAME+'/patron';
-      const descriptors=Object.fromEntries(['backend','frontend'].map(role=>[role,JSON.parse(execFileSync('docker',
-        ['manifest','inspect','--verbose',imageRepository+':'+role+'-'+tag],{encoding:'utf8',stdio:['ignore','pipe','pipe']}))]));
-      if(['backend','frontend'].some(role=>pair.images?.[role]?.repository!==imageRepository)||!reusablePair({pair,tag,descriptors,
-        sourceLock:await fs.readFile(path.join(output,'sources.lock'),'utf8'),updaterSource:await fs.readFile(new URL('./reconcile.mjs',import.meta.url),'utf8')}))throw new Error('Stale state');
-      await fs.writeFile(path.join(output,'pair.json'),JSON.stringify(pair,null,2)+'\n');
+      const descriptors=Object.fromEntries([...pairRoles,'operator'].map(role=>[role,registryDescriptor(imageRepository, role, tag)]));
+      if(pairRoles.some(role=>pair.images?.[role]?.repository!==imageRepository)||!reusablePair({pair,tag,descriptors,
+        sourceLock:await input('sources.lock'),updaterSource:await fs.readFile(new URL('./reconcile.mjs',import.meta.url),'utf8'),
+        requireOperator:true}))throw new Error('Stale state');
+      await writePreparedPair(output, pair);
       console.log('Reused verified completed pair state: '+tag);
     } catch { console.log('Recovering completed pair state from existing immutable images.');process.exitCode=1; }
   } else if (mode === 'publish' || mode === 'heartbeat') {
     let pair;
     if(mode==='publish')pair=JSON.parse(await fs.readFile(path.join(output,'pair.json'),'utf8'));
     const result=await publishState({github:githubClient(process.env.GITHUB_TOKEN),
-      repository:process.env.GITHUB_REPOSITORY || process.env.SOURCE_REPOSITORY,pair});
+      repository:process.env.GITHUB_REPOSITORY || process.env.SOURCE_REPOSITORY,pair,requireOperator:mode==='publish'});
     console.log(JSON.stringify(result));
-  } else throw new Error('Usage: publish-state.mjs prepare|reuse|publish|heartbeat [OUTPUT_DIR]');
+  } else throw new Error('Usage: publish-state.mjs scan|guard|verify-staged|prepare|reuse|publish|heartbeat [OUTPUT_DIR]');
 }
 

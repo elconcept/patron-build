@@ -7,6 +7,7 @@ on:
       - 'scripts/**'
       - 'patches/**'
       - 'overlay/**'
+      - 'deployment/patrom-stack/**'
   workflow_dispatch:
   schedule:
     - cron: '27 * * * *'
@@ -54,7 +55,7 @@ jobs:
         with:
           node-version: "22"
       - name: Verify update isolation
-        run: node --test overlay/docker/*.test.mjs
+        run: node --test overlay/docker/*.test.mjs deployment/patrom-stack/*.test.mjs
       - name: Resolve and build
         run: bash scripts/build.sh
       - name: Publish private image pair

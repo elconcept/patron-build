@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "services": {
+    "gateway": {
+      "image": "caddy@sha256:6aeddd44c3078b0f9a35206472a11420648a79c184603ef95957d0a20044cb2b",
+      "configDigest": "sha256:2d8b1708bf8008935c0e2a9b6564f7f080cf9a73af3b27718f286230449b7101",
+      "policy": "verified-runtime"
+    },
+    "storage": {
+      "image": "supabase/storage-api@sha256:5599ff7a67047ed97cffbfa194f289151ebf600632f0077ceb91a89fe7321f7f",
+      "configDigest": "sha256:e3b32ef8136932706ffd914b32103514545187e95488ef561516d47e552dcc92",
+      "policy": "verified-runtime"
+    },
+    "rest": {
+      "image": "postgrest/postgrest@sha256:5ce030c153500fe90ba157da4da8ba99ab51d3bc7b95e071bd0b544b67a632f7",
+      "configDigest": "sha256:e58a8520c6a74b78db98a1e7bbe9cc578ea500009c81ff68b9cc2b7eff4987db",
+      "policy": "verified-runtime"
+    },
+    "realtime": {
+      "image": "supabase/realtime@sha256:bc4d57e6939d48311bc5d7b27d5185425671f7ac5b3ae85e30f67d2d939fbb59",
+      "configDigest": "sha256:4719d594c852b72971d4b7174e44177774174d38919355c3afe973e164674c2f",
+      "policy": "verified-runtime"
+    },
+    "supavisor": {
+      "image": "supabase/supavisor@sha256:3565f337992be892ce3697b08b6c6b45e69dfccc08a9be26aae1cd9c8b0cd9c5",
+      "configDigest": "sha256:2b2ea6b4060c599e615e7f90209535a3160d4c0b36f48c54fff2ea7f252234c6",
+      "policy": "verified-runtime"
+    },
+    "auth": {
+      "image": "supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f",
+      "configDigest": "sha256:e71d986b432eb396980d0f27e50a289e7bf3ff1a447e372f97b3e47d1ca2b3d8",
+      "policy": "verified-runtime"
+    },
+    "meta": {
+      "image": "supabase/postgres-meta@sha256:f17802969c3c001c198c2834879b03bb8d0df1e8d4285f89de6d6cf84cc5501c",
+      "configDigest": "sha256:eac45b46464f0da5ef8fedda5406e489f7ca6b7d7152dd4629a5a15dbb2bfd01",
+      "policy": "verified-runtime"
+    },
+    "functions": {
+      "image": "supabase/edge-runtime@sha256:67d7012508f07b252223480ab6b32586a320b29fa92cf8f814b0a85e247f504e",
+      "configDigest": "sha256:72adb82a181b7a31e16c779fe0c15001146c44363cdf770538fa7fec373d4589",
+      "policy": "verified-runtime"
+    },
+    "imgproxy": {
+      "image": "darthsim/imgproxy@sha256:cad8bfc8031d75efaeab622454f62a3e10dd1fe3a21056d40ab67aed812388cb",
+      "configDigest": "sha256:b73fb6c944adecb18a209f232ca48c60ac377303466ee285014fa304d5f23931",
+      "policy": "verified-runtime"
+    },
+    "api-gw": {
+      "image": "envoyproxy/envoy@sha256:8de97e654644827d62afdbf7e1d3dc9fee01a8690d410dd1c63a30dc6b6cecbb",
+      "configDigest": "sha256:0ca959846659403e7273526abfef31ec2e910c3a1735fcf73323eaa5cc80ed5e",
+      "policy": "verified-runtime"
+    },
+    "db": {
+      "image": "supabase/postgres@sha256:df59ef0172dec80053ea186542ba12c8719bb5ca38abbecffd6b7cd6b4075994",
+      "configDigest": "sha256:926d340e70fe9c8eda5cae272581c171e2870d8f3242c7073252272c6de0ef6a",
+      "policy": "verified-runtime"
+    },
+    "studio": {
+      "image": "supabase/studio@sha256:94a2a9d2906e8b4109e55159a62e241c3044709a492913ea8edd34b14973d288",
+      "configDigest": "sha256:b31d7b34419903abd247d616f4cb6a96328829a1c6c0e48ce22e12e2aefb09de",
+      "policy": "verified-runtime"
+    },
+    "minio": {
+      "image": "concept5400/patron@sha256:52dfd5c0bbd38d3219f2058c7af216d9f9a27a994b7b5baad09bbd38866015ff",
+      "configDigest": "sha256:69b2ec208575b69597784255eec6fa6a2985ee9e1a47f4411a51f7f5fdd193a9",
+      "policy": "frozen-import",
+      "version": "RELEASE.2025-09-07T16-13-09Z",
+      "sourceImportTag": "concept5400/patron:homelab-upstream-minio-imported-69b2ec208575"
+    },
+    "adi": {
+      "image": "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+      "configDigest": "sha256:d497f3e5689c500c07dd6c13dee73cd21ed4da604e09ecd99059843c09ab8cd6",
+      "policy": "verified-runtime"
+    },
+    "free-pool": {
+      "image": "node@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb",
+      "configDigest": "sha256:98e6ef9c5dee87d59cef96a25b0f01181723ebe990154dec2025f3ddcddb4f5f",
+      "policy": "verified-runtime"
+    }
+  }
+}

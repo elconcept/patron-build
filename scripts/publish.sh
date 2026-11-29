@@ -15,14 +15,19 @@ curl -fsS -H "Authorization: Bearer $token" "$meta" | jq -e '.is_private == true
   echo "Create the private Docker Hub repository $image before publishing. Refusing public upload." >&2
   exit 1
 }
-for unit in backend frontend; do
-  docker push "$image:$unit-$tag"
+node overlay/docker/publish-state.mjs guard "$out"
+for unit in backend frontend operator; do
+  retained_digest=$(jq -r --arg role "$unit" '.[$role] // empty' "$out/registry-images.json")
+  if [[ -z $retained_digest ]]; then
+    docker push "$image:$unit-$tag"
+  fi
 done
+# Keep raw local image inspection in the runner. The prepared state uses only
+# verified registry digests and selected public provenance.
+docker image inspect "$image:backend-$tag" "$image:frontend-$tag" "$image:operator-$tag" > "$out/published-images.json"
+node overlay/docker/publish-state.mjs prepare "$out"
 for unit in backend frontend; do
   docker tag "$image:$unit-$tag" "$image:$unit-latest"
   docker push "$image:$unit-latest"
 done
-# This file stays inside the runner; only selected public provenance enters pair.json.
-docker image inspect "$image:backend-$tag" "$image:frontend-$tag" > "$out/published-images.json"
-node overlay/docker/publish-state.mjs prepare "$out"
-echo "Published private image pair: $tag"
+echo "Published private image pair and operator image: $tag"

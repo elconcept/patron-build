@@ -46,3 +46,34 @@ Status: public runtime implementation accepted; live service cutover is still pe
 - Closed the two independent-review findings: invalid bearer tokens fail with static diagnostics before any HTTP request or service/dependency startup; private-module syntax errors, warnings and client construction errors do not print tested credential markers.
 - Focused final verification passed 15 Python OCR tests and four Node relay tests. Independent review reran the two targeted Python regressions and all four relay tests; all six passed without live provider calls.
 - Published the initial incremental changelog, consolidation design and completed research in `e1a8fe6`. The active embedding model and MCP approval policy remain unchanged.
+
+## 2026-11-29 05:05 CET — Private inputs retained; recreation review findings being closed
+
+Status: preparation and review fixes; no application data has been moved and no application service has been stopped.
+
+- Published the accepted overlay package in `7141032`; its matched-image CI run `46222552317` completed successfully.
+- Materialized the unchanged private Azure converter and credentials, OCR token, dedicated Free LLM management configuration and existing MCP baseline in the new root. Byte comparisons passed; no credential values were emitted. The temporary credential-bearing materializer was removed after a successful exit.
+- Retained the OCR bridge's existing `10.0.10.201:8097` binding and added explicit group access for the backend and OCR users. Enrolled the DS1821 Docker engine by ID and root path for later lifecycle validation.
+- Independent review of the 17-service recipe identified concrete recreation risks: empty or mistyped data paths, an unlocked offline render, inherited shell variables overriding private inputs, an unfinished updater journal and an unintended Docker daemon. The implementation is closing these findings before cutover.
+- Required automatic runner selection from the completed manifest's exact recipe revision, so future recreation does not retain old deployment logic while loading a new template. Gemini embedding remains research-only.
+
+## 2026-11-29 05:12 CET — Runtime configuration and private-file access verified
+
+Status: pre-cutover validation; original services continue running.
+
+- Compared 60 staged configuration values against the existing backend, frontend, Supabase Studio, PostgreSQL and MinIO processes using salted equality checks. Provider routes/keys, application storage/authentication and tested database/object-store credentials matched. The only difference was the old `PATRON_OCR_CMD`, which the new Compose definition explicitly replaces with the mounted public relay. No private values or fingerprints were emitted.
+- Verified that backend UID 1100 with supplementary group 100 can read the retained OCR token and unchanged MCP baseline, and OCR UID 1000 with group 100 can read its private converter, credentials and token.
+- Confirmed existing PostgreSQL and MinIO durable markers on the NAS. Image-declared volume inspection found MinIO's `/data` declaration already covered by an explicit mount; the fifteen infrastructure images did not reveal an additional anonymous-volume requirement.
+- Selected a temporary, reproducible deployment operator containing Node, Docker CLI/Compose and flock. It will be published with the completed image pair and used only for lifecycle commands, avoiding unverified host-tooling prerequisites. The client must support the NAS's Docker API 1.43.
+- A fresh Windows A520 preflight reported official Patron 1.4.0 ready, compatible overlay, active updater hook, healthy backend, enabled vector/OCR features and reachable shared OCR service. No Windows settings were changed.
+
+## 2026-11-29 05:25 CET — Consolidated lifecycle accepted for publication
+
+Status: reviewed implementation and native preflight complete; registry publication and live cutover remain pending.
+
+- Closed all seven initial recreation findings and both follow-up findings. The exact recipe, pair tag and operator digest are rechecked under the shared lock; a publication race requests a fresh operator selection.
+- Added the pinned temporary operator, Docker-only launcher and automatic exact-recipe runner loading. Native NAS checks passed Docker API 1.43 negotiation, Compose 2.33.0 configuration of all seventeen services, private Free LLM manifest parsing, controlled-environment precedence and missing-essential-variable rejection.
+- Kept application ownership/modes unchanged. The operator has a read-only root filesystem, only the exact project root and daemon socket mounted, all capabilities dropped except `DAC_READ_SEARCH`; a native probe proved read access to retained private state without write access or content changes.
+- Added resumable three-artifact publication. Interrupted uploads retain verified immutable roles, build/upload only missing roles and publish the completed state after matching provenance and overlay reports. A degraded read of a complete existing set fails without replacing its immutable tags.
+- Root verification passed all 71 tests covering the changed Docker publication, reconciliation and deployment scope. An exact-value scan of 124 public files against five retained private values found no matches. The new cached-fixture live acceptance script passed syntax validation; it has not yet been run against the consolidated stack.
+- Independent review accepted the implementation for publication and cutover, with actual registry and post-recreation application acceptance still required. No Gemini embedding implementation was added.

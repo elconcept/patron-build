@@ -1,0 +1,1071 @@
+{
+  "name": "patrom-stack",
+  "services": {
+    "backend": {
+      "restart": "unless-stopped",
+      "platform": "linux/amd64",
+      "pull_policy": "never",
+      "container_name": "patron-backend",
+      "env_file": [
+        "@@ROOT@@/patron/backend.env"
+      ],
+      "environment": {
+        "PATRON_OCR_CMD": "node /opt/patron-overlay/overlay/ocr/relay.cjs {input}",
+        "PATRON_OCR_SERVICE_URL": "http://adi:8097/v1/ocr",
+        "PATRON_OCR_SERVICE_TOKEN_FILE": "/run/patron-ocr-token"
+      },
+      "group_add": [
+        "${PATRON_PRIVATE_GID:-1100}"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/patron/data",
+          "target": "/app/data",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/patron/model-cache",
+          "target": "/app/node_modules/@huggingface/transformers/.cache",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/patron/mcp-state",
+          "target": "/home/patron/.patron",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/overlay/releases/@@RECIPE@@",
+          "target": "/opt/patron-overlay",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/overlay/private/ocr/ocr-token",
+          "target": "/run/patron-ocr-token",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "ports": [
+        "127.0.0.1:3101:3001"
+      ],
+      "networks": [
+        "patron",
+        "supabase",
+        "minio",
+        "overlay"
+      ],
+      "labels": {
+        "wud.trigger.command.patron.enabled": "true"
+      },
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        },
+        "api-gw": {
+          "condition": "service_healthy"
+        },
+        "minio": {
+          "condition": "service_healthy"
+        },
+        "adi": {
+          "condition": "service_healthy"
+        }
+      }
+    },
+    "frontend": {
+      "restart": "unless-stopped",
+      "platform": "linux/amd64",
+      "pull_policy": "never",
+      "container_name": "patron-frontend",
+      "env_file": [
+        "@@ROOT@@/patron/frontend.env"
+      ],
+      "ports": [
+        "127.0.0.1:3100:3000"
+      ],
+      "networks": [
+        "patron",
+        "supabase",
+        "minio"
+      ],
+      "labels": {
+        "wud.trigger.command.patron.enabled": "true"
+      },
+      "depends_on": {
+        "backend": {
+          "condition": "service_healthy"
+        }
+      }
+    },
+    "gateway": {
+      "restart": "unless-stopped",
+      "platform": "linux/amd64",
+      "pull_policy": "never",
+      "container_name": "patron-gateway",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/patron/Caddyfile",
+          "target": "/etc/caddy/Caddyfile",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "ports": [
+        "3000:3000"
+      ],
+      "networks": {
+        "patron": {},
+        "supabase": {},
+        "minio": {},
+        "edge": {
+          "aliases": [
+            "patron-gateway"
+          ]
+        }
+      },
+      "depends_on": {
+        "frontend": {
+          "condition": "service_healthy"
+        },
+        "backend": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "--fail",
+          "--silent",
+          "--output",
+          "/dev/null",
+          "http://127.0.0.1:3000/"
+        ],
+        "interval": "30s",
+        "timeout": "5s",
+        "retries": 3
+      }
+    },
+    "studio": {
+      "restart": "unless-stopped",
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "node -e \"fetch('http://localhost:3000/api/platform/profile').then((r) => {if (r.status !== 200) throw new Error(r.status)})\""
+        ],
+        "timeout": "10s",
+        "interval": "5s",
+        "retries": 3,
+        "start_period": "20s"
+      },
+      "environment": {
+        "HOSTNAME": "0.0.0.0",
+        "STUDIO_PG_META_URL": "http://meta:8080",
+        "POSTGRES_PORT": "${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}",
+        "POSTGRES_HOST": "${POSTGRES_HOST}",
+        "POSTGRES_DB": "${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "POSTGRES_PASSWORD": "${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}",
+        "POSTGRES_USER_READ_WRITE": "postgres",
+        "PG_META_CRYPTO_KEY": "${PG_META_CRYPTO_KEY:?Required retained configuration PG_META_CRYPTO_KEY}",
+        "PGRST_DB_SCHEMAS": "${PGRST_DB_SCHEMAS}",
+        "PGRST_DB_MAX_ROWS": "${PGRST_DB_MAX_ROWS:-1000}",
+        "PGRST_DB_EXTRA_SEARCH_PATH": "${PGRST_DB_EXTRA_SEARCH_PATH:-public}",
+        "DEFAULT_ORGANIZATION_NAME": "${STUDIO_DEFAULT_ORGANIZATION}",
+        "DEFAULT_PROJECT_NAME": "${STUDIO_DEFAULT_PROJECT}",
+        "OPENAI_API_KEY": "${OPENAI_API_KEY}",
+        "SUPABASE_URL": "http://api-gw:8000",
+        "SUPABASE_PUBLIC_URL": "${SUPABASE_PUBLIC_URL}",
+        "SUPABASE_ANON_KEY": "${ANON_KEY:?Required retained configuration ANON_KEY}",
+        "SUPABASE_SERVICE_KEY": "${SERVICE_ROLE_KEY:?Required retained configuration SERVICE_ROLE_KEY}",
+        "AUTH_JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "SUPABASE_PUBLISHABLE_KEY": "${SUPABASE_PUBLISHABLE_KEY}",
+        "SUPABASE_SECRET_KEY": "${SUPABASE_SECRET_KEY}",
+        "ENABLED_FEATURES_LOGS_ALL": "false",
+        "SNIPPETS_MANAGEMENT_FOLDER": "/app/snippets",
+        "EDGE_FUNCTIONS_MANAGEMENT_FOLDER": "/app/edge-functions"
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/snippets",
+          "target": "/app/snippets",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/functions",
+          "target": "/app/edge-functions",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-studio"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "api-gw": {
+      "restart": "unless-stopped",
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-envoy",
+            "envoy",
+            "kong"
+          ]
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 3
+      },
+      "depends_on": {
+        "studio": {
+          "condition": "service_healthy"
+        }
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/api/envoy/envoy.yaml",
+          "target": "/etc/envoy/envoy.yaml",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/api/envoy/cds.yaml",
+          "target": "/etc/envoy/cds.yaml",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/api/envoy/lds.template.yaml",
+          "target": "/etc/envoy/lds.template.yaml",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/api/envoy/docker-entrypoint.sh",
+          "target": "/docker-entrypoint.sh",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "environment": {
+        "ANON_KEY": "${ANON_KEY:?Required retained configuration ANON_KEY}",
+        "SERVICE_ROLE_KEY": "${SERVICE_ROLE_KEY:?Required retained configuration SERVICE_ROLE_KEY}",
+        "SUPABASE_PUBLISHABLE_KEY": "${SUPABASE_PUBLISHABLE_KEY:-}",
+        "SUPABASE_SECRET_KEY": "${SUPABASE_SECRET_KEY:-}",
+        "ANON_KEY_ASYMMETRIC": "${ANON_KEY_ASYMMETRIC:-}",
+        "SERVICE_ROLE_KEY_ASYMMETRIC": "${SERVICE_ROLE_KEY_ASYMMETRIC:-}",
+        "SUPABASE_PUBLIC_URL": "${SUPABASE_PUBLIC_URL}",
+        "DASHBOARD_USERNAME": "${DASHBOARD_USERNAME}",
+        "DASHBOARD_PASSWORD": "${DASHBOARD_PASSWORD}"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "/docker-entrypoint.sh"
+      ],
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "auth": {
+      "restart": "unless-stopped",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:9999/health"
+        ],
+        "timeout": "5s",
+        "interval": "5s",
+        "retries": 3
+      },
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "environment": {
+        "GOTRUE_API_HOST": "0.0.0.0",
+        "GOTRUE_API_PORT": 9999,
+        "API_EXTERNAL_URL": "${API_EXTERNAL_URL}",
+        "GOTRUE_DB_DRIVER": "postgres",
+        "GOTRUE_DB_DATABASE_URL": "postgres://supabase_auth_admin:${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}/${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "GOTRUE_SITE_URL": "${SITE_URL}",
+        "GOTRUE_URI_ALLOW_LIST": "${ADDITIONAL_REDIRECT_URLS}",
+        "GOTRUE_DISABLE_SIGNUP": "false",
+        "GOTRUE_JWT_ADMIN_ROLES": "service_role",
+        "GOTRUE_JWT_AUD": "authenticated",
+        "GOTRUE_JWT_DEFAULT_GROUP_NAME": "authenticated",
+        "GOTRUE_JWT_EXP": "${JWT_EXPIRY}",
+        "GOTRUE_JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "GOTRUE_JWT_KEYS": "${JWT_KEYS:-[]}",
+        "GOTRUE_JWT_ISSUER": "${API_EXTERNAL_URL}",
+        "GOTRUE_EXTERNAL_EMAIL_ENABLED": "${ENABLE_EMAIL_SIGNUP}",
+        "GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED": "${ENABLE_ANONYMOUS_USERS}",
+        "GOTRUE_MAILER_AUTOCONFIRM": "${ENABLE_EMAIL_AUTOCONFIRM}",
+        "GOTRUE_SMTP_ADMIN_EMAIL": "${SMTP_ADMIN_EMAIL}",
+        "GOTRUE_SMTP_HOST": "${SMTP_HOST}",
+        "GOTRUE_SMTP_PORT": "${SMTP_PORT}",
+        "GOTRUE_SMTP_USER": "${SMTP_USER}",
+        "GOTRUE_SMTP_PASS": "${SMTP_PASS}",
+        "GOTRUE_SMTP_SENDER_NAME": "${SMTP_SENDER_NAME}",
+        "GOTRUE_MAILER_URLPATHS_INVITE": "${MAILER_URLPATHS_INVITE}",
+        "GOTRUE_MAILER_URLPATHS_CONFIRMATION": "${MAILER_URLPATHS_CONFIRMATION}",
+        "GOTRUE_MAILER_URLPATHS_RECOVERY": "${MAILER_URLPATHS_RECOVERY}",
+        "GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE": "${MAILER_URLPATHS_EMAIL_CHANGE}",
+        "GOTRUE_EXTERNAL_PHONE_ENABLED": "${ENABLE_PHONE_SIGNUP}",
+        "GOTRUE_SMS_AUTOCONFIRM": "${ENABLE_PHONE_AUTOCONFIRM}"
+      },
+      "volumes": [],
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-auth"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "rest": {
+      "restart": "unless-stopped",
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "postgrest",
+          "--ready"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 3
+      },
+      "environment": {
+        "PGRST_DB_URI": "postgres://authenticator:${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}/${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "PGRST_DB_SCHEMAS": "${PGRST_DB_SCHEMAS}",
+        "PGRST_DB_MAX_ROWS": "${PGRST_DB_MAX_ROWS:-1000}",
+        "PGRST_DB_EXTRA_SEARCH_PATH": "${PGRST_DB_EXTRA_SEARCH_PATH:-public}",
+        "PGRST_DB_ANON_ROLE": "anon",
+        "PGRST_ADMIN_SERVER_PORT": 3001,
+        "PGRST_ADMIN_SERVER_HOST": "localhost",
+        "PGRST_JWT_SECRET": "${JWT_JWKS:-${JWT_SECRET:?Required retained configuration JWT_SECRET}}",
+        "PGRST_DB_USE_LEGACY_GUCS": "false",
+        "PGRST_APP_SETTINGS_JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "PGRST_APP_SETTINGS_JWT_EXP": "${JWT_EXPIRY}"
+      },
+      "command": [
+        "postgrest"
+      ],
+      "volumes": [],
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-rest"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "realtime": {
+      "restart": "unless-stopped",
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "curl -sSfL --head -o /dev/null -H \"Authorization: Bearer ${ANON_KEY:?Required retained configuration ANON_KEY}\" http://localhost:4000/api/tenants/realtime-dev/health"
+        ],
+        "timeout": "5s",
+        "interval": "30s",
+        "retries": 3,
+        "start_period": "10s"
+      },
+      "environment": {
+        "PORT": 4000,
+        "DB_HOST": "${POSTGRES_HOST}",
+        "DB_PORT": "${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}",
+        "DB_USER": "supabase_admin",
+        "DB_PASSWORD": "${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}",
+        "DB_NAME": "${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "DB_AFTER_CONNECT_QUERY": "SET search_path TO _realtime",
+        "DB_ENC_KEY": "${REALTIME_DB_ENC_KEY:-supabaserealtime}",
+        "API_JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "API_JWT_JWKS": "${JWT_JWKS:-{\"keys\":[]}}",
+        "SECRET_KEY_BASE": "${SECRET_KEY_BASE:?Required retained configuration SECRET_KEY_BASE}",
+        "METRICS_JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "ERL_AFLAGS": "-proto_dist inet_tcp",
+        "DNS_NODES": "''",
+        "RLIMIT_NOFILE": "10000",
+        "APP_NAME": "realtime",
+        "SEED_SELF_HOST": "true",
+        "RUN_JANITOR": "true",
+        "DISABLE_HEALTHCHECK_LOGGING": "true"
+      },
+      "volumes": [],
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "realtime-dev.supabase-realtime"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "storage": {
+      "restart": "unless-stopped",
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        },
+        "rest": {
+          "condition": "service_started"
+        },
+        "imgproxy": {
+          "condition": "service_started"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://storage:5000/status"
+        ],
+        "timeout": "5s",
+        "interval": "5s",
+        "retries": 3,
+        "start_period": "10s"
+      },
+      "environment": {
+        "ANON_KEY": "${ANON_KEY:?Required retained configuration ANON_KEY}",
+        "SERVICE_KEY": "${SERVICE_ROLE_KEY:?Required retained configuration SERVICE_ROLE_KEY}",
+        "POSTGREST_URL": "http://rest:3000",
+        "AUTH_JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "JWT_JWKS": "${JWT_JWKS:-{\"keys\":[]}}",
+        "DATABASE_URL": "postgres://supabase_storage_admin:${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}/${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "STORAGE_PUBLIC_URL": "${SUPABASE_PUBLIC_URL}",
+        "REQUEST_ALLOW_X_FORWARDED_PATH": "true",
+        "FILE_SIZE_LIMIT": 52428800,
+        "STORAGE_BACKEND": "file",
+        "GLOBAL_S3_BUCKET": "${GLOBAL_S3_BUCKET}",
+        "FILE_STORAGE_BACKEND_PATH": "/var/lib/storage",
+        "TENANT_ID": "${STORAGE_TENANT_ID}",
+        "REGION": "${REGION}",
+        "ENABLE_IMAGE_TRANSFORMATION": "true",
+        "IMGPROXY_URL": "http://imgproxy:5001",
+        "S3_PROTOCOL_ACCESS_KEY_ID": "${S3_PROTOCOL_ACCESS_KEY_ID}",
+        "S3_PROTOCOL_ACCESS_KEY_SECRET": "${S3_PROTOCOL_ACCESS_KEY_SECRET}"
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/storage",
+          "target": "/var/lib/storage",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-storage"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "imgproxy": {
+      "restart": "unless-stopped",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/storage",
+          "target": "/var/lib/storage",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "imgproxy",
+          "health"
+        ],
+        "timeout": "5s",
+        "interval": "5s",
+        "retries": 3
+      },
+      "environment": {
+        "IMGPROXY_BIND": ":5001",
+        "IMGPROXY_LOCAL_FILESYSTEM_ROOT": "/",
+        "IMGPROXY_USE_ETAG": "true",
+        "IMGPROXY_AUTO_WEBP": "${IMGPROXY_AUTO_WEBP}",
+        "IMGPROXY_MAX_SRC_RESOLUTION": 16.8
+      },
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-imgproxy"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "meta": {
+      "restart": "unless-stopped",
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "environment": {
+        "PG_META_PORT": 8080,
+        "PG_META_DB_HOST": "${POSTGRES_HOST}",
+        "PG_META_DB_PORT": "${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}",
+        "PG_META_DB_NAME": "${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "PG_META_DB_USER": "postgres",
+        "PG_META_DB_PASSWORD": "${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}",
+        "CRYPTO_KEY": "${PG_META_CRYPTO_KEY:?Required retained configuration PG_META_CRYPTO_KEY}"
+      },
+      "volumes": [],
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-meta"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "functions": {
+      "restart": "unless-stopped",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/functions",
+          "target": "/home/deno/functions",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/deno-cache",
+          "target": "/root/.cache/deno",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "depends_on": {
+        "api-gw": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "timeout 1 bash -c '</dev/tcp/127.0.0.1/9000'"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 3
+      },
+      "environment": {
+        "JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "SUPABASE_JWKS": "${JWT_JWKS:-{\"keys\":[]}}",
+        "SUPABASE_URL": "http://api-gw:8000",
+        "SUPABASE_PUBLIC_URL": "${SUPABASE_PUBLIC_URL}",
+        "SUPABASE_ANON_KEY": "${ANON_KEY:?Required retained configuration ANON_KEY}",
+        "SUPABASE_SERVICE_ROLE_KEY": "${SERVICE_ROLE_KEY:?Required retained configuration SERVICE_ROLE_KEY}",
+        "SUPABASE_PUBLISHABLE_KEYS": "{\"default\":\"${SUPABASE_PUBLISHABLE_KEY:-}\"}",
+        "SUPABASE_SECRET_KEYS": "{\"default\":\"${SUPABASE_SECRET_KEY:-}\"}",
+        "SUPABASE_DB_URL": "postgresql://postgres:${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}/${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "VERIFY_JWT": "${FUNCTIONS_VERIFY_JWT}"
+      },
+      "command": [
+        "start",
+        "--main-service",
+        "/home/deno/functions/main"
+      ],
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-edge-functions"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "db": {
+      "restart": "unless-stopped",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/db/realtime.sql",
+          "target": "/docker-entrypoint-initdb.d/migrations/99-realtime.sql",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/db/webhooks.sql",
+          "target": "/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/db/roles.sql",
+          "target": "/docker-entrypoint-initdb.d/init-scripts/99-roles.sql",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/db/jwt.sql",
+          "target": "/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/db/data",
+          "target": "/var/lib/postgresql/data",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/db/_supabase.sql",
+          "target": "/docker-entrypoint-initdb.d/migrations/97-_supabase.sql",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/db/logs.sql",
+          "target": "/docker-entrypoint-initdb.d/migrations/99-logs.sql",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/db/pooler.sql",
+          "target": "/docker-entrypoint-initdb.d/migrations/99-pooler.sql",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/db-config",
+          "target": "/etc/postgresql-custom",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "pg_isready",
+          "-U",
+          "postgres",
+          "-h",
+          "localhost"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 10
+      },
+      "environment": {
+        "POSTGRES_HOST": "/var/run/postgresql",
+        "PGPORT": "${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}",
+        "POSTGRES_PORT": "${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}",
+        "PGPASSWORD": "${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}",
+        "POSTGRES_PASSWORD": "${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}",
+        "PGDATABASE": "${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "POSTGRES_DB": "${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "JWT_EXP": "${JWT_EXPIRY}"
+      },
+      "command": [
+        "postgres",
+        "-c",
+        "config_file=/etc/postgresql/postgresql.conf",
+        "-c",
+        "log_min_messages=fatal"
+      ],
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-db"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "supavisor": {
+      "restart": "unless-stopped",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/supabase/volumes/pooler/pooler.exs",
+          "target": "/etc/pooler/pooler.exs",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-sSfL",
+          "--head",
+          "-o",
+          "/dev/null",
+          "http://127.0.0.1:4000/api/health"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 10,
+        "start_period": "30s"
+      },
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "environment": {
+        "PORT": 4000,
+        "POSTGRES_PORT": "${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}",
+        "POSTGRES_HOST": "${POSTGRES_HOST}",
+        "POSTGRES_DB": "${POSTGRES_DB:?Required retained configuration POSTGRES_DB}",
+        "POSTGRES_PASSWORD": "${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}",
+        "DATABASE_URL": "ecto://supabase_admin:${POSTGRES_PASSWORD:?Required retained configuration POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT:?Required retained configuration POSTGRES_PORT}/_supabase",
+        "CLUSTER_POSTGRES": "true",
+        "SECRET_KEY_BASE": "${SECRET_KEY_BASE:?Required retained configuration SECRET_KEY_BASE}",
+        "VAULT_ENC_KEY": "${VAULT_ENC_KEY:?Required retained configuration VAULT_ENC_KEY}",
+        "API_JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "METRICS_JWT_SECRET": "${JWT_SECRET:?Required retained configuration JWT_SECRET}",
+        "REGION": "local",
+        "ERL_AFLAGS": "-proto_dist inet_tcp",
+        "POOLER_TENANT_ID": "${POOLER_TENANT_ID}",
+        "POOLER_DEFAULT_POOL_SIZE": "${POOLER_DEFAULT_POOL_SIZE}",
+        "POOLER_MAX_CLIENT_CONN": "${POOLER_MAX_CLIENT_CONN}",
+        "POOLER_POOL_MODE": "transaction",
+        "DB_POOL_SIZE": "${POOLER_DB_POOL_SIZE}"
+      },
+      "command": [
+        "/bin/sh",
+        "-c",
+        "/app/bin/migrate && /app/bin/supavisor eval \"$$(cat /etc/pooler/pooler.exs)\" && /app/bin/server"
+      ],
+      "networks": {
+        "supabase": {
+          "aliases": [
+            "supabase-pooler"
+          ]
+        }
+      },
+      "pull_policy": "never",
+      "platform": "linux/amd64"
+    },
+    "minio": {
+      "restart": "unless-stopped",
+      "platform": "linux/amd64",
+      "pull_policy": "never",
+      "env_file": [
+        "@@ROOT@@/minio/.env"
+      ],
+      "command": [
+        "server",
+        "/data",
+        "--console-address",
+        ":9001"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/minio/data",
+          "target": "/data",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "networks": {
+        "minio": {
+          "aliases": [
+            "minio"
+          ]
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "--fail",
+          "--silent",
+          "--output",
+          "/dev/null",
+          "http://127.0.0.1:9000/minio/health/live"
+        ],
+        "interval": "30s",
+        "timeout": "5s",
+        "retries": 3
+      }
+    },
+    "adi": {
+      "restart": "unless-stopped",
+      "platform": "linux/amd64",
+      "pull_policy": "never",
+      "user": "1000:1000",
+      "group_add": [
+        "${PATRON_PRIVATE_GID:-1100}"
+      ],
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "command": [
+        "python",
+        "/opt/patron-overlay/overlay/ocr/start.py"
+      ],
+      "environment": {
+        "ADI_RUNTIME_DIR": "/tmp/patron-adi",
+        "ADI_DATA_DIR": "/tmp/patron-adi/data",
+        "ADI_SKILL_DIR": "/run/patron-ocr/skill",
+        "ADI_TOKEN_FILE": "/run/patron-ocr/ocr-token",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/overlay/releases/@@RECIPE@@",
+          "target": "/opt/patron-overlay",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/overlay/private/ocr/skill",
+          "target": "/run/patron-ocr/skill",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/overlay/private/ocr/ocr-token",
+          "target": "/run/patron-ocr/ocr-token",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/overlay/ocr-state",
+          "target": "/tmp",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "ports": [
+        "${PATRON_OCR_BIND_ADDRESS:?Set PATRON_OCR_BIND_ADDRESS in .env}:8097:8097"
+      ],
+      "networks": [
+        "overlay"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8097/health',timeout=5).read()"
+        ],
+        "interval": "30s",
+        "timeout": "10s",
+        "retries": 3,
+        "start_period": "180s"
+      }
+    },
+    "free-pool": {
+      "restart": "unless-stopped",
+      "platform": "linux/amd64",
+      "pull_policy": "never",
+      "user": "1000:1000",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "command": [
+        "node",
+        "/opt/patron-overlay/scripts/refresh-gateway-free-pool.cjs",
+        "--watch"
+      ],
+      "env_file": [
+        "@@ROOT@@/overlay/private/free-pool.env"
+      ],
+      "environment": {
+        "PATRON_ROUTING_DIR": "/tmp/patron-free-pool",
+        "FREE_POOL_REFRESH_HOURS": "6"
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/overlay/releases/@@RECIPE@@",
+          "target": "/opt/patron-overlay",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/overlay/free-pool-state",
+          "target": "/tmp",
+          "read_only": false,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "networks": [
+        "overlay"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "node",
+          "-e",
+          "const s=JSON.parse(require('fs').readFileSync('/tmp/patron-free-pool/free-pool-status.json','utf8'));if(!(s.paidFallback===false&&s.eligibleCount>0&&Date.now()-Date.parse(s.verifiedAt)<13*3600000))process.exit(1)"
+        ],
+        "interval": "60s",
+        "timeout": "5s",
+        "retries": 3,
+        "start_period": "120s"
+      }
+    }
+  },
+  "networks": {
+    "patron": {},
+    "supabase": {},
+    "minio": {},
+    "overlay": {},
+    "edge": {
+      "external": true,
+      "name": "${PATRON_EDGE_NETWORK:-cf_edge_apps}"
+    }
+  },
+  "x-patron-lifecycle": {
+    "apiVersion": 1
+  }
+}
