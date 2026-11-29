@@ -8,7 +8,7 @@ Public build and orchestration recipes for the official [Patron upstream](https:
 - Keep deployment reproducible; resolve exact source commits for each image pair.
 - Minimum packaging changes: Node 22, native build dependencies and frontend workflow import.
 - Web frontend uses the current browser origin for the gateway; desktop and SSR retain upstream URL defaults.
-- Runtime provider bases cover OpenAI, Anthropic, Google and OpenRouter. Preserve native API formats, streaming, tool calls and cloud classification; route model aliases and capability-aware fallbacks at the gateway. The Business choice uses Codex with an actual GPT Web fallback; OpenRouter exposes one Free LLM choice. No global fetch interception.
+- Runtime provider bases cover OpenAI, Anthropic, Google and OpenRouter. Preserve native API formats, streaming, tool calls and cloud classification; route model aliases and capability-aware fallbacks at the gateway. The Business choice uses Codex with an actual GPT Web fallback; the OpenRouter transport exposes one OpenLLM choice, also used for chat titles and the tabular-review default. No global fetch interception.
 - Server-mode governance requests carry the current authenticated session. The external Azure ADI bridge provides cloud OCR through `PATRON_OCR_CMD`; Polish/English Tesseract remains an explicit local alternative. Multilingual E5 embeddings remain local.
 - Use standard GitHub-hosted runners and WUD on the deployment host. No dedicated updater container.
 

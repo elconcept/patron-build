@@ -22,11 +22,96 @@ for (const id of openai) {
 const free = 'openrouter/patron-free-llm';
 const options = [...frontend.matchAll(/\bid: "([^"]+)"/g)].map(m => m[1]);
 assert.deepEqual(options.filter(id => id.startsWith('openrouter/')), [free]);
-assert.ok(frontend.includes('label: "Free LLM"'));
-assert.ok(frontend.includes('Codex → GPT Web'));
+assert.ok(frontend.includes('label: "OpenLLM"'));
+assert.ok(frontend.includes('label: "ChatGPT Business"'));
+assert.ok(frontend.includes('group: "OpenRouter"'));
+assert.ok(!frontend.includes('{group === "OpenRouter" ? "OpenLLM" : group}'));
+assert.ok(!options.some(id => /bielik/i.test(id)));
+assert.ok(!options.some(id => /^gpt-/i.test(id) && /(?:^|[-/])pro(?:$|[-/])/i.test(id)));
+assert.ok(![...frontend.matchAll(/\blabel: "([^"]+)"/g)].some(match => /[()]/.test(match[1])));
 assert.equal(catalogue.openRouterModelId(free), 'patron-free-llm');
 for (const old of ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'google/gemini-3-flash-preview', 'qwen/qwen3.6-flash', 'mistralai/mistral-medium-3-5', 'anthropic/claude-opus-4.8', 'anthropic/claude-sonnet-4.6']) {
   assert.equal(catalogue.resolveModel('openrouter/' + old, 'BAD'), free);
   assert.ok(frontend.includes(`"openrouter/${old}": "${free}"`));
 }
-console.log('Business/free catalogue verified: explicit gateway alias, exact choices, provider classification, single free-only picker and same-provider migrations.');
+// Evaluate the picker data and resolver, not React rendering or text labels alone.
+const pickerSource = frontend.slice(frontend.indexOf('export type ModelGroup'), frontend.indexOf('interface Props'));
+const picker = new vm.SourceTextModule(stripTypeScriptTypes(pickerSource));
+await picker.link(() => { throw new Error('Unexpected picker data dependency'); });
+await picker.evaluate();
+assert.equal(picker.namespace.dozwolonyModel(free), free);
+assert.equal(picker.namespace.dozwolonyModel('ollama/SpeakLeash/bielik-11b-v2.3-instruct:Q4_K_M'), null);
+assert.equal(picker.namespace.dozwolonyModel('gpt-6-pro'), null);
+assert.equal(picker.namespace.dozwolonyModel('gpt-5.6-pro'), null);
+for (const id of openai) assert.equal(picker.namespace.dozwolonyModel(id), id);
+
+assert.equal(catalogue.DEFAULT_TITLE_MODEL, free);
+assert.equal(catalogue.DEFAULT_TABULAR_MODEL, free);
+assert.equal(catalogue.providerForModel(catalogue.DEFAULT_TITLE_MODEL), 'openrouter');
+for (const relative of [
+  'frontend/src/contexts/UserProfileContext.tsx',
+  'frontend/src/app/components/tabular/TRChatPanel.tsx',
+  'frontend/src/app/components/tabular/TabularReviewView.tsx',
+  'frontend/src/app/(pages)/account/models/page.tsx',
+]) assert.ok(fs.readFileSync(path.join(root, relative), 'utf8').includes(`"${free}"`), relative);
+const account = fs.readFileSync(path.join(root, 'frontend/src/app/(pages)/account/models/page.tsx'), 'utf8');
+assert.match(account, /const groups:[\s\S]*?\[\s*"OpenRouter",/);
+assert.ok(!account.includes('{group === "OpenRouter" ? "OpenLLM" : group}'));
+for (const locale of ['pl', 'en', 'de', 'es', 'fr', 'it', 'pt']) {
+  const dictionary = fs.readFileSync(path.join(root, `frontend/src/i18n/${locale}.ts`), 'utf8');
+  assert.match(dictionary, /openrouterKeyLabel: "OpenRouter[^"\r\n]*"/);
+  assert.match(dictionary, /keysTitleGenHint: "[^"\r\n]*OpenLLM[^"\r\n]*"/);
+}
+for (const relative of ['backend/schema.sql', 'backend/src/lib/db/schema.sqlite.ts']) {
+  const schema = fs.readFileSync(path.join(root, relative), 'utf8');
+  assert.match(schema, /tabular_model text not null default 'openrouter\/patron-free-llm'/);
+}
+assert.match(fs.readFileSync(path.join(root, 'backend/src/routes/user.ts'), 'utf8'),
+  /user_id: userId,\s*tabular_model: DEFAULT_TABULAR_MODEL,\s*tier: "Free"/);
+
+const availability = new vm.SourceTextModule(stripTypeScriptTypes(
+  fs.readFileSync(path.join(root, 'frontend/src/app/lib/modelAvailability.ts'), 'utf8')));
+await availability.link(specifier => {
+  if (!specifier.endsWith('/ModelToggle')) throw new Error('Unexpected availability dependency: ' + specifier);
+  return new vm.SyntheticModule(['MODELS'], function () { this.setExport('MODELS', picker.namespace.MODELS); });
+});
+await availability.evaluate();
+assert.equal(availability.namespace.providerLabel('openrouter'), 'OpenRouter');
+assert.equal(availability.namespace.providerLabel('claude'), 'Anthropic (Claude)');
+assert.equal(availability.namespace.providerLabel('gemini'), 'Google (Gemini)');
+assert.equal(availability.namespace.getModelProvider(free), 'openrouter');
+assert.equal(availability.namespace.isModelAvailable(free, { openrouter: { configured: true } }), true);
+assert.equal(availability.namespace.isModelAvailable(free, { openrouter: { configured: false } }), false);
+
+// Regression: other operator/user keys must not silently choose a title provider.
+let currentKeys = {};
+const settings = new vm.SourceTextModule(stripTypeScriptTypes(
+  fs.readFileSync(path.join(root, 'backend/src/lib/userSettings.ts'), 'utf8')));
+await settings.link(specifier => {
+  if (specifier === './llm') {
+    const names = ['resolveModel', 'DEFAULT_TITLE_MODEL', 'DEFAULT_TABULAR_MODEL'];
+    return new vm.SyntheticModule(names, function () { for (const name of names) this.setExport(name, catalogue[name]); });
+  }
+  if (specifier === './supabase') return new vm.SyntheticModule(['createServerSupabase'], function () {
+    this.setExport('createServerSupabase', () => { throw new Error('Test must supply a database fixture'); });
+  });
+  if (specifier === './userApiKeys') return new vm.SyntheticModule(['getUserApiKeys'], function () {
+    this.setExport('getUserApiKeys', async () => currentKeys);
+  });
+  throw new Error('Unexpected settings dependency: ' + specifier);
+});
+await settings.evaluate();
+let cases = 0;
+for (const keys of [{}, { openai: 'synthetic' }, { claude: 'synthetic' }, { gemini: 'synthetic' },
+  { openai: 'synthetic', claude: 'synthetic', gemini: 'synthetic', openrouter: 'synthetic' }]) {
+  currentKeys = keys;
+  for (const saved of [null, free, 'gemini-4-hydrogen', 'claude-sonnet-5-5']) {
+    const query = { select() { return this; }, eq() { return this; }, async single() { return { data: { tabular_model: saved } }; } };
+    const result = await settings.namespace.getUserModelSettings('synthetic-user', { from() { return query; } });
+    assert.equal(result.title_model, free);
+    assert.equal(result.tabular_model, saved ?? free);
+    assert.deepEqual(result.api_keys, keys);
+    cases++;
+  }
+}
+console.log(`Business catalogue verified: OpenLLM labels/defaults, no Bielik/Pro, stable transport IDs, native Codex choices and ${cases} key/preference cases.`);

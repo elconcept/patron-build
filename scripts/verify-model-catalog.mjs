@@ -32,14 +32,15 @@ for (const [old, current] of Object.entries({
   if (visible.includes(current)) assert.ok(frontend.includes(`"${old}": "${current}"`));
 }
 assert.equal(models.DEFAULT_MAIN_MODEL, businessOverlay ? "gpt-business" : "gpt-6.2-astra");
-assert.equal(models.DEFAULT_TITLE_MODEL, "gemini-4-argon");
-assert.equal(models.DEFAULT_TABULAR_MODEL, "gemini-4-hydrogen");
+const auxiliary = businessOverlay ? "openrouter/patron-free-llm" : "gemini-4-hydrogen";
+assert.equal(models.DEFAULT_TITLE_MODEL, businessOverlay ? auxiliary : "gemini-4-argon");
+assert.equal(models.DEFAULT_TABULAR_MODEL, auxiliary);
 assert.ok(frontend.includes(`DEFAULT_MODEL_ID = "${businessOverlay ? "gpt-business" : "gpt-6.2-astra"}"`));
 for (const relative of ["backend/schema.sql", "backend/src/lib/db/schema.sqlite.ts"]) {
   const schema = fs.readFileSync(path.join(root, relative), "utf8");
   const savedDefault = schema.match(/tabular_model[^\r\n,]*\bDEFAULT\s+'([^']+)'/i)?.[1];
   assert.ok(savedDefault, `tabular schema default missing in ${relative}`);
-  assert.equal(models.resolveModel(savedDefault, models.DEFAULT_TABULAR_MODEL), "gemini-4-hydrogen");
+  assert.equal(models.resolveModel(savedDefault, models.DEFAULT_TABULAR_MODEL), auxiliary);
 }
 if (businessOverlay) {
   assert.deepEqual(visible.filter(id => id.startsWith("openrouter/")), ["openrouter/patron-free-llm"]);

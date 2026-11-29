@@ -23,12 +23,12 @@ credentials belong at the gateway, not in a client configured for the gateway.
 ## Model choices and routing
 
 Patron forwards explicit native model IDs unchanged and also exposes the logical
-Business and Free LLM aliases below. Configure aliases and account/model routing
+Business and OpenLLM aliases below. Configure aliases and account/model routing
 at the gateway; the old `OPENAI_MODEL_MAP_JSON` setting is no longer used.
 
 | OpenAI choice | Routing contract |
 | --- | --- |
-| `gpt-business` — ChatGPT Business (Codex → GPT Web) | Default chat choice; Business/team Codex connections, followed by the actual GPT Web Gateway when its capabilities match the request |
+| `gpt-business` — ChatGPT Business | Default chat choice; Business/team Codex connections, followed by the actual GPT Web Gateway when its capabilities match the request |
 | `gpt-6.2-astra` | Exact Codex model choice |
 | `gpt-6.2-sol` | Exact Codex model choice |
 | `gpt-6-astra` | Exact Codex model choice |
@@ -40,9 +40,10 @@ those requests require a compatible route or fail explicitly. Exact model choice
 do not use the Business alias's Web substitution. Native streaming and tool
 continuation must be checked against the route that actually handles a request.
 
-OpenRouter exposes one **Free LLM** choice: picker ID
+The OpenRouter transport exposes one **OpenLLM** choice: picker ID
 `openrouter/patron-free-llm`, gateway alias `patron-free-llm`. Retired OpenRouter
-picker aliases migrate to it. The public refresher enumerates account-available
+picker aliases migrate to it. Provider/group headings and API-key labels remain
+**OpenRouter**; OpenLLM is the model choice's display name. The public refresher enumerates account-available
 text models with `:free` IDs and zero advertised prices, and keeps the fallback
 list free-only. It checks eligibility at refresh time; provider quotas,
 availability and changes between refreshes remain limits. A paid fallback must
@@ -50,7 +51,14 @@ not be added behind the free choice.
 
 Anthropic Opus/Sonnet 5.5 and all four Gemini 4 variants remain available in the
 catalog. Saved retired native choices migrate within the same provider.
-Auxiliary defaults use Gemini 4 Argon for titles and Hydrogen for tabular review.
+Titles always use **OpenLLM**, regardless of other configured provider keys.
+The tabular-review default also uses `openrouter/patron-free-llm`. Existing saved
+tabular preferences are retained; update the intended user's Models setting or
+`PATCH /user/profile` with `tabularModel: "openrouter/patron-free-llm"` after rollout
+when that user's review should use OpenLLM. The frontend, new-profile API insert
+and fresh-database schema share that default; existing database column defaults
+are not changed by rebuilding the application. Native Codex choices keep their
+exact model names, and the picker omits Bielik and ChatGPT Pro.
 Defaults must be verified with the active gateway accounts: a model's presence
 in a catalog does not establish account access. The
 [current verification report](update-hardgate-verification-2026-11-29.md) records
