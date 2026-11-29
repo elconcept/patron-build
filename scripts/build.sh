@@ -13,6 +13,7 @@ api=${NEXT_PUBLIC_API_BASE_URL:-https://patron.invalid/backend}
 supabase=${NEXT_PUBLIC_SUPABASE_URL:-https://patron.invalid}
 anon=${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY:-sb_publishable_build_placeholder}
 source_repo=${SOURCE_REPOSITORY:-elconcept/patron-build}
+export SOURCE_REPOSITORY="$source_repo"
 recipe=$(git rev-parse HEAD)
 printf 'recipe %s\n' "$recipe" >> "$out/sources.lock"
 for repo in "${repos[@]}"; do
@@ -31,7 +32,7 @@ backend="$namespace/patron:backend-$tag"
 frontend="$namespace/patron:frontend-$tag"
 source_url="https://github.com/$source_repo"
 
-# If both current registry tags are already identical to this pair, avoid a daily rebuild.
+# If both current registry tags are already identical to this pair, avoid a rebuild.
 if [[ ${PUBLISH_IMAGES:-} == true ]]; then
   same_tag() {
     local image=$1 a b
@@ -41,6 +42,20 @@ if [[ ${PUBLISH_IMAGES:-} == true ]]; then
   }
   if same_tag backend && same_tag frontend; then
     echo "Both registry images already current: $tag"
+    # A failed state publication after successful image pushes must be recoverable.
+    # Usually the tiny public state can be reused; only a missing/stale state pulls images.
+    if ! node "$root/overlay/docker/publish-state.mjs" reuse "$out"; then
+      docker pull "$backend"
+      docker pull "$frontend"
+      docker image inspect "$backend" "$frontend" > "$out/published-images.json"
+      probe=$(docker create --entrypoint /bin/true "$backend")
+      if ! docker cp "$probe:/app/overlay-status.json" "$out/overlays.json"; then
+        docker rm "$probe" >/dev/null
+        exit 1
+      fi
+      docker rm "$probe" >/dev/null
+      node "$root/overlay/docker/publish-state.mjs" prepare "$out"
+    fi
     touch "$out/already-current"
     exit 0
   fi
@@ -53,17 +68,8 @@ for repo in "${repos[@]}"; do
   git -C "$work/$repo" fetch -q --depth=1 origin "$sha"
   git -C "$work/$repo" checkout -q --detach FETCH_HEAD
 done
-# Patch only the temporary web checkout; fail before expensive Docker builds on drift.
-node "$root/scripts/configure-web-origin.mjs" "$work/patron"
-node --experimental-vm-modules "$root/scripts/verify-web-origin.mjs" "$work/patron"
-node "$root/scripts/configure-web-auth.mjs" "$work/patron"
-node --experimental-vm-modules "$root/scripts/verify-web-auth.mjs" "$work/patron"
-node "$root/scripts/configure-model-catalog.mjs" "$work/patron"
-node --experimental-vm-modules "$root/scripts/verify-model-catalog.mjs" "$work/patron"
-node "$root/scripts/configure-ocr.mjs" "$work/patron"
-node "$root/scripts/configure-storage.mjs" "$work/patron"
-node "$root/scripts/configure-server-retrieval.mjs" "$work/patron"
-node "$root/scripts/configure-audit-timestamps.mjs" "$work/patron"
+# Optional source overlays are transactional and never pin the upstream revision.
+node "$root/overlay/docker/apply-overlays.mjs" "$work/patron" "$out/source-overlays.json"
 # Build native modules on the same Node major and Debian family as the runtime.
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work node:22-bookworm bash -ec '
   for repo in mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eu-sparql mcp-eu-compliance mcp-eureka; do
@@ -78,10 +84,6 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -
   node scripts/bundle-mcp.cjs --check
   node scripts/bundle-mcp.cjs
 '
-# Apply the explicitly scoped, runtime provider URL compatibility patch.
-node "$root/scripts/configure-provider-urls.mjs" "$work/patron"
-node "$root/scripts/configure-provider-compat.mjs" "$work/patron"
-node --experimental-vm-modules "$root/scripts/verify-provider-routing.mjs" "$work/patron"
 # Include upstream notices in the images.
 for repo in "${repos[@]:1}"; do
   short=${repo#mcp-}
@@ -91,13 +93,33 @@ for repo in "${repos[@]:1}"; do
     fi
   done
 done
-bash "$root/scripts/prepare-dockerfiles.sh" "$work/patron"
-node "$root/scripts/configure-ocr-runtime.mjs" "$work/patron"
-labels=(--label "org.opencontainers.image.source=https://github.com/matematicsolutions/patron" --label "org.opencontainers.image.revision=$patron_sha" --label "org.opencontainers.image.version=$tag" --label "org.opencontainers.image.licenses=AGPL-3.0-only" --label "org.opencontainers.image.url=$source_url")
-docker build --platform linux/amd64 "${labels[@]}" -f "$work/patron/backend/Dockerfile.build" -t "$backend" "$work/patron/backend"
-docker build --platform linux/amd64 "${labels[@]}" -f "$work/patron/frontend/Dockerfile.build" --build-arg "NEXT_PUBLIC_API_BASE_URL=$api" --build-arg "NEXT_PUBLIC_SUPABASE_URL=$supabase" --build-arg "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=$anon" -t "$frontend" "$work/patron"
-# Verify runtime entry points, bundled connector manifests and Node's SQLite support.
-docker run --rm --entrypoint node "$backend" -e 'const fs=require("node:fs");const m=require("./mcp-servers.json");if(m.length!==7||!fs.existsSync("dist/index.js")||m.some(x=>!fs.existsSync(x.args[0])))process.exit(1);require("node:sqlite")'
-docker run --rm --mount "type=bind,src=$root/scripts/smoke-ocr.mjs,dst=/tmp/smoke-ocr.mjs,readonly" --entrypoint node "$backend" /tmp/smoke-ocr.mjs /app
-docker run --rm --entrypoint node "$frontend" -e 'const f=require("node:fs");if(!f.existsSync("server.js")||!f.existsSync(".next/static"))process.exit(1)'
+# These public build arguments remain outside the source lock except for their hash.
+export NEXT_PUBLIC_API_BASE_URL="$api"
+export NEXT_PUBLIC_SUPABASE_URL="$supabase"
+export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY="$anon"
+export SOURCE_REPOSITORY="$source_repo"
+if ! bash "$root/overlay/docker/build-pair.sh" "$work/patron" "$root" "$out" "$namespace" "$tag" "$patron_sha" overlays; then
+  echo "::warning::Candidate build failed; retrying the same upstream revision without optional source overlays."
+  # Only the disposable checkout is reset. Runtime data and repositories are untouched.
+  git -C "$work/patron" reset --hard "$patron_sha"
+  git -C "$work/patron" clean -fdx
+  node --input-type=module - "$root" "$out" <<'JS'
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const [root,out]=process.argv.slice(2);
+const {sourceOverlays}=await import(pathToFileURL(path.join(root,'overlay/docker/overlays.mjs')));
+fs.writeFileSync(path.join(out,'source-overlays.json'),JSON.stringify({schemaVersion:1,mode:'upstream-fallback',overlays:sourceOverlays.map(x=>({id:x.id,status:'skipped',reason:'candidate_build_failed',changedFiles:[]}))},null,2)+'\n');
+JS
+  docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work/patron node:22-bookworm node scripts/bundle-mcp.cjs
+  for repo in "${repos[@]:1}"; do
+    short=${repo#mcp-}
+    for license in LICENSE LICENSE.md NOTICE; do
+      if [[ -f "$work/$repo/$license" ]]; then
+        cp "$work/$repo/$license" "$work/patron/backend/mcp-bundled/$short/$license"
+      fi
+    done
+  done
+  bash "$root/overlay/docker/build-pair.sh" "$work/patron" "$root" "$out" "$namespace" "$tag" "$patron_sha" upstream-fallback
+fi
 echo "Built both images: $tag"

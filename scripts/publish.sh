@@ -22,4 +22,7 @@ for unit in backend frontend; do
   docker tag "$image:$unit-$tag" "$image:$unit-latest"
   docker push "$image:$unit-latest"
 done
+# This file stays inside the runner; only selected public provenance enters pair.json.
+docker image inspect "$image:backend-$tag" "$image:frontend-$tag" > "$out/published-images.json"
+node overlay/docker/publish-state.mjs prepare "$out"
 echo "Published private image pair: $tag"

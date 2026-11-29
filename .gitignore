@@ -5,3 +5,5 @@ work/
 build-output/
 *.pem
 *.key
+__pycache__/
+*.pyc

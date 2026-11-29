@@ -1,0 +1,37 @@
+# Automatic upstream builds and paired Docker rollout
+
+This directory contains public, reproducible build overlays and a narrowly configured updater. The official Patron and bundled MCP repositories are resolved from their current upstream `HEAD` on each source check. They are cloned into a disposable build directory. No deployment edit is committed to an upstream checkout.
+
+## Source checks and compatibility
+
+The GitHub Actions workflow checks sources hourly. Its fingerprint includes the recipe commit, each resolved upstream commit, and a hash of the public frontend configuration. An unchanged fingerprint reuses the existing image pair and skips the large build. A separate `automation-state` branch receives an authenticated heartbeat; this creates real repository activity without changing the recipe fingerprint or requiring a new personal token.
+
+Each optional source overlay runs against a temporary candidate. Failed commands or verification discard the entire candidate, and the next overlay continues against the unchanged source. Results are `applied`, `already-satisfied`, or `skipped`. If the patched image build fails, the same upstream revision is retried once without optional source overlays. This is reported as `upstream-fallback`. A clean upstream build failure remains a failed build and is retried on the next scheduled check.
+
+The compatibility report is included in both images at `/app/overlay-status.json`, in the completed pair manifest, and in the updater's private status file. `partial` and `upstream-fallback` do not mean that all customized features work. Existing strict configure scripts are optional candidates under the central compatibility policy; their anchor drift cannot by itself permanently pin the source revision.
+
+The source catalog is intentionally explicit. Future incompatible upstream packaging changes or a genuinely broken upstream release can still require a recipe correction. The automation does not claim to make arbitrary future code healthy or bypass failed baseline runtime checks.
+
+## Publication boundary and recovery
+
+Both images share a fingerprint tag and upstream revision, with explicit `backend` / `frontend` role labels. Immutable images are pushed first, followed by their moving tags. Only then is `state/pair.json` committed atomically to `automation-state`, with both immutable registry digests, source provenance, compatibility status, and the updater SHA-256.
+
+If registry pushes succeed but the state publication fails, the next unchanged-source check verifies the existing public state against both registry digests. Missing or stale state is reconstructed from the already-built immutable images and their packaged report, without rebuilding. State publication is retried even when the images were already current.
+
+## Scoped WUD trigger
+
+`bootstrap.mjs` produces the private deployment's non-secret command configuration. The command downloads the completed manifest, fetches `reconcile.mjs` from its exact recipe commit, verifies the recorded SHA-256, and imports the module in memory. No updater source is installed in a host directory. Registry credentials remain in the existing WUD environment and are never included in state or output.
+
+The command trigger is automatic and excluded by default. Only explicitly labelled Patron containers opt in. `ONCE=false` is required: installed WUD 9.8.0 invokes the trigger on every eligible check while an update remains available, including when the digest has not changed since the preceding check. This closes the ordering race where WUD sees a new image digest before the completed manifest is published. The existing watcher schedule remains unchanged. A small supervisor preserves WUD’s original entrypoint and command and independently invokes the same verified bootstrap at startup and every 15 minutes. This also recovers an interrupted swap when both original containers are stopped and the normal WUD watcher would omit them; it grants no new Docker access and changes no unrelated update policy.
+
+The updater validates the configured image repository and exact Compose project/service scope, pulls and verifies both digests before stopping either service, and replaces the pair together. It preserves deployment environment overrides, data/cache mounts, network aliases, restart policy and ports, while inheriting new image defaults such as its entrypoint. Both health checks must pass. Failed replacement health restores the previous complete pair. Before ordinary name lookup, startup recovery reads the durable, scoped update journal: an interrupted pre-health swap restores the original pair, while a durable paired-health commit keeps the healthy replacements and completes old-container cleanup. A replacement created immediately before its journal write is recovered through its exact expected name, project, role, image ID and pair labels. Successful deployment does not send application messages or modify unrelated containers.
+
+The updater uses WUD's existing `/store/patron-update` for a kernel-held `flock` and sanitized deployment status. The installed WUD image supplies `/usr/bin/flock`; its open descriptor is held by Node, so a process or container crash releases the lock automatically. Persistent lock-file bytes and reused process IDs never prevent recovery. A reported `current` result is a no-op only when both exact images are running and healthy. Docker and HTTP operations have finite deadlines. WUD's child-command errors are logged by WUD rather than propagated as a trigger failure, so the reconciler status and actual container health are the completion evidence.
+
+## External OCR
+
+The public OCR relay is packaged as `/app/overlay/ocr/relay.cjs`. Its service endpoint and token are private deployment configuration, preserved across image replacement. They are absent from the recipe, image layers, compatibility report and source archive. The default local Tesseract option remains available when its optional runtime overlay is compatible. No host overlay mount or privileged provisioning container is required.
+
+## Verification
+
+Run `node --test overlay/docker/*.test.mjs`. Tests cover candidate rollback, upstream-satisfied/idempotent overlays, pair provenance, state publication recovery, unchanged-source state reuse, no-op reconciliation, digest-before-manifest ordering, private configuration preservation, image pull failure, paired health rollback, interruptions after rename/create, post-health cleanup recovery and independent event-free periodic checks. Live acceptance also requires observing an actual automatic new-pair rollout and checking the final image labels, health, compatibility report and preserved private runtime settings.

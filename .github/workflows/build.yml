@@ -6,12 +6,13 @@ on:
       - '.github/workflows/build.yml'
       - 'scripts/**'
       - 'patches/**'
+      - 'overlay/**'
   workflow_dispatch:
   schedule:
-    - cron: '27 4 * * *'
+    - cron: '27 * * * *'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: patron-build
@@ -52,6 +53,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Verify update isolation
+        run: node --test overlay/docker/*.test.mjs
       - name: Resolve and build
         run: bash scripts/build.sh
       - name: Publish private image pair
@@ -59,6 +62,16 @@ jobs:
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: bash scripts/publish.sh
+      - name: Publish completed pair state
+        if: success() && env.PUBLISH_IMAGES == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node overlay/docker/publish-state.mjs publish build-output
+      - name: Maintain automatic source checks
+        if: always() && env.PUBLISH_IMAGES == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node overlay/docker/publish-state.mjs heartbeat build-output
       - name: Build summary
         if: always()
         run: |

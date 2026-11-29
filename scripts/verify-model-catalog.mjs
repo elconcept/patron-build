@@ -14,7 +14,9 @@ const models = module.namespace;
 const google = ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"];
 const openai = ["gpt-6.2-astra", "gpt-6-astra"];
 assert.deepEqual(Array.from(models.GEMINI_MAIN_MODELS), google);
-assert.deepEqual(Array.from(models.OPENAI_MAIN_MODELS), openai);
+const businessOverlay = Array.from(models.OPENAI_MAIN_MODELS).includes("gpt-business");
+assert.deepEqual(Array.from(models.OPENAI_MAIN_MODELS), businessOverlay
+  ? ["gpt-business", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra"] : openai);
 const visible = [...frontend.matchAll(/\bid: "([^"]+)"/g)].map(m => m[1]);
 for (const id of [...google, ...openai]) {
   assert.ok(visible.includes(id), `frontend missing ${id}`);
@@ -29,17 +31,21 @@ for (const [old, current] of Object.entries({
   assert.equal(models.providerForModel(current), models.providerForModel(old));
   if (visible.includes(current)) assert.ok(frontend.includes(`"${old}": "${current}"`));
 }
-assert.equal(models.DEFAULT_MAIN_MODEL, "gpt-6.2-astra");
+assert.equal(models.DEFAULT_MAIN_MODEL, businessOverlay ? "gpt-business" : "gpt-6.2-astra");
 assert.equal(models.DEFAULT_TITLE_MODEL, "gemini-4-argon");
 assert.equal(models.DEFAULT_TABULAR_MODEL, "gemini-4-hydrogen");
-assert.ok(frontend.includes('DEFAULT_MODEL_ID = "gpt-6.2-astra"'));
+assert.ok(frontend.includes(`DEFAULT_MODEL_ID = "${businessOverlay ? "gpt-business" : "gpt-6.2-astra"}"`));
 for (const relative of ["backend/schema.sql", "backend/src/lib/db/schema.sqlite.ts"]) {
   const schema = fs.readFileSync(path.join(root, relative), "utf8");
   const savedDefault = schema.match(/tabular_model[^\r\n,]*\bDEFAULT\s+'([^']+)'/i)?.[1];
   assert.ok(savedDefault, `tabular schema default missing in ${relative}`);
   assert.equal(models.resolveModel(savedDefault, models.DEFAULT_TABULAR_MODEL), "gemini-4-hydrogen");
 }
-assert.ok(visible.includes("openrouter/google/gemini-3-flash-preview"));
-assert.ok(visible.includes("openrouter/anthropic/claude-opus-5.5"));
+if (businessOverlay) {
+  assert.deepEqual(visible.filter(id => id.startsWith("openrouter/")), ["openrouter/patron-free-llm"]);
+} else {
+  assert.ok(visible.includes("openrouter/google/gemini-3-flash-preview"));
+  assert.ok(visible.includes("openrouter/anthropic/claude-opus-5.5"));
+}
 assert.deepEqual(Array.from(models.CLAUDE_MAIN_MODELS), ["claude-opus-5-5", "claude-sonnet-5-5"]);
-console.log("Model catalog verified: native choices, frontend/backend parity, same-provider legacy migration, auxiliary defaults, unchanged OpenRouter choices.");
+console.log("Model catalog verified: native choices, frontend/backend parity, same-provider legacy migration and auxiliary defaults; compatible with the subsequent Business/free overlay.");
