@@ -20,14 +20,13 @@ const BOOTSTRAP_FILES=['deployment/patrom-stack/operator-launcher.mjs','deployme
 const POSTGRES_MODULE='overlay/docker/postgres.mjs';
 const WRITERS=['gateway','frontend','backend'];
 const WRITER_FORMAT='{"Id":{{json .Id}},"Name":{{json .Name}},"Image":{{json .Image}},"State":{"Status":{{json .State.Status}},"Health":{{if .State.Health}}{"Status":{{json .State.Health.Status}}}{{else}}null{{end}}},"Config":{"Labels":{"com.docker.compose.project":{{json (index .Config.Labels "com.docker.compose.project")}},"com.docker.compose.service":{{json (index .Config.Labels "com.docker.compose.service")}}}}}';
-const SERVICES=['backend','frontend','gateway','studio','api-gw','auth','rest','realtime','storage','imgproxy','meta','functions','db','supavisor','minio','adi','free-pool'];
+const SERVICES=['backend','frontend','gateway','studio','api-gw','auth','rest','realtime','storage','imgproxy','meta','functions','db','supavisor','minio','adi'];
 const REQUIRED_MOUNTS={
   backend:['/app/data','/app/node_modules/@huggingface/transformers/.cache','/home/patron/.patron','/opt/patron-overlay','/run/patron-ocr-token'],
   gateway:['/etc/caddy/Caddyfile'],db:['/var/lib/postgresql/data','/etc/postgresql-custom'],
   functions:['/home/deno/functions','/root/.cache/deno'],storage:['/var/lib/storage'],imgproxy:['/var/lib/storage'],
   studio:['/app/snippets','/app/edge-functions'],supavisor:['/etc/pooler/pooler.exs'],
   minio:['/data'],adi:['/tmp','/opt/patron-overlay','/run/patron-ocr/skill','/run/patron-ocr/ocr-token'],
-  'free-pool':['/tmp','/opt/patron-overlay'],
 };
 const digest=/^sha256:[0-9a-f]{64}$/;
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -92,7 +91,7 @@ export function renderProject({root,manifest,template,images}){
 }
 export function validateProject(project,{root,manifest}){
   checkedRoot(root);validatePair(manifest);
-  if(project?.name!==PROJECT||JSON.stringify(Object.keys(project.services||{}).sort())!==JSON.stringify([...SERVICES].sort()))throw new Error('The project must contain exactly the seventeen scoped services');
+  if(project?.name!==PROJECT||JSON.stringify(Object.keys(project.services||{}).sort())!==JSON.stringify([...SERVICES].sort()))throw new Error(`The project must contain exactly the ${SERVICES.length} scoped services`);
   if(Object.keys(project.volumes||{}).length||Object.keys(project.secrets||{}).length||Object.keys(project.configs||{}).length)throw new Error('All persistent inputs must use contained bind mounts or environment files');
   for(const [name,service]of Object.entries(project.services)){
     if(service.privileged||service.network_mode==='host'||service.pid==='host')throw new Error('Service privilege is outside the project scope');
@@ -123,13 +122,13 @@ async function noSymlink(root,target){
 }
 function runtimeFiles(index){
   if(index?.schemaVersion!==1||!Array.isArray(index.modules))throw new Error('Invalid public overlay package index');
-  const modules=index.modules.filter(m=>['ocr','free-pool'].includes(m.id));
-  if(modules.length!==2)throw new Error('OCR and free-pool package modules are required');
+  const modules=index.modules.filter(m=>m.id==='ocr');
+  if(modules.length!==1)throw new Error('Exactly one OCR package module is required');
   const files=[...new Set(modules.flatMap(m=>m.runtimeFiles||[]))];
   for(const file of files){
     if(typeof file!=='string'||! /^(overlay\/|scripts\/)/.test(file)||file.includes('..')||file.includes('\\')||file.includes('\0')||/(?:^|\/)(?:private|\.env)(?:\/|$)|azure_credentials\.py/.test(file))throw new Error('Private or unsafe package source path');
   }
-  for(const required of ['overlay/ocr/start.py','overlay/ocr/service.py','overlay/ocr/requirements.txt','overlay/ocr/relay.cjs','scripts/refresh-gateway-free-pool.cjs'])if(!files.includes(required))throw new Error('Required public runtime module is missing');
+  for(const required of ['overlay/ocr/start.py','overlay/ocr/service.py','overlay/ocr/requirements.txt','overlay/ocr/relay.cjs'])if(!files.includes(required))throw new Error('Required public runtime module is missing');
   return files.sort();
 }
 function checkedPostgresModule(manifest){
@@ -164,8 +163,7 @@ export async function validateInputs(project,{root,manifest}){
   const inputs=new Map([path.join(root,'.env'),path.join(root,'supabase/stack.env'),
     path.join(root,'patron/mcp-state/mcp-drift-baseline.json'),
     path.join(root,'overlay/private/ocr/skill/scripts/adi_convert.py'),
-    path.join(root,'overlay/private/ocr/skill/scripts/azure_credentials.py'),
-    path.join(root,'overlay/free-pool-state/patron-free-pool/manifest.json')].map(file=>[file,'file']));
+    path.join(root,'overlay/private/ocr/skill/scripts/azure_credentials.py')].map(file=>[file,'file']));
   for(const service of Object.values(project.services)){
     for(const volume of service.volumes||[])if(volume.source!==release){
       const relative=path.relative(root,volume.source);
