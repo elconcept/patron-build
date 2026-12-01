@@ -29,7 +29,7 @@ Docker or Windows overlay. Both send the resolved ID unchanged.
 | --- | --- | --- |
 | `patron-gpt` | GPT-6.2 Astra (default) | Responses |
 | `patron-gpt-deep` | GPT-6.2 Astra - analiza pogłębiona | Responses |
-| `patron-gemini` | Gemini 4 | Gemini |
+| `patron-gemini` | Gemini 4 | Responses |
 | `patron-claude` | Claude | Messages |
 | `auto/thrifty` | Auto (oszczędny) | Responses |
 | `patron-helper` | Background tasks, titles and tabular default; hidden in chat picker | Responses |

@@ -98,9 +98,12 @@ try {
   assert.equal(sdkOptions.anthropicModel, "patron-claude");
   const gemini = await load(path.join(llm, "gemini.ts"));
   await gemini.evaluate();
-  await gemini.namespace.completeGeminiText({ model: "patron-gemini", user: "ping" });
+  await gemini.namespace.completeGeminiText({ model: "gemini-4-hydrogen", user: "ping" });
   assert.equal(sdkOptions.google.httpOptions.baseUrl, origin);
-  assert.equal(sdkOptions.googleModel, "patron-gemini");
+  assert.equal(sdkOptions.googleModel, "gemini-4-hydrogen");
+  const models = await load(path.join(llm, "models.ts"));
+  await models.evaluate();
+  assert.equal(models.namespace.providerForModel("patron-gemini"), "openai");
   for (const id of ["auto/thrifty", "patron-helper"]) {
     assert.equal(await openai.namespace.completeOpenAIText({ model: id, user: "ping" }), "ok");
     assert.equal(calls.at(-1).url, "/v1/responses");
@@ -121,7 +124,7 @@ try {
   let toolsRun = 0;
   const firstStream = calls.length;
   const streamed = await openai.namespace.streamOpenAI({
-    model: "patron-gpt-deep", systemPrompt: "Records only.",
+    model: "patron-gemini", systemPrompt: "Records only.",
     messages: [{ role: "user", content: "Find record" }],
     tools: [{ type: "function", function: { name: "lookup", description: "lookup", parameters: {} } }],
     runTools: async () => { toolsRun++; return [{ tool_use_id: "c1", content: "Record 7" }]; },
@@ -131,6 +134,11 @@ try {
   assert.equal(streamed.usage.promptTokens, 30);
   assert.equal(streamed.usage.completionTokens, 5);
   assert.equal(calls.length - firstStream, 2, "stateless gateway continuation takes exactly two requests");
+  for (const { url, headers, body } of calls.slice(firstStream)) {
+    assert.equal(url, "/v1/responses");
+    assert.equal(headers.authorization, "Bearer test-openai");
+    assert.equal(body.model, "patron-gemini");
+  }
   const replay = calls.at(-1).body;
   assert.equal(replay.previous_response_id, undefined);
   assert.equal(replay.instructions, "Records only.");

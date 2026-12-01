@@ -5,7 +5,7 @@ const helperModel = 'patron-helper';
 const models = [
   { id: defaultModel, label: 'GPT-6.2 Astra', provider: 'openai', group: 'OpenAI', picker: true },
   { id: 'patron-gpt-deep', label: 'GPT-6.2 Astra - analiza pogłębiona', provider: 'openai', group: 'OpenAI', picker: true },
-  { id: 'patron-gemini', label: 'Gemini 4', provider: 'gemini', group: 'Google', picker: true },
+  { id: 'patron-gemini', label: 'Gemini 4', provider: 'openai', group: 'OpenAI', picker: true },
   { id: 'patron-claude', label: 'Claude', provider: 'claude', group: 'Anthropic', picker: true },
   { id: 'auto/thrifty', label: 'Auto (oszczędny)', provider: 'openai', group: 'OpenAI', picker: true },
   { id: helperModel, label: 'Model pomocniczy', provider: 'openai', group: 'OpenAI', picker: false },
