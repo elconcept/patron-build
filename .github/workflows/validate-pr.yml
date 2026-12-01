@@ -1,0 +1,119 @@
+name: Validate Patron PR without publication
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/validate-pr.yml'
+      - '.github/workflows/build.yml'
+      - 'scripts/**'
+      - 'patches/**'
+      - 'overlay/**'
+      - 'deployment/patrom-stack/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patron-pr-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # Never inherit publication settings or credentials from the release job.
+      PUBLISH_IMAGES: 'false'
+      DOCKERHUB_USERNAME: patron-pr-validation
+      SOURCE_REPOSITORY: ${{ github.repository }}
+      NEXT_PUBLIC_API_BASE_URL: https://patron.invalid/backend
+      NEXT_PUBLIC_SUPABASE_URL: https://patron.invalid
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: sb_publishable_build_placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run portable recipe and update tests
+        run: >-
+          node --test overlay/docker/*.test.mjs deployment/patrom-stack/*.test.mjs
+          overlay/windows/*.test.cjs overlay/ocr/*.test.cjs scripts/*.test.mjs
+      - name: Build local images without publication
+        env:
+          PUBLISH_IMAGES: 'false'
+        run: PUBLISH_IMAGES=false bash scripts/build.sh
+      - name: Require complete overlays and matching local images
+        env:
+          PUBLISH_IMAGES: 'false'
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          assert.equal(process.env.PUBLISH_IMAGES, 'false');
+          const out = 'build-output';
+          const read = name => fs.readFileSync(`${out}/${name}`, 'utf8');
+          const required = ['web-origin', 'web-auth', 'project-chat-errors',
+            'models-and-providers', 'business-catalog', 'mcp-http-auth', 'ocr-source',
+            'storage-endpoints', 'server-retrieval', 'audit-timestamps'];
+          function checkReport(name, expected) {
+            const report = JSON.parse(read(name));
+            assert.equal(report.schemaVersion, 1, name);
+            assert.equal(report.mode, 'complete', `${name}: partial/fallback is not acceptance`);
+            assert.deepEqual(report.overlays.map(x => x.id).sort(), [...expected].sort(), name);
+            for (const overlay of report.overlays)
+              assert.ok(['applied', 'already-satisfied'].includes(overlay.status), `${name}: ${overlay.id}`);
+          }
+          checkReport('source-overlays.json', required);
+          checkReport('runtime-overlays.json', ['local-ocr-runtime']);
+          checkReport('overlays.json', [...required, 'local-ocr-runtime']);
+          for (const name of ['pair.json', 'published-images.json', 'registry-images.json',
+            'operator-image.json', 'staged-images.json', 'already-current'])
+            assert.equal(fs.existsSync(`${out}/${name}`), false, `Unexpected publication output: ${name}`);
+          const lock = new Map(read('sources.lock').trim().split('\n').map(line => line.split(/\s+/)));
+          const recipe = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+          assert.equal(lock.get('recipe'), recipe);
+          assert.match(lock.get('patron'), /^[0-9a-f]{40}$/);
+          const tag = read('tag').trim();
+          assert.match(tag, /^sha-[0-9a-f]{20}$/);
+          const roles = ['backend', 'frontend', 'operator'];
+          const references = roles.map(role => `${process.env.DOCKERHUB_USERNAME}/patron:${role}-${tag}`);
+          const images = JSON.parse(execFileSync('docker', ['image', 'inspect', ...references], { encoding: 'utf8' }));
+          assert.equal(images.length, roles.length);
+          const localImages = images.map(image => {
+            const labels = image.Config.Labels;
+            const role = labels['io.patron.image.role'];
+            assert.ok(roles.includes(role));
+            assert.equal(labels['org.opencontainers.image.version'], tag);
+            assert.equal(labels['org.opencontainers.image.revision'], role === 'operator' ? recipe : lock.get('patron'));
+            if (role !== 'operator') assert.equal(labels['io.patron.overlay.mode'], 'complete');
+            return { role, localImageId: image.Id, labels };
+          });
+          assert.deepEqual(localImages.map(x => x.role).sort(), [...roles].sort());
+          fs.writeFileSync(`${out}/pr-validation.json`, JSON.stringify({
+            validationOnly: true, published: false, recipeRevision: recipe,
+            upstreamRevision: lock.get('patron'), tag, sourceOverlays: required, localImages,
+          }, null, 2) + '\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `### PR validation passed\n\nAll 10 source overlays and the OCR runtime overlay are complete.\n\n` +
+            `Built matching local backend/frontend/operator images for \`${tag}\`.\n\n` +
+            `No images or deployment state were published.\n`);
+          JS
+      - name: Upload validation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: patron-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            build-output/sources.lock
+            build-output/tag
+            build-output/source-overlays.json
+            build-output/runtime-overlays.json
+            build-output/overlays.json
+            build-output/postgres-release.json
+            build-output/pr-validation.json

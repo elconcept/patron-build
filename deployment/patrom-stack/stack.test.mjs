@@ -16,6 +16,7 @@ const sha=value=>createHash('sha256').update(value).digest('hex');
 const here=path.dirname(fileURLToPath(import.meta.url));
 const repository=path.resolve(here,'../..');
 const serviceNames=['backend','frontend','gateway','studio','api-gw','auth','rest','realtime','storage','imgproxy','meta','functions','db','supavisor','minio','adi','free-pool'].sort();
+const activeServiceNames=serviceNames.filter(name=>name!=='free-pool');
 const pair=(digit)=>({schemaVersion:1,pairTag:'sha-'+digit.repeat(20),recipeRevision:digit.repeat(40),upstreamRevision:'a'.repeat(40),overlays:{mode:'complete'},images:{backend:{repository:'concept5400/patron',tag:'backend-sha-'+digit.repeat(20),digest:'sha256:'+digit.repeat(64)},frontend:{repository:'concept5400/patron',tag:'frontend-sha-'+digit.repeat(20),digest:'sha256:'+(digit==='1'?'3':'4').repeat(64)}}});
 async function bundle(manifest=pair('1')){
   const template=JSON.parse(await fs.readFile(path.join(here,'compose.template.json'),'utf8'));
@@ -44,6 +45,17 @@ test('a completed pair renders both immutable images and all seventeen scoped se
   assert.match(project.services.backend.environment.PATRON_OCR_CMD,/^node \/opt\/patron-overlay\//);
   assert.equal(project.services.adi.user,'1000:1000');
   assert.deepEqual(project.services['api-gw'].networks.supabase.aliases,['supabase-envoy','envoy','kong']);
+});
+
+test('the legacy pool writer requires an explicit profile and never restarts automatically',async()=>{
+  const b=await bundle();const root='/tmp/patrom-stack';const project=renderProject({root,...b});
+  assert.deepEqual(project.services['free-pool'].profiles,['legacy-free-pool']);
+  assert.equal(project.services['free-pool'].restart,'no');
+  for(const name of activeServiceNames)assert.equal(project.services[name].profiles,undefined);
+  for(const mutate of [p=>{delete p.services['free-pool'].profiles;},p=>{p.services['free-pool'].restart='unless-stopped';},p=>{p.services.backend.profiles=['hidden'];}]){
+    const changed=structuredClone(project);mutate(changed);
+    assert.throws(()=>validateProject(changed,{root,manifest:b.manifest}),/profile|legacy|restart/i);
+  }
 });
 
 test('an incomplete or mismatched completed pair is rejected before rendering',async()=>{
@@ -110,14 +122,18 @@ function dockerFixture(root,b,events){
         if(args.at(-1)!=='db')writers=writerNames.map((name,index)=>({Id:String(index+4).repeat(64),Name:'/patron-'+name,Image:configByRef.get(project.services[name].image),State:{Status:'running',Health:{Status:'healthy'}},Config:{Labels:{'com.docker.compose.project':'patrom-stack','com.docker.compose.service':name}}}));
       }
       if(args.includes('stop')){events.push({action:'stop',args:[...args]});writers.forEach(c=>c.State.Status='exited');}
-      if(args.includes('ps'))return args.includes('gateway')?writers.map(c=>c.Id).join('\n'):serviceNames.join('\n');
+      if(args.includes('ps')){
+        const selected=args.slice(args.indexOf('--quiet')+1);
+        return selected.length===writerNames.length&&writerNames.every(name=>selected.includes(name))
+          ?writers.map(c=>c.Id).join('\n'):(selected.length?selected:serviceNames).join('\n');
+      }
       return '';
     }
     if(args[0]==='start'){events.push({action:'start',ids:args.slice(1)});for(const id of args.slice(1)){const writer=writers.find(c=>c.Id===id);assert.ok(writer);writer.State={Status:'running',Health:{Status:'healthy'}};}return '';}
     if(args[0]==='container'&&args[1]==='inspect'){
       const ids=args.slice(4);if(ids.every(id=>/^[0-9a-f]{64}$/.test(id)))return ids.map(id=>{const writer=writers.find(c=>c.Id===id);assert.ok(writer);return JSON.stringify(writer);}).join('\n');
       const project=JSON.parse(await fs.readFile(path.join(root,'compose.yaml'),'utf8'));
-      return serviceNames.map(name=>JSON.stringify({Id:name,Name:'/'+(project.services[name].container_name||'patrom-stack-'+name+'-1'),Image:configByRef.get(project.services[name].image),Config:{Labels:{'com.docker.compose.project':'patrom-stack','com.docker.compose.service':name}},Mounts:(project.services[name].volumes||[]).map(v=>({Type:'bind',Source:v.source,Destination:v.target})),State:{Status:'running',Health:{Status:'healthy'}}})).join('\n');
+      return ids.map(name=>JSON.stringify({Id:name,Name:'/'+(project.services[name].container_name||'patrom-stack-'+name+'-1'),Image:configByRef.get(project.services[name].image),Config:{Labels:{'com.docker.compose.project':'patrom-stack','com.docker.compose.service':name}},Mounts:(project.services[name].volumes||[]).map(v=>({Type:'bind',Source:v.source,Destination:v.target})),State:{Status:'running',Health:{Status:'healthy'}}})).join('\n');
     }
     throw new Error('Unexpected Docker command');
   };
@@ -135,6 +151,20 @@ test('WUD A to B followed by recreate resolves B instead of replaying saved A',a
   assert.ok(events.findIndex(e=>e.action==='pull'&&e.image===up.project.services.backend.image)<events.indexOf(up));
   assert.ok(events.findIndex(e=>e.action==='pull'&&e.image===up.project.services.frontend.image)<events.indexOf(up));
   assert.equal(await fs.readFile(path.join(root,'patron/backend.env'),'utf8'),'PRIVATE_FIXTURE=unchanged');
+});
+
+test('normal lifecycle operations exclude the retired pool even when its old container is retained',async t=>{
+  for(const action of ['up','recreate','restart']){
+    const root=await temporary(t);await enroll(root);const b=await bundle();const events=[];
+    const fixture=dockerFixture(root,b,events);const commands=[];
+    await runLifecycle({action,root,resolveBundle:async()=>b,checkInputs:false,runDocker:async args=>{commands.push(args);return fixture(args);}});
+    const start=events.filter(event=>event.action==='up').at(-1).args;
+    assert.deepEqual(start.slice(-15).sort(),activeServiceNames.filter(name=>name!=='db'));
+    assert.ok(!start.includes('free-pool'),action+' must not explicitly activate the profile');
+    const listed=commands.find(args=>args[0]==='compose'&&args.includes('ps'));
+    assert.deepEqual(listed.slice(listed.indexOf('--quiet')+1).sort(),activeServiceNames);
+    assert.ok(!commands.some(args=>args[0]==='pull'&&args.at(-1)===b.images.services['free-pool'].image));
+  }
 });
 
 test('a failed latest-pair lookup cannot fall back to a stale saved Compose deployment',async t=>{
@@ -338,7 +368,7 @@ test('PostgreSQL readiness, schema transaction and final pair acceptance occur i
   assert.ok(events.findIndex(e=>e.action==='stop')<events.findIndex(e=>e.action==='schema-apply'));
   assert.ok(events.findIndex(e=>e.action==='schema-apply')<events.indexOf(starts[1]));
   assert.ok(starts[1].args.includes('--no-deps'));assert.ok(!starts[1].args.includes('db'));
-  assert.deepEqual(starts[1].args.slice(-16).sort(),serviceNames.filter(s=>s!=='db'));
+  assert.deepEqual(starts[1].args.slice(-15).sort(),activeServiceNames.filter(s=>s!=='db'));
   assert.equal(events.at(-1).action,'schema-accepted');
   assert.deepEqual(result.postgres,{applied:1,pending:0});
 });

@@ -995,7 +995,10 @@
       }
     },
     "free-pool": {
-      "restart": "unless-stopped",
+      "profiles": [
+        "legacy-free-pool"
+      ],
+      "restart": "no",
       "platform": "linux/amd64",
       "pull_policy": "never",
       "user": "1000:1000",
