@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { postgresBundleLabel, postgresModulePath, validateReleaseSchema } from './postgres.mjs';
+import { assertCompleteOverlays, assertBuildProvenance, assertCompletePair, currentRecipeRevision, requireCompleteRelease } from './release-guard.mjs';
 
 const sha = /^[0-9a-f]{40}$/;
 const digest = /^sha256:[0-9a-f]{64}$/;
@@ -39,7 +40,7 @@ export function verifyStagedImages({ tag, repository, sourceLock, images, overla
   if (!pairTag.test(tag) || !sha.test(sources.recipe || '') || !sha.test(sources.patron || '')) {
     throw new Error('Invalid release source provenance');
   }
-  if (!['complete', 'partial', 'upstream-fallback'].includes(overlayReport?.mode)) throw new Error('Invalid staged overlay report');
+  assertCompleteOverlays(overlayReport);
   for (const role of releaseRoles) {
     const image = images.find(item => item.RepoTags?.includes(`${repository}:${role}-${tag}`));
     const labels = image?.Config?.Labels;
@@ -132,7 +133,7 @@ export function makePair({ tag, sourceLock, overlayReport, images, operatorDescr
     if (manifests.length !== 1 || !digest.test(manifests[0])) throw new Error('Unverified image manifest');
     pairImages[role] = { repository: repo, tag: role + '-' + tag, digest: manifests[0] };
   }
-  if (!['complete', 'partial', 'upstream-fallback'].includes(overlayReport?.mode)) throw new Error('Missing overlay compatibility report');
+  assertCompleteOverlays(overlayReport);
   const overlays = (overlayReport.overlays || []).map(item => {
     if (!/^[a-z][a-z0-9-]*$/.test(item.id) || !['applied', 'already-satisfied', 'skipped'].includes(item.status)) throw new Error('Invalid overlay compatibility result');
     return { id: item.id, status: item.status, ...(item.reason ? { reason: String(item.reason).replace(/[^a-z_]/g, '').slice(0,80) } : {}) };
@@ -151,7 +152,7 @@ export function makePair({ tag, sourceLock, overlayReport, images, operatorDescr
 export function reusablePair({pair,tag,sourceLock,descriptors,updaterSource,requireOperator=false,requirePostgres=false,migrationSource}) {
   const sources=Object.fromEntries(sourceLock.trim().split(/\r?\n/).map(line=>line.split(/\s+/)));
   if(pair?.schemaVersion!==1||pair.pairTag!==tag||pair.recipeRevision!==sources.recipe||pair.upstreamRevision!==sources.patron)return false;
-  if(!['complete','partial','upstream-fallback'].includes(pair.overlays?.mode))return false;
+  try{assertCompleteOverlays(pair.overlays,{requireSchema:false});}catch{return false;}
   if(pair.updater?.path!=='overlay/docker/reconcile.mjs'||pair.updater.sha256!==crypto.createHash('sha256').update(updaterSource).digest('hex'))return false;
   const matchingPair = pairRoles.every(role => pair.images?.[role]?.tag === role + '-' + tag &&
     digest.test(pair.images[role].digest || '') && pair.images[role].digest === descriptors[role]?.Descriptor?.digest);
@@ -165,8 +166,11 @@ export function reusablePair({pair,tag,sourceLock,descriptors,updaterSource,requ
     pair.operator.digest === remote.digest && pair.operator.configDigest === remote.configDigest);
 }
 
-export async function publishState({ github, repository, pair, requireOperator = false, requirePostgres = false, now = new Date().toISOString() }) {
+export async function publishState({ github, repository, pair, verifiedPair, requireOperator = false, requirePostgres = false, now = new Date().toISOString() }) {
   if (!repositoryPattern.test(repository)) throw new Error('Invalid recipe repository');
+  const evidence=pair||verifiedPair;
+  if(!evidence)throw new Error('Completed release evidence is required before state or heartbeat publication');
+  assertCompleteOverlays(evidence.overlays,{requireSchema:false});
   if ((requireOperator || pair?.operator !== undefined) &&
     !validOperatorReference(pair?.operator, pair?.images?.backend?.repository, pair?.pairTag)) {
     throw new Error('Completed state requires a verified operator image reference');
@@ -240,6 +244,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
     }
   } else if (mode === 'prepare') {
+    await requireCompleteRelease(output);
     const tag = (await input('tag')).trim();
     const imageRepository = process.env.DOCKERHUB_USERNAME + '/patron';
     if (!process.env.DOCKERHUB_USERNAME || !repositoryPattern.test(imageRepository)) throw new Error('Invalid image repository');
@@ -264,14 +269,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if(pairRoles.some(role=>pair.images?.[role]?.repository!==imageRepository)||!reusablePair({pair,tag,descriptors,
         sourceLock:await input('sources.lock'),updaterSource:await fs.readFile(new URL('./reconcile.mjs',import.meta.url),'utf8'),
         requireOperator:true,requirePostgres:true,migrationSource:await readMigrationSource()}))throw new Error('Stale state');
+      assertCompletePair(pair,assertBuildProvenance({sourceLock:await input('sources.lock'),tag,recipeRevision:currentRecipeRevision()}));
       await writePreparedPair(output, pair);
       console.log('Reused verified completed pair state: '+tag);
     } catch { console.log('Recovering completed pair state from existing immutable images.');process.exitCode=1; }
   } else if (mode === 'publish' || mode === 'heartbeat') {
+    const verified=await requireCompleteRelease(output,{requirePair:true});
     let pair;
-    if(mode==='publish')pair=JSON.parse(await fs.readFile(path.join(output,'pair.json'),'utf8'));
+    if(mode==='publish')pair=verified.pair;
     const result=await publishState({github:githubClient(process.env.GITHUB_TOKEN),
-      repository:process.env.GITHUB_REPOSITORY || process.env.SOURCE_REPOSITORY,pair,
+      repository:process.env.GITHUB_REPOSITORY || process.env.SOURCE_REPOSITORY,pair,verifiedPair:verified.pair,
       requireOperator:mode==='publish',requirePostgres:mode==='publish'});
     console.log(JSON.stringify(result));
   } else throw new Error('Usage: publish-state.mjs scan|guard|verify-staged|prepare|reuse|publish|heartbeat [OUTPUT_DIR]');

@@ -7,7 +7,8 @@ trap 'rm -rf "$work"' EXIT
 out="$root/build-output"
 mkdir -p "$out"
 rm -f "$out/already-current" "$out/pair.json" "$out/operator-image.json" "$out/published-images.json" \
-  "$out/registry-images.json" "$out/staged-images.json" "$out/postgres-release.json"
+  "$out/registry-images.json" "$out/staged-images.json" "$out/postgres-release.json" \
+  "$out/overlays.json" "$out/source-overlays.json" "$out/runtime-overlays.json"
 : > "$out/sources.lock"
 repos=(patron mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eu-sparql mcp-eu-compliance mcp-eureka)
 namespace=${DOCKERHUB_USERNAME:-patron-local}
@@ -75,10 +76,8 @@ if [[ ${PUBLISH_IMAGES:-} == true ]]; then
   aliases_current=false
   if [[ -n $backend_digest && -n $frontend_digest && -n $operator_digest ]] && same_tag backend && same_tag frontend; then
     aliases_current=true
-    if node "$root/overlay/docker/publish-state.mjs" reuse "$out"; then
-      touch "$out/already-current"
-      exit 0
-    fi
+    # Even unchanged releases must inspect both retained image reports before
+    # success. The lower already-current path preserves the no-build/no-push case.
   fi
   for role in backend frontend operator; do
     digest_variable="${role}_digest"
@@ -104,6 +103,7 @@ if [[ ${PUBLISH_IMAGES:-} == true ]]; then
       docker image inspect "$backend" "$frontend" "$operator" > "$out/published-images.json"
       node "$root/overlay/docker/publish-state.mjs" prepare "$out"
       touch "$out/already-current"
+      node "$root/overlay/docker/release-guard.mjs" "$out"
       exit 0
     fi
   fi
@@ -126,6 +126,7 @@ fi
 
 if [[ $build_backend == false && $build_frontend == false ]]; then
   verify_staged
+  node "$root/overlay/docker/release-guard.mjs" "$out"
   exit 0
 fi
 export PATRON_BUILD_BACKEND="$build_backend" PATRON_BUILD_FRONTEND="$build_frontend"
@@ -208,5 +209,8 @@ elif ! bash "$root/overlay/docker/build-pair.sh" "$work/patron" "$root" "$out" "
   done
   bash "$root/overlay/docker/build-pair.sh" "$work/patron" "$root" "$out" "$namespace" "$tag" "$patron_sha" upstream-fallback
 fi
-if [[ ${PUBLISH_IMAGES:-} == true ]]; then verify_staged; fi
+if [[ ${PUBLISH_IMAGES:-} == true ]]; then
+  verify_staged
+  node "$root/overlay/docker/release-guard.mjs" "$out"
+fi
 echo "Built the application image pair and operator image: $tag"

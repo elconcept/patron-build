@@ -13,11 +13,12 @@ async function implementation() {
 }
 const hex = c => c.repeat(40);
 const digest = c => 'sha256:' + c.repeat(64);
+const requiredOverlays=['web-origin','web-auth','project-chat-errors','models-and-providers','business-catalog','mcp-http-auth','ocr-source','storage-endpoints','server-retrieval','audit-timestamps','local-ocr-runtime'];
 function input() {
   const tag = 'sha-' + 'c'.repeat(20);
   return {
     tag, sourceLock: 'recipe ' + hex('a') + '\npatron ' + hex('b') + '\n',
-    overlayReport: { schemaVersion: 1, mode: 'complete', overlays: [] },
+    overlayReport: { schemaVersion: 1, mode: 'complete', overlays: requiredOverlays.map(id=>({id,status:'applied'})) },
     updaterSource: 'export async function run() {}',
     images: ['backend', 'frontend'].map((role, i) => ({
       Id: digest(String(i + 1)),
@@ -185,13 +186,15 @@ test('missing image, wrong source revision and mixed version are rejected', asyn
   assert.throws(() => makePair(wrong), /revision/i);
 });
 
-test('a skipped overlay is carried publicly without being called complete', async () => {
-  const { makePair } = await implementation();
-  const data = input();
-  data.overlayReport = {schemaVersion:1,mode:'partial',overlays:[{id:'web-origin',status:'skipped',reason:'application_failed',changedFiles:[]}]};
-  const pair = makePair(data);
-  assert.equal(pair.overlays.mode, 'partial');
-  assert.equal(pair.overlays.overlays[0].status, 'skipped');
+test('incomplete source or OCR overlays cannot prepare or reuse a release', async () => {
+  const { makePair, reusablePair } = await implementation();
+  for(const mutate of [r=>{r.mode='partial';},r=>{r.mode='upstream-fallback';},r=>{r.overlays=r.overlays.filter(x=>x.id!=='mcp-http-auth');},r=>{r.overlays=r.overlays.filter(x=>x.id!=='local-ocr-runtime');},r=>{r.overlays[0].status='skipped';}]){
+    const data=input();mutate(data.overlayReport);
+    assert.throws(()=>makePair(data),/complete|overlay/i);
+    const valid=input();const pair=makePair(valid);pair.overlays=data.overlayReport;
+    const descriptors={backend:{Descriptor:{digest:digest('3')}},frontend:{Descriptor:{digest:digest('4')}}};
+    assert.equal(reusablePair({...valid,pair,descriptors}),false);
+  }
 });
 
 function fakeGithub(initialHead=null) {
@@ -230,15 +233,25 @@ test('publishing changes the state ref only after writing both manifest and hear
 });
 
 test('heartbeat-only update preserves the previous pair and records real repository activity', async () => {
-  const { publishState } = await implementation();
+  const { makePair, publishState } = await implementation();
   const github=fakeGithub('existing-head');
-  await publishState({github,repository:'test-owner/recipe',now:'2026-11-29T10:00:00.000Z'});
+  await publishState({github,repository:'test-owner/recipe',verifiedPair:makePair(input()),now:'2026-11-29T10:00:00.000Z'});
   const tree=github.calls.find(x=>x.route.endsWith('/git/trees')).body.tree;
   assert.deepEqual(tree.map(x=>x.path),['state/heartbeat.json']);
   assert.equal(github.calls.find(x=>x.route.endsWith('/git/trees')).body.base_tree,'old-tree');
   assert.deepEqual(github.calls.find(x=>x.route.endsWith('/git/commits')).body.parents,['existing-head']);
   assert.ok(github.calls.some(x=>x.route.endsWith('/git/commits')));
   assert.ok(github.calls.at(-1).route.endsWith('/git/refs/heads/automation-state'));
+});
+
+test('state and heartbeat refuse incomplete release evidence before any GitHub request',async()=>{
+  const { makePair, publishState }=await implementation();
+  const pair=makePair(input());pair.overlays.overlays.pop();
+  for(const evidence of [{pair},{verifiedPair:pair},{}]){
+    const github=fakeGithub();
+    await assert.rejects(publishState({github,repository:'test-owner/recipe',...evidence}),/complete|overlay|evidence/i);
+    assert.equal(github.calls.length,0);
+  }
 });
 
 
@@ -309,17 +322,18 @@ case "$1:$2" in push:*:operator-*) exit 1 ;; esac
   } });
 
   const calls = readFileSync(commandLog, 'utf8').trim().split('\n');
-  assert.deepEqual(calls, ['node overlay/docker/publish-state.mjs guard build-output',
+  assert.deepEqual(calls, ['node overlay/docker/release-guard.mjs build-output','node overlay/docker/publish-state.mjs guard build-output',
     ...['backend', 'frontend', 'operator'].map(role => `docker push test-owner/patron:${role}-${tag}`)]);
   assert.equal(result.status, 1);
 });
 
-function mockedBuild(t, roles, failRecovery = false) {
+function mockedBuild(t, roles, failRecovery = false, reportOverride) {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'patron-build-recovery-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const commands = path.join(directory, 'bin');
   mkdirSync(commands);
   mkdirSync(path.join(directory, 'overlay', 'docker'), { recursive: true });
+  for(const name of ['release-guard.mjs','overlays.mjs'])writeFileSync(path.join(directory,'overlay/docker',name),readFileSync(new URL(name,import.meta.url)));
   const commandLog = path.join(directory, 'commands.log');
   writeFileSync(commandLog, '');
   const registry = JSON.stringify(Object.fromEntries(['backend', 'frontend', 'operator'].map((role, index) =>
@@ -332,6 +346,7 @@ function mockedBuild(t, roles, failRecovery = false) {
 esac
 `);
   mock('node', `printf 'node %s\\n' "$*" >> "$COMMAND_LOG"
+case "$1" in */release-guard.mjs) exec '${process.execPath}' "$@" ;; esac
 case "$2" in
   scan) printf '%s\\n' '$REGISTRY' > "$3/registry-images.json" ;;
   reuse) exit 1 ;;
@@ -342,14 +357,14 @@ case "$1:$2" in
   manifest:inspect) echo 'fixture manifest' ;;
   pull:*) exit ${failRecovery ? 1 : 0} ;;
   create:*) echo 'fixture-probe' ;;
-  cp:*) printf '{"mode":"complete"}\\n' > "$3" ;;
+  cp:*) printf '%s\\n' '${JSON.stringify(reportOverride||input().overlayReport)}' > "$3" ;;
   image:inspect) printf '[]\\n' ;;
   build:*) cat >/dev/null ;;
 esac
 `);
   writeFileSync(path.join(directory, 'overlay/docker/build-pair.sh'), `#!/bin/bash
 printf 'build-pair %s %s\\n' "$PATRON_BUILD_BACKEND" "$PATRON_BUILD_FRONTEND" >> "$COMMAND_LOG"
-printf '{"mode":"complete"}\\n' > "$3/overlays.json"
+printf '%s\\n' '${JSON.stringify(reportOverride||input().overlayReport)}' > "$3/overlays.json"
 `);
   mock('curl', 'cat >/dev/null\nprintf "{}\\n"\n');
   const jq = execFileSync('which', ['jq'], { encoding: 'utf8' }).trim();
@@ -360,6 +375,31 @@ printf '{"mode":"complete"}\\n' > "$3/overlays.json"
     { cwd: directory, env, encoding: 'utf8' });
   return { run, commands: () => readFileSync(commandLog, 'utf8').trim().split('\n') };
 }
+
+test('already-current inspects both retained reports and incomplete images cannot bypass the push guard',t=>{
+  for(const mode of ['complete','partial','upstream-fallback']){
+    const data=input().overlayReport;data.mode=mode;
+    const fixture=mockedBuild(t,['backend','frontend','operator'],false,data);
+    const built=fixture.run('build.sh');
+    assert.equal(built.status,mode==='complete'?0:1,built.stderr);
+    const log=fixture.commands();
+    assert.ok(log.filter(line=>line.startsWith('docker cp ')&&line.includes('/app/overlay-status.json')).length>=3);
+    assert.ok(!log.some(line=>line.startsWith('build-pair ')||line.startsWith('docker build ')));
+    if(mode!=='complete'){
+      assert.equal(fixture.run('publish.sh').status,1);
+      assert.ok(!fixture.commands().some(line=>line.startsWith('docker push ')));
+    }
+  }
+});
+
+test('a fresh production build cannot return success after fallback or a missing required overlay',t=>{
+  for(const mutate of [r=>{r.mode='upstream-fallback';},r=>{r.overlays=r.overlays.filter(x=>x.id!=='mcp-http-auth');}]){
+    const data=input().overlayReport;mutate(data);const fixture=mockedBuild(t,[],false,data);
+    assert.equal(fixture.run('build.sh').status,1);
+    assert.ok(fixture.commands().some(line=>line==='build-pair true true'));
+    assert.ok(!fixture.commands().some(line=>line.startsWith('docker push ')));
+  }
+});
 
 test('a complete confirmed release with a recovery failure triggers no replacement build', t => {
   const fixture = mockedBuild(t, ['backend', 'frontend', 'operator'], true);

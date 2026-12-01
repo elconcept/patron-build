@@ -53,32 +53,14 @@ jobs:
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
           import { execFileSync } from 'node:child_process';
+          import { requireCompleteRelease } from './overlay/docker/release-guard.mjs';
           assert.equal(process.env.PUBLISH_IMAGES, 'false');
           const out = 'build-output';
-          const read = name => fs.readFileSync(`${out}/${name}`, 'utf8');
-          const required = ['web-origin', 'web-auth', 'project-chat-errors',
-            'models-and-providers', 'business-catalog', 'mcp-http-auth', 'ocr-source',
-            'storage-endpoints', 'server-retrieval', 'audit-timestamps'];
-          function checkReport(name, expected) {
-            const report = JSON.parse(read(name));
-            assert.equal(report.schemaVersion, 1, name);
-            assert.equal(report.mode, 'complete', `${name}: partial/fallback is not acceptance`);
-            assert.deepEqual(report.overlays.map(x => x.id).sort(), [...expected].sort(), name);
-            for (const overlay of report.overlays)
-              assert.ok(['applied', 'already-satisfied'].includes(overlay.status), `${name}: ${overlay.id}`);
-          }
-          checkReport('source-overlays.json', required);
-          checkReport('runtime-overlays.json', ['local-ocr-runtime']);
-          checkReport('overlays.json', [...required, 'local-ocr-runtime']);
+          const verified = await requireCompleteRelease(out, { requireSplitReports: true });
+          const { recipeRevision: recipe, upstreamRevision, tag, sourceOverlayIds: required } = verified;
           for (const name of ['pair.json', 'published-images.json', 'registry-images.json',
             'operator-image.json', 'staged-images.json', 'already-current'])
             assert.equal(fs.existsSync(`${out}/${name}`), false, `Unexpected publication output: ${name}`);
-          const lock = new Map(read('sources.lock').trim().split('\n').map(line => line.split(/\s+/)));
-          const recipe = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-          assert.equal(lock.get('recipe'), recipe);
-          assert.match(lock.get('patron'), /^[0-9a-f]{40}$/);
-          const tag = read('tag').trim();
-          assert.match(tag, /^sha-[0-9a-f]{20}$/);
           const roles = ['backend', 'frontend', 'operator'];
           const references = roles.map(role => `${process.env.DOCKERHUB_USERNAME}/patron:${role}-${tag}`);
           const images = JSON.parse(execFileSync('docker', ['image', 'inspect', ...references], { encoding: 'utf8' }));
@@ -88,14 +70,14 @@ jobs:
             const role = labels['io.patron.image.role'];
             assert.ok(roles.includes(role));
             assert.equal(labels['org.opencontainers.image.version'], tag);
-            assert.equal(labels['org.opencontainers.image.revision'], role === 'operator' ? recipe : lock.get('patron'));
+            assert.equal(labels['org.opencontainers.image.revision'], role === 'operator' ? recipe : upstreamRevision);
             if (role !== 'operator') assert.equal(labels['io.patron.overlay.mode'], 'complete');
             return { role, localImageId: image.Id, labels };
           });
           assert.deepEqual(localImages.map(x => x.role).sort(), [...roles].sort());
           fs.writeFileSync(`${out}/pr-validation.json`, JSON.stringify({
             validationOnly: true, published: false, recipeRevision: recipe,
-            upstreamRevision: lock.get('patron'), tag, sourceOverlays: required, localImages,
+            upstreamRevision, tag, sourceOverlays: required, localImages,
           }, null, 2) + '\n');
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
             `### PR validation passed\n\nAll 10 source overlays and the OCR runtime overlay are complete.\n\n` +
