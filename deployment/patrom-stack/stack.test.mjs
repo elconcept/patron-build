@@ -15,13 +15,13 @@ const sha=value=>createHash('sha256').update(value).digest('hex');
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const repository=path.resolve(here,'../..');
-const serviceNames=['backend','frontend','gateway','studio','api-gw','auth','rest','realtime','storage','imgproxy','meta','functions','db','supavisor','minio','adi','free-pool'].sort();
+const serviceNames=['backend','frontend','gateway','studio','api-gw','auth','rest','realtime','storage','imgproxy','meta','functions','db','supavisor','minio','adi'].sort();
 const pair=(digit)=>({schemaVersion:1,pairTag:'sha-'+digit.repeat(20),recipeRevision:digit.repeat(40),upstreamRevision:'a'.repeat(40),overlays:{mode:'complete'},images:{backend:{repository:'concept5400/patron',tag:'backend-sha-'+digit.repeat(20),digest:'sha256:'+digit.repeat(64)},frontend:{repository:'concept5400/patron',tag:'frontend-sha-'+digit.repeat(20),digest:'sha256:'+(digit==='1'?'3':'4').repeat(64)}}});
 async function bundle(manifest=pair('1')){
   const template=JSON.parse(await fs.readFile(path.join(here,'compose.template.json'),'utf8'));
   const images=JSON.parse(await fs.readFile(path.join(here,'images.lock.json'),'utf8'));
   const packageIndex=JSON.parse(await fs.readFile(path.join(repository,'overlay/package.json'),'utf8'));
-  const names=[...new Set(packageIndex.modules.filter(m=>['ocr','free-pool'].includes(m.id)).flatMap(m=>m.runtimeFiles)), 'deployment/patrom-stack/operator-launcher.mjs','deployment/patrom-stack/stack.sh','overlay/docker/postgres.mjs'];
+  const names=[...packageIndex.modules.find(m=>m.id==='ocr').runtimeFiles, 'deployment/patrom-stack/operator-launcher.mjs','deployment/patrom-stack/stack.sh','overlay/docker/postgres.mjs'];
   const files=Object.fromEntries(await Promise.all(names.map(async name=>[name,await fs.readFile(path.join(repository,name),'utf8')])));
   const catalog={schemaVersion:1,upstreamRevision:manifest.upstreamRevision,migrations:[{id:'001',name:'fixture',checksum:'e'.repeat(64),up:'SELECT 1;'}]};
   manifest.postgres={bundle:catalog,sha256:sha(JSON.stringify(catalog)),module:{path:'overlay/docker/postgres.mjs',sha256:sha(files['overlay/docker/postgres.mjs'])}};
@@ -31,7 +31,7 @@ async function temporary(t){const parent=await fs.mkdtemp(path.join(os.tmpdir(),
 const daemon={schemaVersion:1,engineId:'fixture-engine',name:'fixture-nas',dockerRootDir:'/volume2/@docker'};
 async function enroll(root){await fs.writeFile(path.join(root,'deployment-daemon.json'),JSON.stringify({...daemon,root}));}
 
-test('a completed pair renders both immutable images and all seventeen scoped services',async()=>{
+test('a completed pair renders both immutable images and all sixteen scoped services',async()=>{
   const b=await bundle();const root='/tmp/patrom-stack';const project=renderProject({root,...b});
   assert.equal(project?.name,'patrom-stack');
   assert.deepEqual(Object.keys(project.services).sort(),serviceNames);
@@ -63,7 +63,7 @@ test('project validation refuses missing data or MCP mounts, named volumes, and 
     p=>{p.services.adi.volumes.find(v=>v.target==='/tmp').source='/outside/ocr';},
     p=>{p.services.minio.volumes[0]={type:'volume',source:'old-external-data',target:'/data'};},
     p=>{p.services.auth.env_file=['/outside/private.env'];},
-    p=>{delete p.services['free-pool'];},
+    p=>{delete p.services.adi;},
   ]){const project=renderProject({root,...b});mutate(project);assert.throws(()=>validateProject(project,{root,manifest:b.manifest}),/mount|root|service|path/i);}
 });
 
@@ -194,7 +194,7 @@ async function retainedFixture(root,b){
     }
     for(const file of service.env_file||[])files.add(path.relative(root,file));
   }
-  for(const relative of ['.env','supabase/stack.env','patron/mcp-state/mcp-drift-baseline.json','overlay/private/ocr/skill/scripts/adi_convert.py','overlay/private/ocr/skill/scripts/azure_credentials.py','overlay/free-pool-state/patron-free-pool/manifest.json'])files.add(relative);
+  for(const relative of ['.env','supabase/stack.env','patron/mcp-state/mcp-drift-baseline.json','overlay/private/ocr/skill/scripts/adi_convert.py','overlay/private/ocr/skill/scripts/azure_credentials.py'])files.add(relative);
   for(const relative of files){const file=path.join(root,relative);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,'fixture\n');}
   const markers={
     'patron/data/patron.db':Buffer.concat([Buffer.from('SQLite format 3\0'),Buffer.alloc(4080)]),
@@ -338,7 +338,7 @@ test('PostgreSQL readiness, schema transaction and final pair acceptance occur i
   assert.ok(events.findIndex(e=>e.action==='stop')<events.findIndex(e=>e.action==='schema-apply'));
   assert.ok(events.findIndex(e=>e.action==='schema-apply')<events.indexOf(starts[1]));
   assert.ok(starts[1].args.includes('--no-deps'));assert.ok(!starts[1].args.includes('db'));
-  assert.deepEqual(starts[1].args.slice(-16).sort(),serviceNames.filter(s=>s!=='db'));
+  assert.deepEqual(starts[1].args.slice(starts[1].args.indexOf('--force-recreate')+1).sort(),serviceNames.filter(s=>s!=='db'));
   assert.equal(events.at(-1).action,'schema-accepted');
   assert.deepEqual(result.postgres,{applied:1,pending:0});
 });

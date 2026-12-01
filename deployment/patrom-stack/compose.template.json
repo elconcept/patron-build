@@ -993,67 +993,6 @@
         "retries": 3,
         "start_period": "180s"
       }
-    },
-    "free-pool": {
-      "restart": "unless-stopped",
-      "platform": "linux/amd64",
-      "pull_policy": "never",
-      "user": "1000:1000",
-      "read_only": true,
-      "cap_drop": [
-        "ALL"
-      ],
-      "security_opt": [
-        "no-new-privileges:true"
-      ],
-      "command": [
-        "node",
-        "/opt/patron-overlay/scripts/refresh-gateway-free-pool.cjs",
-        "--watch"
-      ],
-      "env_file": [
-        "@@ROOT@@/overlay/private/free-pool.env"
-      ],
-      "environment": {
-        "PATRON_ROUTING_DIR": "/tmp/patron-free-pool",
-        "FREE_POOL_REFRESH_HOURS": "6",
-        "FREE_POOL_PINNED_STEPS": "[{\"id\":\"opencode-deepseek-v4.1-flash\",\"providerId\":\"opencode-server\",\"model\":\"opencode-server/deepseek-v4.1-flash-free\",\"allowedConnectionIds\":[\"cbb0cc0d-9d4d-497b-b2cc-aa7ec014cc49\"],\"label\":\"OpenCode free - DeepSeek V4.1 Flash\"},{\"id\":\"opencode-mimo-v2.6-flash\",\"providerId\":\"opencode-server\",\"model\":\"opencode-server/mimo-v2.6-flash-free\",\"allowedConnectionIds\":[\"cbb0cc0d-9d4d-497b-b2cc-aa7ec014cc49\"],\"label\":\"OpenCode free - MiMo V2.6 Flash\"},{\"id\":\"dahl-glm-5.3-flash\",\"providerId\":\"dahl\",\"model\":\"zai-org/GLM-5.3-Flash\",\"allowedConnectionIds\":[\"148818fb-09d1-4a7c-8026-32a57c6736d0\"],\"label\":\"Dahl prepaid - GLM 5.3 Flash\"},{\"id\":\"dahl-deepseek-v4-flash\",\"providerId\":\"dahl\",\"model\":\"deepseek-ai/DeepSeek-V4-Flash-0731\",\"allowedConnectionIds\":[\"148818fb-09d1-4a7c-8026-32a57c6736d0\"],\"label\":\"Dahl prepaid - DeepSeek V4 Flash\"},{\"id\":\"dahl-minimax-m2.7\",\"providerId\":\"dahl\",\"model\":\"MiniMaxAI/MiniMax-M2.7\",\"allowedConnectionIds\":[\"148818fb-09d1-4a7c-8026-32a57c6736d0\"],\"label\":\"Dahl prepaid - MiniMax M2.7\"}]"
-      },
-      "volumes": [
-        {
-          "type": "bind",
-          "source": "@@ROOT@@/overlay/releases/@@RECIPE@@",
-          "target": "/opt/patron-overlay",
-          "read_only": true,
-          "bind": {
-            "create_host_path": false
-          }
-        },
-        {
-          "type": "bind",
-          "source": "@@ROOT@@/overlay/free-pool-state",
-          "target": "/tmp",
-          "read_only": false,
-          "bind": {
-            "create_host_path": false
-          }
-        }
-      ],
-      "networks": [
-        "overlay"
-      ],
-      "healthcheck": {
-        "test": [
-          "CMD",
-          "node",
-          "-e",
-          "const s=JSON.parse(require('fs').readFileSync('/tmp/patron-free-pool/free-pool-status.json','utf8'));if(!(s.paidFallback===false&&s.eligibleCount>0&&Date.now()-Date.parse(s.verifiedAt)<13*3600000))process.exit(1)"
-        ],
-        "interval": "60s",
-        "timeout": "5s",
-        "retries": 3,
-        "start_period": "120s"
-      }
     }
   },
   "networks": {

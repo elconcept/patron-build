@@ -1,8 +1,8 @@
 # One reproducible `patrom-stack` lifecycle
 
-This recipe consolidates Patron, Caddy, eleven Supabase services, MinIO, the
-Python OCR engine and the Node free-pool worker into one Compose project with
-seventeen services and one persistent root named exactly `patrom-stack`.
+This recipe consolidates Patron, Caddy, eleven Supabase services, MinIO and the
+Python OCR engine into one Compose project with sixteen services and one
+persistent root named exactly `patrom-stack`.
 Shared OmniRoute, GPT Web Gateway, Cloudflare Tunnel and WUD remain external.
 
 The operational entry point is **`stack.sh`**, installed in that root together
@@ -44,13 +44,12 @@ new lifecycle does not pin those builds to a permanent upstream revision. If
 WUD advances A to B, a later `recreate` resolves B and cannot replay A from an old
 Compose file.
 
-OCR and free-pool runtime modules are staged at:
+The PostgreSQL gate and OCR runtime are staged at:
 
 ```text
 overlay/releases/<recipe-revision>/
   overlay/docker/postgres.mjs
   overlay/ocr/{start.py,service.py,requirements.txt,relay.cjs}
-  scripts/refresh-gateway-free-pool.cjs
 ```
 
 Services mount this public release read-only at `/opt/patron-overlay`.
@@ -77,7 +76,7 @@ intent, then stop the Patron gateway, frontend and backend before transactional
 DDL. The application starts only after that gate succeeds.
 
 `recreate` and `restart` replace PostgreSQL in the first stage. The subsequent
-forced stage explicitly recreates the other sixteen services with `--no-deps`,
+forced stage explicitly recreates the other fifteen services with `--no-deps`,
 keeping the verified database container stable until final acceptance. After
 all image, mount and health checks pass, the gate rechecks the database and
 clears its intent. Failed application availability after a committed or unknown
@@ -116,9 +115,7 @@ does not establish equality with the running configuration.
 | `overlay/private/ocr/skill/scripts/adi_convert.py` | Supplied private OCR converter |
 | `overlay/private/ocr/skill/scripts/azure_credentials.py` | Existing Azure configuration; OCR service only |
 | `overlay/private/ocr/ocr-token` | Existing shared relay token, read-only in OCR and backend |
-| `overlay/private/free-pool.env` | Existing gateway origin and authorized management authentication |
 | `overlay/ocr-state` | Former `/tmp` volume with `patron-adi` dependency cache, OCR cache and page ledger |
-| `overlay/free-pool-state` | Former `/tmp` volume with `patron-free-pool/manifest.json` and status |
 | `overlay/update-state` | Scoped WUD journal, PostgreSQL forward-recovery intent and shared kernel lock |
 
 Every persistent bind and environment-file path stays inside this root.
@@ -131,7 +128,7 @@ establish store presence, not complete integrity or authentication; live
 migration acceptance verifies those separately.
 
 Pulled images cannot declare uncovered anonymous volumes. After creation the
-runner checks the exact images and actual mounts of all seventeen containers,
+runner checks the exact images and actual mounts of all sixteen containers,
 including unexpected named/anonymous volumes and missing retained binds.
 
 Backend UID 1100 and overlay worker UID/GID 1000 must have their actual writable
@@ -185,6 +182,11 @@ never silently re-enrolls whatever Docker context is active. A controlled proces
 environment prevents host `POSTGRES_PASSWORD`, `JWT_SECRET`, Compose settings or
 remote Docker variables from overriding retained files. Essential private
 substitutions fail when absent or empty.
+
+When upgrading a seventeen-service deployment, Compose leaves the retired worker
+as an orphan. Once a completed release includes this recipe, verify the existing
+`patrom-stack-free-pool-1` has Compose project `patrom-stack` and service
+`free-pool`, then stop and remove only that container. Retain its private files.
 
 After preparation and publication of a completed release including this recipe:
 
