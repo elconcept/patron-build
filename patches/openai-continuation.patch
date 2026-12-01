@@ -61,7 +61,7 @@
      const responseTools = toResponseTools(tools);
      let input = toResponseInput(params.messages);
 +    const transcript: ResponseInputItem[] = [...input];
-+    let stateless = false;
++    let stateless = new URL(OPENAI_RESPONSES_URL).hostname !== "api.openai.com";
      let previousResponseId: string | undefined;
      let fullText = "";
 +    let promptTokens: number | null = null;
@@ -93,8 +93,8 @@
 +            if (!request.previousResponseId ||
 +                ![400, 404].includes(providerError.status ?? 0) ||
 +                providerError.code !== "previous_response_not_found") throw error;
-+            // Some compatible gateways do not retain Responses state. Replay
-+            // completed native output + tool results, without rerunning tools.
++            // Native response state can expire. Replay completed output and
++            // tool results, without rerunning tools.
 +            stateless = true;
 +            response = await createResponse({ ...request, input: transcript,
 +                instructions: systemPrompt, previousResponseId: undefined });

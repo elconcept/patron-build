@@ -8,6 +8,8 @@ const files = [
   'lib/llm/openai.js', 'lib/llm/openrouter.js', 'lib/llm/claude.js', 'lib/llm/gemini.js',
   'lib/llm/models.js', 'lib/llm/pricing.js', 'lib/convert/ocrRunner.js',
   'lib/convert/toMarkdown.js', 'lib/documentIngest.js', 'lib/chat/tool-dispatch.js',
+  'routes/chat.js', 'routes/projectChat.js', 'lib/routing/auditLlmRoute.js',
+  'lib/userSettings.js', 'routes/user.js', 'lib/db/schema.sqlite.js', 'lib/db/sqlite-connection.js',
 ];
 
 function contextualDiff(before, after, context = 3) {
@@ -35,21 +37,45 @@ function contextualDiff(before, after, context = 3) {
   }));
 }
 
-function generate(pristine, configured) {
+function verifiedDiff(before, after, file) {
+  const hunks = contextualDiff(before, after);
+  if (patchText(before, hunks, file) !== after || patchText(after, hunks, file) !== after) throw Error('Non-reproducible contextual diff: ' + file);
+  return hunks;
+}
+
+function generate(pristine, configured, previous) {
   const backend = files.map(file => {
     const before = fs.readFileSync(path.join(pristine, 'backend/dist', file), 'utf8').replace(/\r\n/g, '\n');
     const after = fs.readFileSync(path.join(configured, 'backend/dist', file), 'utf8').replace(/\r\n/g, '\n');
-    const hunks = contextualDiff(before, after);
-    if (patchText(before, hunks, file) !== after || patchText(after, hunks, file) !== after) throw Error('Non-reproducible contextual diff: ' + file);
-    return { path: file, pristineSha256: sha256(before), configuredSha256: sha256(after), hunks };
+    const hunks = verifiedDiff(before, after, file);
+    const result = { path: file, pristineSha256: sha256(before), configuredSha256: sha256(after), hunks };
+    const old = previous.backend.find(item => item.path === file);
+    if (old) {
+      const installed = patchText(before, old.hunks, file);
+      if (sha256(installed) !== old.configuredSha256) throw Error('Previous compilation mismatch: ' + file);
+      let covered = false;
+      try { covered = patchText(installed, hunks, file) === after; } catch { /* needs upgrade context */ }
+      if (!covered) result.upgradeHunks = verifiedDiff(installed, after, file);
+    }
+    return result;
   });
-  return { format: 1, revision: sha256(JSON.stringify(backend)).slice(0, 16), backend };
+  const titleHints = {};
+  for (const locale of ['de', 'en', 'es', 'fr', 'it', 'pl', 'pt']) {
+    const readHint = root => {
+      const source = fs.readFileSync(path.join(root, `frontend/src/i18n/${locale}.ts`), 'utf8');
+      const matches = [...source.matchAll(/^        keysTitleGenHint:\s*("[^"\n]*"),/gm)];
+      if (matches.length !== 1) throw Error(`Missing unique title hint: ${locale}`);
+      return JSON.parse(matches[0][1]);
+    };
+    titleHints[readHint(pristine)] = readHint(configured);
+  }
+  return { format: 1, revision: sha256(JSON.stringify({ backend, titleHints })).slice(0, 16), backend, titleHints };
 }
 
 if (require.main === module) {
-  const [pristine, configured, output] = process.argv.slice(2);
-  if (!pristine || !configured || !output) throw Error('Usage: generate-recipes.cjs PRISTINE_ROOT CONFIGURED_ROOT OUTPUT_JSON');
-  const result = generate(pristine, configured); fs.writeFileSync(output, JSON.stringify(result, null, 2) + '\n');
+  const [pristine, configured, previous, output] = process.argv.slice(2);
+  if (!output) throw Error('Usage: generate-recipes.cjs PRISTINE_ROOT CONFIGURED_ROOT PREVIOUS_RECIPES_JSON OUTPUT_JSON');
+  const result = generate(pristine, configured, JSON.parse(fs.readFileSync(previous, 'utf8'))); fs.writeFileSync(output, JSON.stringify(result, null, 2) + '\n');
   console.log(JSON.stringify({ revision: result.revision, files: result.backend.length, hunks: result.backend.reduce((n, item) => n + item.hunks.length, 0) }));
 }
 module.exports = { contextualDiff, generate };

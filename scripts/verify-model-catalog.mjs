@@ -11,6 +11,12 @@ const module = new vm.SourceTextModule(stripTypeScriptTypes(backend));
 await module.link(() => { throw new Error("Unexpected runtime dependency"); });
 await module.evaluate();
 const models = module.namespace;
+// Reapplying source overlays can encounter the final gateway catalog rather
+// than this intermediate catalog. Verify that contract before accepting it.
+if (models.DEFAULT_MAIN_MODEL === 'patron-gpt') {
+  await import('./verify-business-catalog.mjs');
+  process.exit(0);
+}
 const google = ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"];
 assert.deepEqual(Array.from(models.GEMINI_MAIN_MODELS), google);
 const businessOverlay = Array.from(models.OPENAI_MAIN_MODELS).includes("gpt-business");

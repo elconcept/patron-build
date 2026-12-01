@@ -40,7 +40,7 @@ function patchText(original, hunks, label) {
     if (hasAfter === 1) continue;
     const hasBefore = result.split(before).length - 1;
     if (hasBefore !== 1 || hasAfter > 1) throw Error('Overlay incompatible with upstream: ' + label);
-    result = result.replace(before, after);
+    result = result.replace(before, () => after);
   }
   return original.includes('\r\n') ? result.replace(/\n/g, '\r\n') : result;
 }
@@ -50,7 +50,16 @@ function planBackend(resources, recipes) {
   for (const item of recipes.backend) {
     const target = safeChild(path.join(resources, 'backend/dist'), item.path);
     const before = fs.readFileSync(target, 'utf8');
-    const after = patchText(before, item.hunks, 'backend/' + item.path);
+    const label = 'backend/' + item.path;
+    let after;
+    try { after = patchText(before, item.hunks, label); }
+    catch (error) {
+      if (!item.upgradeHunks) throw error;
+      // Start again from the untouched file; never mix a half-applied pristine
+      // patch with a previous-release delta. Validate all current contexts too.
+      after = patchText(before, item.upgradeHunks, label);
+      if (patchText(after, item.hunks, label) !== after) throw error;
+    }
     new vm.Script(after, { filename: 'backend/' + item.path });
     if (after !== before) { fs.accessSync(target, fs.constants.W_OK); changes.set(target, after); }
   }
@@ -224,7 +233,7 @@ function withLock(config, action) {
   release(); return result;
 }
 
-function planUi(resources) {
+function planUi(resources, titleHints) {
   const ui = require('./ui.cjs'); const changes = new Map(); let pickers = 0;
   function walk(folder) {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
@@ -233,7 +242,7 @@ function planUi(resources) {
       else if (entry.name.endsWith('.js')) {
         const before = fs.readFileSync(file, 'utf8');
         if (ui.isPicker(before)) pickers++;
-        const after = ui.patchBuiltUi(before);
+        const after = ui.patchBuiltUi(before, titleHints);
         if (after !== before) new vm.Script(after, { filename: path.basename(file) });
         if (after !== before) { fs.accessSync(file, fs.constants.W_OK); changes.set(file, after); }
       }
@@ -260,7 +269,7 @@ function repair(config) {
       phase: 'upstream-without-optional-overlay', detail: 'bootstrap-preflight-failed', changedFiles: 0, bootstrapInstalled: false });
   }
   let plan, failure = null;
-  try { plan = new Map([...planBackend(resources, recipes), ...planUi(resources)]); }
+  try { plan = new Map([...planBackend(resources, recipes), ...planUi(resources, recipes.titleHints)]); }
   catch (error) { failure = error.message.startsWith('Overlay incompatible') ? error.message : 'Overlay preflight failed: ' + error.code; }
   if (plan) applyPlan(plan);
   if (!bootstrapped.equals(original)) writeAtomic(asarPath, bootstrapped);

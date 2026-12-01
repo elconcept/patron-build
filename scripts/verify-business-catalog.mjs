@@ -3,168 +3,98 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { stripTypeScriptTypes } from 'node:module';
+import catalog from '../overlay/windows/catalog.cjs';
+
 const root = process.argv[2];
 if (!root) throw new Error('Usage: node --experimental-vm-modules verify-business-catalog.mjs UPSTREAM_DIR');
-const backend = fs.readFileSync(path.join(root, 'backend/src/lib/llm/models.ts'), 'utf8');
-const frontend = fs.readFileSync(path.join(root, 'frontend/src/app/components/assistant/ModelToggle.tsx'), 'utf8');
-const model = new vm.SourceTextModule(stripTypeScriptTypes(backend));
-await model.link(() => { throw new Error('Unexpected model module dependency'); });
-await model.evaluate();
-const catalogue = model.namespace;
-const openai = ['gpt-business', 'gpt-6.2-astra-low', 'gpt-6.2-astra-medium', 'gpt-6.2-astra-high', 'gpt-6.2-astra-xhigh', 'gpt-6-astra-low', 'gpt-6-astra-medium', 'gpt-6-astra-high', 'gpt-6-astra-xhigh'];
-assert.deepEqual(Array.from(catalogue.OPENAI_MAIN_MODELS), openai);
-assert.deepEqual(Array.from(catalogue.OPENAI_MID_MODELS), ['gpt-6-astra-medium']);
-assert.deepEqual(Array.from(catalogue.OPENAI_LOW_MODELS), ['gpt-6-astra-low']);
-assert.deepEqual(Array.from(catalogue.CLAUDE_MAIN_MODELS), ['claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5']);
-assert.equal(catalogue.DEFAULT_MAIN_MODEL, 'gpt-business');
-for (const id of openai) {
-  assert.equal(catalogue.resolveModel(id, 'BAD'), id);
-  assert.equal(catalogue.providerForModel(id), 'openai');
-  assert.ok(frontend.includes(`id: "${id}"`));
-}
-// Flat migration table: every retired id points straight at its final successor.
-const migrations = {
-  'gpt-6.2-astra': 'gpt-6.2-astra-medium',
-  'gpt-6-astra': 'gpt-6-astra-medium',
-  'gpt-6.2-sol': 'gpt-6.2-astra-low',
-  'gpt-6-luna': 'gpt-6-astra-low',
-  'gpt-5.5': 'gpt-6.2-astra-medium',
-  'gpt-5.4-mini': 'gpt-6-astra-medium',
-  'gpt-5.4-nano': 'gpt-6-astra-low',
-};
-for (const [old, current] of Object.entries(migrations)) {
-  assert.equal(catalogue.resolveModel(old, 'BAD'), current);
-  assert.equal(catalogue.LEGACY_MODEL_ALIASES[old], current);
-}
-// Both mirrors carry every migration, including the title-tier nano id.
-const migrationEntries = Object.entries(migrations);
-for (const [old, current] of migrationEntries) {
-  assert.ok(frontend.includes(`"${old}": "${current}"`), old);
-}
-for (const [old, current] of Object.entries(catalogue.LEGACY_MODEL_ALIASES)) {
-  assert.ok(!(current in catalogue.LEGACY_MODEL_ALIASES), `alias chain: ${old} -> ${current}`);
-}
-// Every selectable id must have a cost-table entry; effort Combos inherit the
-// base model's price and must not report "unpriced" in the cost panel.
-const pricing = new vm.SourceTextModule(stripTypeScriptTypes(
-  fs.readFileSync(path.join(root, 'backend/src/lib/llm/pricing.ts'), 'utf8')));
-await pricing.link(specifier => {
-  if (specifier !== './models') throw new Error('Unexpected pricing dependency: ' + specifier);
-  return new vm.SyntheticModule(['OPENROUTER_PREFIX'], function () {
-    this.setExport('OPENROUTER_PREFIX', catalogue.OPENROUTER_PREFIX);
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+async function evaluate(ts, imports = {}) {
+  const module = new vm.SourceTextModule(stripTypeScriptTypes(ts));
+  await module.link(name => {
+    assert.ok(Object.hasOwn(imports, name), `unexpected dependency: ${name}`);
+    const values = imports[name];
+    return new vm.SyntheticModule(Object.keys(values), function () {
+      for (const [key, value] of Object.entries(values)) this.setExport(key, value);
+    });
   });
+  await module.evaluate();
+  return module.namespace;
+}
+const { models, defaultModel, helperModel, aliases } = catalog;
+const be = await evaluate(read('backend/src/lib/llm/models.ts'));
+const fe = read('frontend/src/app/components/assistant/ModelToggle.tsx');
+const picker = await evaluate(fe.slice(fe.indexOf('export type ModelGroup'), fe.indexOf('interface Props')));
+const availability = await evaluate(read('frontend/src/app/lib/modelAvailability.ts'), {
+  '../components/assistant/ModelToggle': { MODELS: picker.MODELS },
 });
-await pricing.evaluate();
-for (const id of [...openai, 'claude-fable-5-1']) {
-  const cost = pricing.namespace.resolveCost(id, 1000, 1000, null);
-  assert.equal(cost.unpriced, false, `missing price for ${id}`);
-  assert.ok(cost.costUsd > 0, `zero price for ${id}`);
-}
-for (const [base, tiers] of [['gpt-6.2-astra', ['low', 'medium', 'high', 'xhigh']], ['gpt-6-astra', ['low', 'medium', 'high', 'xhigh']]]) {
-  const expected = pricing.namespace.resolveCost(base, 1000, 1000, null).costUsd;
-  for (const tier of tiers) assert.equal(pricing.namespace.resolveCost(`${base}-${tier}`, 1000, 1000, null).costUsd, expected);
-}
-assert.equal(pricing.namespace.resolveCost('claude-fable-5-1', 1000, 1000, null).costUsd,
-  pricing.namespace.resolveCost('claude-opus-5-5', 1000, 1000, null).costUsd);
-const free = 'openrouter/patron-free-llm';
-const options = [...frontend.matchAll(/\bid: "([^"]+)"/g)].map(m => m[1]);
-assert.deepEqual(options.filter(id => id.startsWith('openrouter/')), [free]);
-assert.ok(frontend.includes('label: "OpenLLM"'));
-assert.ok(frontend.includes('label: "ChatGPT Business auto"'));
-assert.ok(frontend.includes('group: "OpenRouter"'));
-assert.ok(!frontend.includes('{group === "OpenRouter" ? "OpenLLM" : group}'));
-assert.ok(!options.some(id => /bielik/i.test(id)));
-assert.ok(!options.some(id => /^gpt-/i.test(id) && /(?:^|[-/])pro(?:$|[-/])/i.test(id)));
-assert.ok(![...frontend.matchAll(/\blabel: "([^"]+)"/g)].some(match => /[()]/.test(match[1])));
-assert.equal(catalogue.openRouterModelId(free), 'patron-free-llm');
-for (const old of ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'google/gemini-3-flash-preview', 'qwen/qwen3.6-flash', 'mistralai/mistral-medium-3-5', 'anthropic/claude-opus-4.8', 'anthropic/claude-sonnet-4.6']) {
-  assert.equal(catalogue.resolveModel('openrouter/' + old, 'BAD'), free);
-  assert.ok(frontend.includes(`"openrouter/${old}": "${free}"`));
-}
-// Evaluate the picker data and resolver, not React rendering or text labels alone.
-const pickerSource = frontend.slice(frontend.indexOf('export type ModelGroup'), frontend.indexOf('interface Props'));
-const picker = new vm.SourceTextModule(stripTypeScriptTypes(pickerSource));
-await picker.link(() => { throw new Error('Unexpected picker data dependency'); });
-await picker.evaluate();
-assert.equal(picker.namespace.dozwolonyModel(free), free);
-assert.equal(picker.namespace.dozwolonyModel('ollama/SpeakLeash/bielik-11b-v2.3-instruct:Q4_K_M'), null);
-assert.equal(picker.namespace.dozwolonyModel('gpt-6-pro'), null);
-assert.equal(picker.namespace.dozwolonyModel('gpt-5.6-pro'), null);
-for (const id of openai) assert.equal(picker.namespace.dozwolonyModel(id), id);
-// The picker's OpenAI group is exactly the backend list, in the same order.
-const pickerOpenAI = picker.namespace.MODELS.filter(option => option.group === 'OpenAI').map(option => option.id);
-assert.deepEqual(Array.from(pickerOpenAI), openai);
-for (const [old, current] of migrationEntries) {
-  assert.equal(picker.namespace.dozwolonyModel(old), current, old);
-}
 
-assert.equal(catalogue.DEFAULT_TITLE_MODEL, free);
-assert.equal(catalogue.DEFAULT_TABULAR_MODEL, free);
-assert.equal(catalogue.providerForModel(catalogue.DEFAULT_TITLE_MODEL), 'openrouter');
-for (const relative of [
-  'frontend/src/contexts/UserProfileContext.tsx',
-  'frontend/src/app/components/tabular/TRChatPanel.tsx',
-  'frontend/src/app/components/tabular/TabularReviewView.tsx',
-  'frontend/src/app/(pages)/account/models/page.tsx',
-]) assert.ok(fs.readFileSync(path.join(root, relative), 'utf8').includes(`"${free}"`), relative);
-const account = fs.readFileSync(path.join(root, 'frontend/src/app/(pages)/account/models/page.tsx'), 'utf8');
-assert.match(account, /const groups:[\s\S]*?\[\s*"OpenRouter",/);
-assert.ok(!account.includes('{group === "OpenRouter" ? "OpenLLM" : group}'));
+assert.deepEqual(models.filter(m => m.picker).map(m => [m.id, m.label]), [
+  ['patron-gpt', 'GPT-6.2 Astra'], ['patron-gpt-deep', 'GPT-6.2 Astra - analiza pogłębiona'],
+  ['patron-gemini', 'Gemini 4'], ['patron-claude', 'Claude'], ['auto/thrifty', 'Auto (oszczędny)'],
+]);
+assert.equal(be.DEFAULT_MAIN_MODEL, 'patron-gpt');
+assert.equal(picker.DEFAULT_MODEL_ID, be.DEFAULT_MAIN_MODEL);
+assert.equal(be.DEFAULT_TITLE_MODEL, 'patron-helper');
+assert.equal(be.DEFAULT_TABULAR_MODEL, be.DEFAULT_TITLE_MODEL);
+assert.deepEqual(Object.fromEntries(picker.MODELS.map(m => [m.id, m.label])), Object.fromEntries(models.map(m => [m.id, m.label])));
+assert.deepEqual(Array.from(picker.MAIN_MODELS, m => m.id), models.filter(m => m.picker).map(m => m.id));
+assert.match(fe, /const items = MAIN_MODELS\.filter\(/);
+assert.deepEqual({ ...be.LEGACY_MODEL_ALIASES }, aliases);
+assert.deepEqual({ ...picker.LEGACY_MODEL_ALIASES }, aliases);
+for (const [old, current] of Object.entries(aliases)) {
+  assert.ok(!Object.hasOwn(aliases, current), `chained alias ${old}`);
+  assert.equal(be.resolveModel(old, 'BAD'), current, old);
+  assert.equal(picker.dozwolonyModel(old), current, old);
+}
+for (const { id, provider } of models) {
+  assert.equal(be.resolveModel(id, 'BAD'), id);
+  assert.equal(picker.dozwolonyModel(id), id);
+  assert.equal(be.providerForModel(id), provider, id);
+  assert.equal(availability.getModelProvider(id), provider, id);
+  for (const key of ['openai', 'claude', 'gemini', 'openrouter']) {
+    assert.equal(availability.isModelAvailable(id, { [key]: { configured: true } }), key === provider, id);
+  }
+  assert.equal(availability.isModelAvailable(id, {}), false);
+}
+for (const id of ['unlisted', 'openrouter/vendor/unlisted', 'constructor', '__proto__']) {
+  assert.equal(be.resolveModel(id, 'BAD'), 'BAD');
+  assert.equal(picker.dozwolonyModel(id), null);
+}
+const local = 'ollama/local:latest';
+assert.equal(be.resolveModel(local, 'BAD'), local);
+assert.equal(picker.dozwolonyModel(local), local);
+assert.equal(availability.isModelAvailable(local, {}), true);
+
+const account = 'frontend/src/app/(pages)/account/models/page.tsx';
+assert.match(read(account), /const selected = MODELS\.find\(/);
+assert.match(read(account), /const items = MODELS\.filter\(/);
+for (const file of [account, 'frontend/src/contexts/UserProfileContext.tsx',
+  'frontend/src/app/components/tabular/TRChatPanel.tsx', 'frontend/src/app/components/tabular/TabularReviewView.tsx']) {
+  assert.ok(read(file).includes(JSON.stringify(helperModel)), file);
+}
+for (const file of ['backend/schema.sql', 'backend/src/lib/db/schema.sqlite.ts']) {
+  assert.ok(read(file).includes(`tabular_model text not null default '${helperModel}'`), file);
+}
+assert.match(read('backend/src/lib/db/sqlite-connection.ts'), /values \(\?, \?, \?, 'Free', 0, \?, 'patron-helper'/);
+assert.match(read('backend/src/routes/user.ts'), /user_id: userId,\s*tabular_model: DEFAULT_TABULAR_MODEL,/);
 for (const locale of ['pl', 'en', 'de', 'es', 'fr', 'it', 'pt']) {
-  const dictionary = fs.readFileSync(path.join(root, `frontend/src/i18n/${locale}.ts`), 'utf8');
-  assert.match(dictionary, /openrouterKeyLabel: "OpenRouter[^"\r\n]*"/);
-  assert.match(dictionary, /keysTitleGenHint: "[^"\r\n]*OpenLLM[^"\r\n]*"/);
+  assert.match(read(`frontend/src/i18n/${locale}.ts`), /keysTitleGenHint: "[^"\n]*patron-helper/);
 }
-for (const relative of ['backend/schema.sql', 'backend/src/lib/db/schema.sqlite.ts']) {
-  const schema = fs.readFileSync(path.join(root, relative), 'utf8');
-  assert.match(schema, /tabular_model text not null default 'openrouter\/patron-free-llm'/);
-}
-assert.match(fs.readFileSync(path.join(root, 'backend/src/routes/user.ts'), 'utf8'),
-  /user_id: userId,\s*tabular_model: DEFAULT_TABULAR_MODEL,\s*tier: "Free"/);
 
-const availability = new vm.SourceTextModule(stripTypeScriptTypes(
-  fs.readFileSync(path.join(root, 'frontend/src/app/lib/modelAvailability.ts'), 'utf8')));
-await availability.link(specifier => {
-  if (!specifier.endsWith('/ModelToggle')) throw new Error('Unexpected availability dependency: ' + specifier);
-  return new vm.SyntheticModule(['MODELS'], function () { this.setExport('MODELS', picker.namespace.MODELS); });
+let keys = {};
+const settings = await evaluate(read('backend/src/lib/userSettings.ts'), {
+  './supabase': { createServerSupabase() { throw new Error('expected fixture database'); } },
+  './llm': be, './userApiKeys': { getUserApiKeys: async () => keys },
 });
-await availability.evaluate();
-assert.equal(availability.namespace.providerLabel('openrouter'), 'OpenRouter');
-assert.equal(availability.namespace.providerLabel('claude'), 'Anthropic (Claude)');
-assert.equal(availability.namespace.providerLabel('gemini'), 'Google (Gemini)');
-assert.equal(availability.namespace.getModelProvider(free), 'openrouter');
-assert.equal(availability.namespace.isModelAvailable(free, { openrouter: { configured: true } }), true);
-assert.equal(availability.namespace.isModelAvailable(free, { openrouter: { configured: false } }), false);
-
-// Regression: other operator/user keys must not silently choose a title provider.
-let currentKeys = {};
-const settings = new vm.SourceTextModule(stripTypeScriptTypes(
-  fs.readFileSync(path.join(root, 'backend/src/lib/userSettings.ts'), 'utf8')));
-await settings.link(specifier => {
-  if (specifier === './llm') {
-    const names = ['resolveModel', 'DEFAULT_TITLE_MODEL', 'DEFAULT_TABULAR_MODEL'];
-    return new vm.SyntheticModule(names, function () { for (const name of names) this.setExport(name, catalogue[name]); });
-  }
-  if (specifier === './supabase') return new vm.SyntheticModule(['createServerSupabase'], function () {
-    this.setExport('createServerSupabase', () => { throw new Error('Test must supply a database fixture'); });
-  });
-  if (specifier === './userApiKeys') return new vm.SyntheticModule(['getUserApiKeys'], function () {
-    this.setExport('getUserApiKeys', async () => currentKeys);
-  });
-  throw new Error('Unexpected settings dependency: ' + specifier);
-});
-await settings.evaluate();
-let cases = 0;
-for (const keys of [{}, { openai: 'synthetic' }, { claude: 'synthetic' }, { gemini: 'synthetic' },
-  { openai: 'synthetic', claude: 'synthetic', gemini: 'synthetic', openrouter: 'synthetic' }]) {
-  currentKeys = keys;
-  for (const saved of [null, free, 'gemini-4-hydrogen', 'claude-sonnet-5-5']) {
+for (const provider of ['openai', 'gemini', 'claude', 'openrouter', null]) {
+  keys = provider ? { [provider]: 'synthetic' } : {};
+  for (const [saved, expected] of [[null, helperModel], ['unlisted', helperModel], ['openrouter/patron-free-llm', helperModel],
+    ['gemini-4-hydrogen', 'patron-gemini'], ['gpt-6-astra-xhigh', 'patron-gpt-deep'], [defaultModel, defaultModel], [local, local]]) {
     const query = { select() { return this; }, eq() { return this; }, async single() { return { data: { tabular_model: saved } }; } };
-    const result = await settings.namespace.getUserModelSettings('synthetic-user', { from() { return query; } });
-    assert.equal(result.title_model, free);
-    assert.equal(result.tabular_model, saved ?? free);
+    const result = await settings.getUserModelSettings('fixture', { from: () => query });
+    assert.equal(result.title_model, helperModel);
+    assert.equal(result.tabular_model, expected);
     assert.deepEqual(result.api_keys, keys);
-    cases++;
   }
 }
-console.log(`Business catalogue verified: ${openai.length} OpenAI choices, Claude Fable 5.1, flat legacy migrations, OpenLLM labels/defaults, no Bielik/Pro, stable transport IDs and ${cases} key/preference cases.`);
+console.log(`Verified ${models.length} cloud routes, five picker labels, ${Object.keys(aliases).length} flat migrations, provider keys, local Ollama and auxiliary preferences.`);

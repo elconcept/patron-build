@@ -1,0 +1,10 @@
+--- a/backend/src/lib/llm/openrouter.ts
++++ b/backend/src/lib/llm/openrouter.ts
+@@ -84,6 +84,6 @@
+     // ADR-0067: prosimy OpenRouter o realne zuzycie + koszt (usage.cost).
+     // Streaming zwraca usage w ostatnim chunku przed [DONE]. Per-call audit
+     // (lib/routing/auditLlmRoute.ts) zapisuje go jako koszt rzeczywisty.
+-    usage: { include: true },
++    ...(new URL(OPENROUTER_URL).hostname === "openrouter.ai" ? { usage: { include: true } } : {}),
+   };
+ }

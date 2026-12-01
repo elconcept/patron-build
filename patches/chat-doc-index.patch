@@ -1,0 +1,20 @@
+--- a/backend/src/routes/chat.ts
++++ b/backend/src/routes/chat.ts
+@@ -626,6 +626,6 @@
+         db,
+         docIndex,
+     );
+-    const apiMessages = buildMessages(enrichedMessages, docAvailability);
++    const apiMessages = buildMessages(enrichedMessages, docAvailability, undefined, docIndex);
+
+     const workflowStore = await buildWorkflowStore(userId, userEmail, db);
+--- a/backend/src/routes/projectChat.ts
++++ b/backend/src/routes/projectChat.ts
+@@ -164,6 +164,7 @@
+         messagesForLLM,
+         docAvailability,
+         systemPromptExtra,
++        docIndex,
+     );
+
+     const workflowStore = await buildWorkflowStore(userId, userEmail, db);
