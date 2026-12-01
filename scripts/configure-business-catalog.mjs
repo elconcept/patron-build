@@ -95,7 +95,7 @@ replace(pricing, priceAnchor, [priceAnchor, ...Object.entries(estimates).map(([i
 // native adapter, historical pricing, unknown-id and mirror coverage intact.
 const mirror = 'backend/src/lib/llm/models-mirror.test.ts';
 replace(mirror, 'expect(providerForModel(nowy)).toBe(providerForModel(stary));',
-  'expect(providerForModel(nowy)).toBe(nowy === "patron-claude" ? "claude" : nowy === "patron-gemini" ? "gemini" : "openai");');
+  'expect(providerForModel(nowy)).toBe(nowy === "patron-claude" ? "claude" : "openai");');
 for (const tier of ['MAIN', 'MID', 'LOW']) replace(mirror, new RegExp(`expect\\(\\[\\.\\.\\.CLAUDE_${tier}_MODELS\\]\\)\\.toEqual\\(\\[[^\\]]+\\]\\);`, 'g'),
   `expect([...CLAUDE_${tier}_MODELS]).toEqual(["patron-claude"]);`);
 const routerTest = 'backend/src/lib/llm/openrouter.test.ts';

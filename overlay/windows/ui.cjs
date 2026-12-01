@@ -11,9 +11,10 @@ const supportedLists = new Set([
   '46194796553c97ae52090ef6a3b83adbc51ee5e4dcf545755d54f9680b87c84b', // upstream 1.4.0
   '8ba06bb7d37598da40422ca6544e106ce62c54ceae9f26db3eec93dbfa61528c', // early maintenance
   'ae734bee0481de6be2a9f1e7b5ec9aff5aa021e71ef3f6816183ee6f65766ab4', // revision 58245a48
+  'b9ec432b26882fc3ed032aa6f202a1571f73a2cb553e855a38358fbf45857dab', // Gemini picker on the native transport
   sha256(options),
 ]);
-const isPicker = text => text.includes('[{id:"ollama/SpeakLeash/') || text.includes(options);
+const isPicker = text => text.includes('[{id:"ollama/SpeakLeash/') || text.includes('[{id:"patron-gpt",');
 function replaceOne(text, pattern, replacement, label) {
   if ([...text.matchAll(pattern)].length !== 1) throw Error(`Overlay incompatible: picker ${label}`);
   return text.replace(pattern, replacement);

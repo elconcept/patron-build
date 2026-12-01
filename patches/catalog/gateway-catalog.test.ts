@@ -6,7 +6,7 @@ import { providerLabelForModel } from "../routing/auditLlmRoute";
 it("exposes exactly six cloud routes, with a separate helper and a local-only Ollama path", () => {
     const providers = {
         "patron-gpt": "openai", "patron-gpt-deep": "openai", "auto/thrifty": "openai",
-        "patron-gemini": "gemini", "patron-claude": "claude", "patron-helper": "openai",
+        "patron-gemini": "openai", "patron-claude": "claude", "patron-helper": "openai",
     };
     const tiers = [catalog.CLAUDE_MAIN_MODELS, catalog.GEMINI_MAIN_MODELS, catalog.OPENAI_MAIN_MODELS,
         catalog.CLAUDE_MID_MODELS, catalog.GEMINI_MID_MODELS, catalog.OPENAI_MID_MODELS,
@@ -18,7 +18,7 @@ it("exposes exactly six cloud routes, with a separate helper and a local-only Ol
         expect(catalog.resolveModel(id, "BAD")).toBe(id);
         expect(catalog.providerForModel(id)).toBe(provider);
         expect(egressForModel(id)).toBe("us-with-dpa");
-        const label = provider === "gemini" ? "google" : provider === "claude" ? "anthropic" : provider;
+        const label = provider === "claude" ? "anthropic" : provider;
         expect(providerLabelForModel(id)).toBe(label);
     }
     expect(catalog.resolveModel("ollama/local:latest", "BAD")).toBe("ollama/local:latest");
