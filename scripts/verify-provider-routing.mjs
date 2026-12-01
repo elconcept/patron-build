@@ -33,10 +33,10 @@ const env = {
   GEMINI_API_KEY: "test-gemini", OPENROUTER_API_KEY: "test-openrouter",
   OPENAI_BASE_URL: `${origin}/v1///`, ANTHROPIC_BASE_URL: origin,
   GOOGLE_GEMINI_BASE_URL: origin, OPENROUTER_BASE_URL: `${origin}/v1/`,
-  OPENAI_MODEL_MAP_JSON: '{"gpt-6.2-astra":"wrong-old-alias"}',
+  OPENAI_MODEL_MAP_JSON: '{"patron-gpt":"wrong-old-alias"}',
 };
 const context = vm.createContext({
-  process: { env }, console, Response, Headers, AbortController, TextDecoder,
+  process: { env }, console, Response, Headers, URL, AbortController, TextDecoder,
   setTimeout, clearTimeout,
   fetch: (url, init) => {
     assert.equal(new URL(url).origin, origin, "a provider request bypassed the configured gateway");
@@ -54,7 +54,7 @@ async function load(file) {
       return new vm.SyntheticModule(["default"], function () {
         this.setExport("default", class {
           constructor(options) { sdkOptions.anthropic = options; }
-          messages = { create: async () => ({ content: [{ type: "text", text: "ok" }] }) };
+          messages = { create: async params => { sdkOptions.anthropicModel = params.model; return { content: [{ type: "text", text: "ok" }] }; } };
         });
       }, { context });
     }
@@ -62,7 +62,7 @@ async function load(file) {
       return new vm.SyntheticModule(["GoogleGenAI"], function () {
         this.setExport("GoogleGenAI", class {
           constructor(options) { sdkOptions.google = options; }
-          models = { generateContent: async () => ({ text: "ok" }) };
+          models = { generateContent: async params => { sdkOptions.googleModel = params.model; return { text: "ok" }; } };
         });
       }, { context });
     }
@@ -76,28 +76,36 @@ try {
   const openai = await load(path.join(llm, "openai.ts"));
   await openai.evaluate();
   for (const apiKeys of [undefined, { openai: "test-user-override" }]) {
-    assert.equal(await openai.namespace.completeOpenAIText({ model: "gpt-6.2-astra", user: "ping", apiKeys }), "ok");
+    assert.equal(await openai.namespace.completeOpenAIText({ model: "patron-gpt", user: "ping", apiKeys }), "ok");
   }
   assert.equal(calls[0].url, "/v1/responses");
-  assert.equal(calls[0].body.model, "gpt-6.2-astra");
+  assert.equal(calls[0].body.model, "patron-gpt");
   assert.equal(calls[1].url, "/v1/responses");
   assert.equal(calls[1].headers.authorization, "Bearer test-user-override");
-  assert.equal(calls[1].body.model, "gpt-6.2-astra");
+  assert.equal(calls[1].body.model, "patron-gpt");
   const router = await load(path.join(llm, "openrouter.ts"));
   await router.evaluate();
   assert.equal(await router.namespace.completeOpenRouterText({ model: "openrouter/google/gemini-4-carbon", user: "ping" }), "ok");
   assert.equal(calls[2].url, "/v1/chat/completions");
   assert.equal(calls[2].body.model, "google/gemini-4-carbon");
+  assert.ok(!Object.hasOwn(calls[2].body, "usage"), "gateway must not receive the OpenRouter usage extension");
   await router.namespace.getOpenRouterCredits();
   assert.equal(calls[3].url, "/v1/credits");
   const claude = await load(path.join(llm, "claude.ts"));
   await claude.evaluate();
-  await claude.namespace.completeClaudeText({ model: "claude-sonnet-5-5", user: "ping" });
+  await claude.namespace.completeClaudeText({ model: "patron-claude", user: "ping" });
   assert.equal(sdkOptions.anthropic.baseURL, origin);
+  assert.equal(sdkOptions.anthropicModel, "patron-claude");
   const gemini = await load(path.join(llm, "gemini.ts"));
   await gemini.evaluate();
-  await gemini.namespace.completeGeminiText({ model: "gemini-4-neon", user: "ping" });
+  await gemini.namespace.completeGeminiText({ model: "patron-gemini", user: "ping" });
   assert.equal(sdkOptions.google.httpOptions.baseUrl, origin);
+  assert.equal(sdkOptions.googleModel, "patron-gemini");
+  for (const id of ["auto/thrifty", "patron-helper"]) {
+    assert.equal(await openai.namespace.completeOpenAIText({ model: id, user: "ping" }), "ok");
+    assert.equal(calls.at(-1).url, "/v1/responses");
+    assert.equal(calls.at(-1).body.model, id);
+  }
   const toolItem = { type: "function_call", call_id: "c1", name: "lookup", arguments: "{}" };
   streamReplies.push(
     { events: [
@@ -105,15 +113,15 @@ try {
       { type: "response.output_item.done", item: toolItem },
       { type: "response.completed", response: { id: "r1", usage: { input_tokens: 10, output_tokens: 3 } } },
     ] },
-    { status: 400, body: { error: { code: "previous_response_not_found" } } },
     { events: [
       { type: "response.output_text.delta", delta: "found" },
       { type: "response.completed", response: { id: "r2", usage: { input_tokens: 20, output_tokens: 2 } } },
     ] },
   );
   let toolsRun = 0;
+  const firstStream = calls.length;
   const streamed = await openai.namespace.streamOpenAI({
-    model: "gpt-6.2-astra", systemPrompt: "Records only.",
+    model: "patron-gpt-deep", systemPrompt: "Records only.",
     messages: [{ role: "user", content: "Find record" }],
     tools: [{ type: "function", function: { name: "lookup", description: "lookup", parameters: {} } }],
     runTools: async () => { toolsRun++; return [{ tool_use_id: "c1", content: "Record 7" }]; },
@@ -122,6 +130,7 @@ try {
   assert.equal(toolsRun, 1);
   assert.equal(streamed.usage.promptTokens, 30);
   assert.equal(streamed.usage.completionTokens, 5);
+  assert.equal(calls.length - firstStream, 2, "stateless gateway continuation takes exactly two requests");
   const replay = calls.at(-1).body;
   assert.equal(replay.previous_response_id, undefined);
   assert.equal(replay.instructions, "Records only.");
@@ -131,13 +140,14 @@ try {
   ]);
   const pricing = await load(path.join(llm, "pricing.ts"));
   await pricing.evaluate();
-  for (const model of ["gpt-6.2-astra", "gpt-6-astra", "gpt-6-luna", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"]) {
+  for (const model of ["patron-gpt", "patron-gpt-deep", "patron-claude", "patron-gemini", "patron-helper", "gpt-6.2-astra-high", "claude-fable-5-1"]) {
     const cost = pricing.namespace.resolveCost(model, 1000, 1000, null);
     assert.equal(cost.unpriced, false, `missing current price for ${model}`);
     assert.ok(cost.costUsd > 0);
   }
   console.log("Provider routing verified: real HTTP Responses/chat/credits, trailing slashes, user-key routing, unchanged model IDs, native SDK origins.");
-  console.log("Native tool continuation replay and token accounting verified over HTTP; current models have cost estimates.");
+  assert.equal(pricing.namespace.resolveCost("auto/thrifty", 1000, 1000, null).unpriced, true);
+  console.log("Stateless tool continuation, token accounting and fixed-family cost estimates verified.");
 } finally {
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));

@@ -1,5 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { streamOpenAI } from "./openai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+let streamOpenAI: typeof import("./openai").streamOpenAI;
+beforeEach(async () => {
+    vi.stubEnv("OPENAI_BASE_URL", "https://api.openai.com/v1");
+    vi.resetModules();
+    ({ streamOpenAI } = await import("./openai"));
+});
 
 function sse(events: unknown[]): Response {
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""), {
@@ -29,9 +35,34 @@ function params() {
         runTools: vi.fn(async () => [{ tool_use_id: "c1", content: "Record 7" }]),
     };
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+});
 
 describe("Responses tool continuation", () => {
+    it("sends the transcript on the second gateway request without probing for stored state", async () => {
+        const base = "https://api.openai.com.gateway.invalid/v1";
+        vi.stubEnv("OPENAI_BASE_URL", base);
+        vi.resetModules();
+        const gateway = await import("./openai");
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(first()).mockResolvedValueOnce(final());
+        vi.stubGlobal("fetch", fetchMock);
+        const p = params();
+        expect((await gateway.streamOpenAI(p)).fullText).toBe("Answer");
+        expect(p.runTools).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const [url, init] = fetchMock.mock.calls[1];
+        expect(url).toBe(base + "/responses");
+        const body = JSON.parse(String(init?.body));
+        expect(body).not.toHaveProperty("previous_response_id");
+        expect(body.instructions).toBe(p.systemPrompt);
+        expect(body.input).toEqual([
+            ...p.messages, reasoning, call,
+            { type: "function_call_output", call_id: "c1", output: "Record 7" },
+        ]);
+    });
+
     it("rejects a gateway error delivered after the HTTP 200 stream has started", async () => {
         const message = "Upstream stream failed before completion.";
         const response = sse([{

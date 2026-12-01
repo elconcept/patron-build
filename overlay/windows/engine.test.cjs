@@ -41,6 +41,21 @@ test('unknown upstream drift fails preflight without partially changing another 
   } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
 });
 
+test('known previous overlay upgrades contextually, preserving an unrelated upstream change', () => {
+  const f = fixture();
+  try {
+    const item = f.recipes.backend[0], file = path.join(f.resources, 'backend/dist/a.js');
+    const previous = '// header\n// previous overlay\n// footer\n';
+    item.upgradeHunks = [{ before: previous, after: item.hunks[0].after }];
+    fs.writeFileSync(file, previous + '// unrelated\n');
+    engine.applyPlan(engine.planBackend(f.resources, f.recipes));
+    assert.equal(fs.readFileSync(file, 'utf8'), item.hunks[0].after + '// unrelated\n');
+    assert.equal(engine.planBackend(f.resources, f.recipes).size, 0);
+    fs.writeFileSync(file, '// unsupported overlay\n');
+    assert.throws(() => engine.planBackend(f.resources, f.recipes), /incompatible/i);
+  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+});
+
 test('ASAR bootstrap preserves strict mode, unrelated bytes, offsets and integrity', () => {
   const files = {
     'package.json': JSON.stringify({ name: 'patron-desktop', version: '9.9.9', main: 'main.js' }),

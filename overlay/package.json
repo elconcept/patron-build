@@ -37,6 +37,7 @@
       "runtime": "Windows PowerShell and a user-installed Node.js runtime alongside official Patron",
       "runtimeFiles": [
         "overlay/windows/bootstrap.cjs",
+        "overlay/windows/catalog.cjs",
         "overlay/windows/controller.cjs",
         "overlay/windows/engine.cjs",
         "overlay/windows/install.ps1",

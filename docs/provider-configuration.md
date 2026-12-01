@@ -22,67 +22,33 @@ credentials belong at the gateway, not in a client configured for the gateway.
 
 ## Model choices and routing
 
-Patron forwards explicit native model IDs unchanged and also exposes the logical
-Business and OpenLLM aliases below. Configure aliases and account/model routing
-at the gateway; the old `OPENAI_MODEL_MAP_JSON` setting is no longer used.
+Configure the following IDs and key grants at the gateway before deploying the
+Docker or Windows overlay. Both send the resolved ID unchanged.
 
-| OpenAI choice | Routing contract |
-| --- | --- |
-| `gpt-business` — ChatGPT Business auto | Default chat choice; Business/team Codex connections, followed by the actual GPT Web Gateway when its capabilities match the request |
-| `gpt-6.2-astra-low` | Exact Codex model choice, effort tier 1 |
-| `gpt-6.2-astra-medium` | Exact Codex model choice, effort tier 2 |
-| `gpt-6.2-astra-high` | Exact Codex model choice, effort tier 3 |
-| `gpt-6.2-astra-xhigh` | Exact Codex model choice, effort tier 4 |
-| `gpt-6-astra-low` | Exact Codex model choice, effort tier 1 |
-| `gpt-6-astra-medium` | Exact Codex model choice, effort tier 2 |
-| `gpt-6-astra-high` | Exact Codex model choice, effort tier 3 |
-| `gpt-6-astra-xhigh` | Exact Codex model choice, effort tier 4 |
+| Gateway ID | Picker label / purpose | API |
+| --- | --- | --- |
+| `patron-gpt` | GPT-6.2 Astra (default) | Responses |
+| `patron-gpt-deep` | GPT-6.2 Astra - analiza pogłębiona | Responses |
+| `patron-gemini` | Gemini 4 | Gemini |
+| `patron-claude` | Claude | Messages |
+| `auto/thrifty` | Auto (oszczędny) | Responses |
+| `patron-helper` | Background tasks, titles and tabular default; hidden in chat picker | Responses |
 
-Effort tiers are selected by the model id alone: `1` = low, `2` = medium,
-`3` = high, `4` = xhigh. Each id is a gateway Combo name; the gateway picks the
-reasoning effort and the upstream route. Patron forwards the id unchanged and
-never sends `reasoning.effort`, so a client cannot raise or lower the tier and the
-picker labels carry no effort settings of their own.
+Saved IDs resolve to gateway IDs on read. `ollama/*` remains a local transport
+outside the cloud catalog. Case consent and egress rules still apply.
 
-The GPT Web Gateway uses ChatGPT modes and ignores the requested model name. It
-does not establish exact Codex model equivalence. Gateway capability filtering
-excludes that fallback for tools, structured output, vision and attachments;
-those requests require a compatible route or fail explicitly. Exact model choices
-do not use the Business alias's Web substitution. Native streaming and tool
-continuation must be checked against the route that actually handles a request.
+For an existing PostgreSQL installation, update the signup trigger's column
+default during rollout; rebuilding an image does not change it. This leaves
+saved user preferences intact:
 
-The OpenRouter transport exposes one **OpenLLM** choice: picker ID
-`openrouter/patron-free-llm`, gateway alias `patron-free-llm`. Retired OpenRouter
-picker aliases migrate to it. Provider/group headings and API-key labels remain
-**OpenRouter**; OpenLLM is the model choice's display name. The public refresher enumerates account-available
-text models with `:free` IDs and zero advertised prices, and keeps the fallback
-list free-only. It checks eligibility at refresh time; provider quotas,
-availability and changes between refreshes remain limits. A paid fallback must
-not be added behind the free choice.
+```sql
+ALTER TABLE public.user_profiles ALTER COLUMN tabular_model SET DEFAULT 'patron-helper';
+```
 
-Anthropic Opus/Sonnet 5.5 and all four Gemini 4 variants remain available in the
-catalog. Saved retired native choices migrate within the same provider.
-Titles always use **OpenLLM**, regardless of other configured provider keys.
-The tabular-review default also uses `openrouter/patron-free-llm`. Existing saved
-tabular preferences are retained; update the intended user's Models setting or
-`PATCH /user/profile` with `tabularModel: "openrouter/patron-free-llm"` after rollout
-when that user's review should use OpenLLM. The frontend, new-profile API insert
-and fresh-database schema share that default; existing database column defaults
-are not changed by rebuilding the application. Native Codex choices keep their
-exact model names, and the picker omits Bielik and ChatGPT Pro. The Windows
-in-place overlay still patches the previous four OpenAI choices; it is
-intentionally left unchanged here and needs a separate update.
-Defaults must be verified with the active gateway accounts: a model's presence
-in a catalog does not establish account access. The
-[current verification report](update-hardgate-verification-2026-11-29.md) records
-the tested routes and deployment acceptance status.
-
-Responses tool loops first use the provider's normal `previous_response_id`.
-If the gateway explicitly returns `previous_response_not_found` with HTTP 400 or
-404, the adapter resends the complete native transcript, including completed
-output items and tool results, and continues without stored response state.
-It does not execute the tools a second time or retry unrelated provider errors.
-Streamed token usage is accumulated across successful iterations.
+Responses tool loops on gateways send the transcript, prior function calls and
+their results immediately. Only `api.openai.com` uses `previous_response_id`,
+with transcript replay if stored state has expired. On the Chat Completions
+transport, only `openrouter.ai` receives the `usage.include` extension.
 
 Responses `type:error` events are treated as failures even when an intermediary
 has already sent HTTP 200 and started a keepalive stream. The adapter reports a
@@ -96,10 +62,8 @@ Configured native-model price entries use standard text-token estimates from the
 2026-11-29. The GPT long-context multiplier and Google's published December 1
 Carbon/Argon price transition are represented. These are current-rate estimates,
 not historical invoices or negotiated gateway prices; reported actual costs take
-precedence. Catalog presence does not establish a price entry for every alias or
-added model. In particular, token usage on the logical Business/Web route is not
-an actual subscription charge. The existing case budget uses measured usage and
-the applicable configured price entries.
+precedence. Fixed-family gateway routes use first-step estimates; `auto/thrifty`
+has no single rate. These estimates cannot identify a fallback's actual cost.
 The upstream audit records a tool loop's aggregate tokens, so the long-context
 threshold is evaluated against that aggregate and can overestimate a long loop
 whose individual requests each remain below the threshold.

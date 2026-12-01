@@ -1,30 +1,53 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { patchBuiltUi } = require('./ui.cjs');
-const retired = [
-  ['anthropic/claude-opus-5.5', 'Claude Opus 5.5'], ['anthropic/claude-sonnet-5.5', 'Claude Sonnet 5.5'],
-  ['google/gemini-3-flash-preview', 'Gemini 3 Flash'], ['qwen/qwen3.6-flash', 'Qwen 3.6 Flash'], ['mistralai/mistral-medium-3-5', 'Mistral Medium 3.5'],
-];
-const router = retired.map(([id, label]) => `{id:"openrouter/${id}",label:"${label}",group:"OpenRouter"}`).join(',');
-const pristine = `let models=[${router},{id:"gemini-3.1-pro-preview",label:"Gemini 3.1 Pro (wlasny klucz Google)",group:"Google"},{id:"gemini-3-flash-preview",label:"Gemini 3 Flash (wlasny klucz Google)",group:"Google"},{id:"gpt-5.5",label:"GPT-5.5 (wlasny klucz OpenAI)",group:"OpenAI"},{id:"gpt-5.4-mini",label:"GPT-5.4 Mini (wlasny klucz OpenAI)",group:"OpenAI"}],defaultModel="openrouter/google/gemini-3-flash-preview",allowed=new Set(models.map(x=>x.id)),aliases={"claude-opus-4-8":"claude-opus-5-5","openrouter/anthropic/claude-opus-4.8":"openrouter/anthropic/claude-opus-5.5","openrouter/anthropic/claude-sonnet-4.6":"openrouter/anthropic/claude-sonnet-5.5"};return {models,defaultModel,aliases};`;
+const fs = require('node:fs');
+const path = require('node:path');
+const { models, aliases, helperModel, defaultModel } = require('./catalog.cjs');
+const { isPicker, patchBuiltUi } = require('./ui.cjs');
+const fixture = version => fs.readFileSync(path.join(__dirname, `fixtures/picker-${version}.txt`), 'utf8');
 
-test('current and previously maintained pickers converge on four Business choices and Free LLM', async () => {
-  const oldMaintenance = await import('../../scripts/windows-maintenance.mjs');
-  for (const before of [pristine, oldMaintenance.patchBuiltUi(pristine)]) {
-    const after = patchBuiltUi(before), view = Function(after)();
-    assert.deepEqual(view.models.filter(x => x.group === 'OpenAI').map(x => x.id), ['gpt-business', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra']);
-    assert.deepEqual(view.models.filter(x => x.group === 'OpenRouter').map(x => [x.id, x.label]), [['openrouter/patron-free-llm', 'Free LLM']]);
-    assert.equal(view.defaultModel, 'gpt-business');
-    assert.equal(view.aliases['gemini-3-flash-preview'], 'gemini-4-hydrogen');
-    for (const [id] of retired) assert.equal(view.aliases['openrouter/' + id], 'openrouter/patron-free-llm');
+for (const version of ['1.4.0', '58245a48']) {
+  test(`desktop picker ${version} converges on the shared picker, default and stored aliases`, () => {
+    const before = fixture(version) + 'const imported={a:u};function visible(e){return u.filter(t=>t.group===e)}function selected(j){return u.find(e=>e.id===j)?.label}function available(e,n){let s=imported.a.find(t=>t.id===e);if(!s)return!1;if("Lokalny"===s.group)return!0;return n;}', after = patchBuiltUi(before);
+    assert.ok(isPicker(before)); assert.ok(isPicker(after));
+    const view = Function(after + ';return { choices:u, main:p, resolve:h, visible, available, selected };')();
+    const option = ({ id, label, group }) => ({ id, label, group });
+    assert.deepEqual(view.choices, models.map(option));
+    for (const group of new Set(models.map(m => m.group))) {
+      assert.deepEqual(view.visible(group), models.filter(m => m.picker && m.group === group).map(option));
+    }
+    assert.equal(view.main, defaultModel);
+    for (const [id, target] of Object.entries(aliases)) assert.equal(view.resolve(id), target, id);
+    assert.equal(view.resolve(helperModel), helperModel);
+    assert.equal(view.resolve('ollama/local'), 'ollama/local');
+    assert.equal(view.available('ollama/local', false), true);
+    assert.equal(view.selected('ollama/local'), 'ollama/local');
+    assert.equal(view.resolve('not-a-model'), null);
     assert.equal(patchBuiltUi(after), after);
-    assert.ok(view.models.some(x => x.id === 'gemini-4-carbon'));
+  });
+}
+
+test('tabular defaults migrate from pristine and previous overlay without relabeling other strings', () => {
+  for (const old of ['gemini-3-flash-preview', 'gemini-4-hydrogen']) {
+    assert.equal(patchBuiltUi(`p.tabularModel??"${old}";({tabularModel:"${old}",other:"${old}"})`),
+      `p.tabularModel??"${helperModel}";({tabularModel:"${helperModel}",other:"${old}"})`);
   }
 });
 
-test('unknown catalogue structure fails visibly and leaves unrelated compiled text alone', () => {
-  assert.throws(() => patchBuiltUi(pristine.replace('GPT-5.5 (wlasny klucz OpenAI)', 'upstream changed label')), /incompatible|differs/);
+test('unknown picker drift fails preflight and unrelated compiled modules pass through', () => {
+  assert.throws(() => patchBuiltUi(fixture('1.4.0').replace('gpt-5.4-mini', 'future-choice')), /incompatible/i);
   assert.equal(patchBuiltUi('const futureUpstreamFeature = true;'), 'const futureUpstreamFeature = true;');
 });
-module.exports = { pristine };
+
+test('compiled title hint comes from configured locale text without replacing unrelated UI strings', () => {
+  const hints = { 'Old hint': 'Current hint' };
+  assert.equal(patchBuiltUi('({keysTitleGenHint:"Old hint",other:"Old hint"})', hints), '({keysTitleGenHint:"Current hint",other:"Old hint"})');
+});
+
+test('account settings display a saved local tabular model by its own name', () => {
+  const chunk = 'function label(id){let row=m.a.find(b=>b.id===id);return row?.label??t("models.selectModel")}';
+  const patched = patchBuiltUi(chunk), label = Function('m', 't', patched + ';return label;')({ a: [] }, () => 'select');
+  assert.equal(label('ollama/local'), 'ollama/local'); assert.equal(label('unknown'), 'select');
+  assert.equal(patchBuiltUi(patched), patched);
+});

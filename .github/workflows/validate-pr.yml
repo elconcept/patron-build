@@ -1,0 +1,66 @@
+name: Validate Patron PR without publication
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/validate-pr.yml'
+      - 'scripts/**'
+      - 'patches/**'
+      - 'overlay/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patron-pr-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PUBLISH_IMAGES: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test overlay recipes
+        run: node --test overlay/docker/*.test.mjs overlay/windows/*.test.cjs deployment/patrom-stack/*.test.mjs
+      - name: Build local images
+        run: bash scripts/build.sh
+      - name: Require complete overlays
+        run: jq -e '.mode == "complete"' build-output/overlays.json
+      - name: Check out the Patron revision used by the build
+        run: |
+          upstream="$RUNNER_TEMP/patron-tests"
+          git init -q "$upstream"
+          git -C "$upstream" fetch -q --depth=1 https://github.com/matematicsolutions/patron.git "$(awk '$1 == "patron" {print $2}' build-output/sources.lock)"
+          git -C "$upstream" checkout -q --detach FETCH_HEAD
+          node overlay/docker/apply-overlays.mjs "$upstream" "$RUNNER_TEMP/test-overlays.json"
+          jq -e '.mode == "complete"' "$RUNNER_TEMP/test-overlays.json"
+          node scripts/configure-test-runner.mjs "$upstream"
+      - name: Run backend regression suite
+        env:
+          PORT: '0'
+        run: |
+          cd "$RUNNER_TEMP/patron-tests/backend"
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Compare Windows backend recipes with compiled Docker sources
+        run: |
+          npm run build --prefix "$RUNNER_TEMP/patron-tests/backend"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          const recipes = JSON.parse(readFileSync('overlay/windows/recipes.json', 'utf8'));
+          for (const { path, configuredSha256 } of recipes.backend) {
+            const js = readFileSync(`${process.env.RUNNER_TEMP}/patron-tests/backend/dist/${path}`, 'utf8');
+            assert.equal(createHash('sha256').update(js.replace(/\r\n/g, '\n')).digest('hex'), configuredSha256, path);
+          }
+          JS
