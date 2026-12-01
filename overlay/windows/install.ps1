@@ -20,7 +20,7 @@ Set-PatronPrivateDirectoryAcl $OverlayHome
 # A stable, short user-private location avoids NSIS extending an already long
 # installed route-cache path beyond MAX_PATH during its old-install relocation.
 Initialize-PatronInstallerTemp $InstallerTemp $InstallRoot
-foreach ($name in @('engine.cjs','lock.cjs','runtime.cjs','bootstrap.cjs','controller.cjs','ui.cjs','recipes.json','migrate-config.cjs')) {
+foreach ($name in @('engine.cjs','lock.cjs','runtime.cjs','bootstrap.cjs','controller.cjs','ui.cjs','catalog.cjs','recipes.json','migrate-config.cjs')) {
   if ((Join-Path $source $name) -ne (Join-Path $OverlayHome $name)) { Copy-Item (Join-Path $source $name) (Join-Path $OverlayHome $name) -Force }
 }
 $ocrSource = Join-Path (Split-Path -Parent $source) 'ocr\relay.cjs'

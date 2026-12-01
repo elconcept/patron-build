@@ -41,6 +41,36 @@ test('unknown upstream drift fails preflight without partially changing another 
   } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
 });
 
+test('a known older overlay upgrades through its verified pristine content without restoring a stored module', () => {
+  const f = fixture();
+  try {
+    const file = path.join(f.resources, 'backend/dist/a.js');
+    const pristine = fs.readFileSync(file, 'utf8');
+    const previous = '// header\n// prior customized behavior\n// footer\n';
+    f.recipes.backend[0].previous = [{ configuredSha256: engine.sha256(previous), pristineSha256: engine.sha256(pristine), hunks: [{ before: pristine, after: previous }] }];
+    fs.writeFileSync(file, previous);
+    engine.applyPlan(engine.planBackend(f.resources, f.recipes));
+    assert.equal(fs.readFileSync(file, 'utf8'), '// header\n// new behavior\n// footer\n');
+    assert.equal(engine.planBackend(f.resources, f.recipes).size, 0);
+    fs.writeFileSync(file, previous + '// unrelated unverified edit\n');
+    assert.throws(() => engine.planBackend(f.resources, f.recipes), /incompatible/i);
+    assert.equal(fs.readFileSync(file, 'utf8'), previous + '// unrelated unverified edit\n');
+  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+});
+
+test('a known prior customization is removed when the new recipe no longer needs it', () => {
+  const f = fixture();
+  try {
+    const file = path.join(f.resources, 'backend/dist/a.js'), pristine = fs.readFileSync(file, 'utf8');
+    const previous = pristine + '// retired customization\n';
+    f.recipes.backend[0].hunks = [];
+    f.recipes.backend[0].previous = [{ configuredSha256: engine.sha256(previous), pristineSha256: engine.sha256(pristine), hunks: [{ before: pristine, after: previous }] }];
+    fs.writeFileSync(file, previous);
+    engine.applyPlan(engine.planBackend(f.resources, f.recipes));
+    assert.equal(fs.readFileSync(file, 'utf8'), pristine);
+  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+});
+
 test('ASAR bootstrap preserves strict mode, unrelated bytes, offsets and integrity', () => {
   const files = {
     'package.json': JSON.stringify({ name: 'patron-desktop', version: '9.9.9', main: 'main.js' }),
@@ -134,6 +164,11 @@ test('private environment is data and cannot override profile identity or proces
   assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
   const windowsCommand = String.raw`"C:\Program Files\nodejs\node.exe" "C:\Users\example\PatronOverlay\ocr\relay.cjs" {input}`;
   assert.equal(engine.parsePrivateEnv(engine.serializePrivateEnv({ PATRON_OCR_CMD: windowsCommand })).PATRON_OCR_CMD, windowsCommand);
+});
+
+test('private MCP authorization reaches only the explicit operator namespace', () => {
+  const env = engine.parsePrivateEnv('PATRON_MCP_AUTHORIZATION="Bearer synthetic-mcp-key"\nRANDOM_AUTHORIZATION=ignored\nPATRON_MCP_=ignored\nNODE_OPTIONS=ignored\n');
+  assert.deepEqual(env, { PATRON_MCP_AUTHORIZATION: 'Bearer synthetic-mcp-key' });
 });
 
 test('process lock remains held until an asynchronous installation completes', async () => {

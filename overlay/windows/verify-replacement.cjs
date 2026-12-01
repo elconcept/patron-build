@@ -33,7 +33,7 @@ async function verify(official, scratch) {
   fs.appendFileSync(models, '\n// unrelated-future-upstream-feature\n');
   const second = engine.repair(config); assert.equal(second.compatible, true); assert.equal(second.upstreamVersion, pkg.version);
   assert.match(fs.readFileSync(models, 'utf8'), /unrelated-future-upstream-feature/);
-  assert.match(fs.readFileSync(models, 'utf8'), /DEFAULT_MAIN_MODEL = "gpt-business"/);
+  assert.match(fs.readFileSync(models, 'utf8'), /DEFAULT_MAIN_MODEL = "openrouter\/auto\/subscription"/);
   assert.deepEqual(fs.readFileSync(path.join(resources, 'app-update.yml')), feed);
   assert.equal(fs.readFileSync(path.join(config.home, 'overlay.env'), 'utf8'), 'OPENAI_API_KEY="synthetic-test-key"\n');
   // Incompatible NEW files: no partial backend/UI writes and no version rollback.

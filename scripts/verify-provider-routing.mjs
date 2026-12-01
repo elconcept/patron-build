@@ -14,6 +14,10 @@ const server = http.createServer(async (req, res) => {
   let raw = "";
   for await (const chunk of req) raw += chunk;
   calls.push({ url: req.url, headers: req.headers, body: raw ? JSON.parse(raw) : null });
+  if (req.url.endsWith("/chat/completions") && calls.at(-1).body.usage) {
+    res.statusCode = 400;
+    return res.end(JSON.stringify({ error: "Unsupported Chat Completions parameter: usage" }));
+  }
   if (streamReplies.length) {
     const reply = streamReplies.shift();
     res.statusCode = reply.status ?? 200;
@@ -36,7 +40,7 @@ const env = {
   OPENAI_MODEL_MAP_JSON: '{"gpt-6.2-astra":"wrong-old-alias"}',
 };
 const context = vm.createContext({
-  process: { env }, console, Response, Headers, AbortController, TextDecoder,
+  process: { env }, console, Response, Headers, URL, AbortController, TextDecoder,
   setTimeout, clearTimeout,
   fetch: (url, init) => {
     assert.equal(new URL(url).origin, origin, "a provider request bypassed the configured gateway");
@@ -88,6 +92,8 @@ try {
   assert.equal(await router.namespace.completeOpenRouterText({ model: "openrouter/google/gemini-4-carbon", user: "ping" }), "ok");
   assert.equal(calls[2].url, "/v1/chat/completions");
   assert.equal(calls[2].body.model, "google/gemini-4-carbon");
+  assert.equal(calls[2].body.usage, undefined);
+  assert.equal(calls[2].body.stream_options, undefined);
   await router.namespace.getOpenRouterCredits();
   assert.equal(calls[3].url, "/v1/credits");
   const claude = await load(path.join(llm, "claude.ts"));
@@ -129,6 +135,19 @@ try {
     { role: "user", content: "Find record" }, toolItem,
     { type: "function_call_output", call_id: "c1", output: "Record 7" },
   ]);
+  streamReplies.push({ events: [
+    { choices: [{ delta: { content: "router-ok" }, finish_reason: "stop" }] },
+    { choices: [], usage: { prompt_tokens: 9, completion_tokens: 2 } },
+  ] });
+  const routerResult = await router.namespace.streamOpenRouter({
+    model: "openrouter/auto/best-free", systemPrompt: "Records only.",
+    messages: [{ role: "user", content: "ping" }], runTools: async () => [],
+  });
+  assert.equal(routerResult.fullText, "router-ok");
+  assert.equal(routerResult.usage.promptTokens, 9);
+  assert.equal(routerResult.usage.completionTokens, 2);
+  assert.deepEqual(calls.at(-1).body.stream_options, { include_usage: true });
+  assert.equal(calls.at(-1).body.usage, undefined);
   const pricing = await load(path.join(llm, "pricing.ts"));
   await pricing.evaluate();
   for (const model of ["gpt-6.2-astra", "gpt-6-astra", "gpt-6-luna", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"]) {
@@ -138,6 +157,7 @@ try {
   }
   console.log("Provider routing verified: real HTTP Responses/chat/credits, trailing slashes, user-key routing, unchanged model IDs, native SDK origins.");
   console.log("Native tool continuation replay and token accounting verified over HTTP; current models have cost estimates.");
+  console.log("Custom Chat Completions uses standard streaming usage without OpenRouter-only request fields.");
 } finally {
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));

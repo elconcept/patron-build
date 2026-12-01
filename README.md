@@ -8,7 +8,7 @@ Public build and orchestration recipes for the official [Patron upstream](https:
 - Keep deployment reproducible; resolve exact source commits for each image pair.
 - Minimum packaging changes: Node 22, native build dependencies and frontend workflow import.
 - Web frontend uses the current browser origin for the gateway; desktop and SSR retain upstream URL defaults.
-- Runtime provider bases cover OpenAI, Anthropic, Google and OpenRouter. Preserve native API formats, streaming, tool calls and cloud classification; route model aliases and capability-aware fallbacks at the gateway. The Business choice uses Codex with an actual GPT Web fallback; the OpenRouter transport exposes one OpenLLM choice, also used for chat titles and the tabular-review default. No global fetch interception.
+- Runtime provider bases cover OpenAI, Anthropic, Google and OpenRouter. Preserve native API formats, streaming, tool calls and cloud classification; route model aliases and capability-aware fallbacks at the gateway. The shared picker exposes Automatyczny (abonamenty), GPT, Claude Sonnet, Gemini and OpenLLM through native OmniRoute Auto channels. OpenLLM supplies chat titles and the tabular-review default. No global fetch interception.
 - Server-mode governance requests carry the current authenticated session. The external Azure ADI bridge provides cloud OCR through `PATRON_OCR_CMD`; Polish/English Tesseract remains an explicit local alternative. Multilingual E5 embeddings remain local.
 - Use standard GitHub-hosted runners and WUD on the deployment host. No dedicated updater container.
 
@@ -46,7 +46,7 @@ GEMINI_API_KEY=<gateway-key>
 OPENROUTER_API_KEY=<gateway-key-if-enabled>
 ```
 
-OpenAI uses `/v1/responses`; Anthropic SDK appends `/v1/messages`; Google appends `/v1beta/models/...`; OpenRouter uses the gateway's `/v1/chat/completions`. If the variables are absent, official endpoints remain the defaults. Configure routing/model aliases at the gateway, not in Patron. Configured bases apply to all requests for that provider, with operator gateway keys taking precedence over per-user keys. See [provider configuration](docs/provider-configuration.md) for the model catalog, the narrower GPT Web fallback contract and validation requirements.
+OpenAI uses `/v1/responses`; Anthropic SDK appends `/v1/messages`; Google appends `/v1beta/models/...`; OpenRouter uses the gateway's `/v1/chat/completions`. If the variables are absent, official endpoints remain the defaults. Configure routing/model aliases at the gateway, not in Patron. Configured bases apply to all requests for that provider, with operator gateway keys taking precedence over per-user keys. See [provider configuration](docs/provider-configuration.md) for the channel catalog, family-key boundaries and live validation requirements.
 
 Docker transforms a disposable checkout during the build. The [Windows overlay](overlay/windows/README.md) keeps its controller, recipes and private configuration outside the installation, then regenerates compatible changes against the newly installed official resources. It preserves the official updater/feed and installer; it never copies an old compiled backend over a new release.
 

@@ -106,9 +106,27 @@ Przykład nowego wpisu; adres jest przykładem do zastąpienia rzeczywistym endp
 
 W aktualnym kodzie `http` tworzy `StreamableHTTPClientTransport`. Odpowiedź tego transportu może używać SSE, ale konfiguracja **nie obsługuje osobnego `transport: "sse"` ani klienta legacy HTTP+SSE**. Sam stary endpoint `/sse` nie jest zamiennikiem endpointu Streamable HTTP.
 
-Istniejąca konfiguracja HTTP przekazuje jedynie URL. Nie ma pola nagłówków `Authorization`, `requestInit` ani skonfigurowanego klienta OAuth. Serwer wymagający takich mechanizmów potrzebuje zgodnego zewnętrznego adaptera/proxy lub osobno zaprojektowanej nakładki integracyjnej. Dopisanie nieobsługiwanego klucza `headers` do JSON nie włączy uwierzytelniania. Klucze w URL — jeśli dany serwer tak działa — należą wyłącznie do prywatnej konfiguracji.
+Sam upstream w podanej rewizji przekazuje jedynie URL. Nakładka kompilacji `mcp-http-auth` dodaje przekazywanie nagłówków do natywnego klienta SDK (`requestInit.headers`). Jej stan musi być `applied` albo `already-satisfied` w raporcie zgodności obrazu. Przykład prywatnej konfiguracji uwierzytelnionego serwera:
+
+```json
+[
+  {
+    "name": "homelab-document-search",
+    "transport": "http",
+    "url": "https://mcp.example.invalid/mcp",
+    "headers": {"Authorization": "Bearer REPLACE_IN_PRIVATE_FILE"},
+    "enabled": true
+  }
+]
+```
+
+Alternatywnie `"headerEnv": {"Authorization": "DOCUMENT_MCP_AUTHORIZATION"}` odczytuje z procesu backendu **całą wartość nagłówka**, np. `Bearer ...`. Zmienna musi istnieć w środowisku backendu; mapa `env` służy wyłącznie transportowi stdio. `headerEnv` ma pierwszeństwo przed `headers`, niezależnie od wielkości liter nazwy nagłówka. Brak lub pusta wartość zmiennej zatrzymuje połączenie przed wysłaniem żądania; JSON nie interpoluje `${NAZWA}`. Komunikaty o błędach połączenia nie wypisują wartości nagłówków.
+
+Literalne sekrety zapisuje się wyłącznie w prywatnym pliku operatora dostępnym dla właściciela procesu (na Linuksie tryb `0600`). Uwierzytelnienie nie zatwierdza konektora: bramka nadal skanuje pobrane definicje, wymaga właściwego hash/origin dla `human_review` i sprawdza Ring 2 przy wywołaniu. Mechanizm nie dodaje obsługi OAuth.
 
 Źródła: [`connectAndDiscover`](https://github.com/matematicsolutions/patron/blob/66055857db5316735c7e970daa75e24ed50a1104/backend/src/lib/mcp/index.ts), [oficjalne transporty MCP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports).
+
+Implementacja nakładki i jej test rzeczywistego SDK: [patch](../patches/mcp-http-auth.patch), [test HTTP](../patches/mcp/http-auth.test.ts).
 
 ### Wariant B: lokalny proces stdio
 

@@ -46,10 +46,13 @@
         "overlay/windows/recipes.json",
         "overlay/windows/runtime.cjs",
         "overlay/windows/ui.cjs",
+        "overlay/windows/catalog.cjs",
+        "overlay/windows/upgrade.cjs",
         "overlay/ocr/relay.cjs"
       ],
       "entrypoints": {
         "install": "overlay/windows/install.ps1",
+        "upgradeOverlay": "node overlay/windows/upgrade.cjs",
         "start": "node overlay/windows/controller.cjs start",
         "watch": "node overlay/windows/controller.cjs watch"
       },

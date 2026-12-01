@@ -1,61 +1,58 @@
-const googleBefore = '{id:"gemini-3.1-pro-preview",label:"Gemini 3.1 Pro (wlasny klucz Google)",group:"Google"},{id:"gemini-3-flash-preview",label:"Gemini 3 Flash (wlasny klucz Google)",group:"Google"}';
-const googleAfter = ["hydrogen", "neon", "carbon", "argon"].map((id) => `{id:"gemini-4-${id}",label:"Gemini 4 ${id[0].toUpperCase() + id.slice(1)}",group:"Google"}`).join(",");
-const openaiBefore = '{id:"gpt-5.5",label:"GPT-5.5 (wlasny klucz OpenAI)",group:"OpenAI"},{id:"gpt-5.4-mini",label:"GPT-5.4 Mini (wlasny klucz OpenAI)",group:"OpenAI"}';
-const openaiAfter = '{id:"gpt-6.2-astra",label:"GPT-6.2 Astra",group:"OpenAI"},{id:"gpt-6-astra",label:"GPT-6 Astra",group:"OpenAI"}';
-const business = [
-  ['gpt-business', 'ChatGPT Business (Codex → GPT Web)'],
-  ['gpt-6.2-astra', 'GPT-6.2 Astra (Codex Business)'],
-  ['gpt-6.2-sol', 'GPT-6.2 Sol (Codex Business)'],
-  ['gpt-6-astra', 'GPT-6 Astra (Codex Business)'],
-].map(([id, label]) => `{id:"${id}",label:"${label}",group:"OpenAI"}`).join(',');
+'use strict';
+const { choices, main, auxiliary, aliases } = require('./catalog.cjs');
 const retiredRouter = [
   ['anthropic/claude-opus-5.5', 'Claude Opus 5.5'], ['anthropic/claude-sonnet-5.5', 'Claude Sonnet 5.5'],
   ['google/gemini-3-flash-preview', 'Gemini 3 Flash'], ['qwen/qwen3.6-flash', 'Qwen 3.6 Flash'], ['mistralai/mistral-medium-3-5', 'Mistral Medium 3.5'],
 ];
-const routerBefore = retiredRouter.map(([id, label]) => `{id:"openrouter/${id}",label:"${label}",group:"OpenRouter"}`).join(',');
-const routerAfter = '{id:"openrouter/patron-free-llm",label:"Free LLM",group:"OpenRouter"}';
-const aliases = {
-  "gpt-5.5": "gpt-6.2-astra", "gpt-5.4-mini": "gpt-6-astra",
-  "gemini-3.1-pro-preview": "gemini-4-hydrogen", "gemini-3-flash-preview": "gemini-4-hydrogen",
-  "gemini-3.1-flash-lite-preview": "gemini-4-argon",
-};
-
+const known = new Map(choices.map(x => [x.id, new Set([x.label])]));
+function allow(id, ...labels) { known.set(id, new Set([...(known.get(id) || []), ...labels])); }
+allow('ollama/SpeakLeash/bielik-11b-v2.3-instruct:Q4_K_M', 'Bielik 11B (lokalny)');
+for (const [id, label] of retiredRouter) allow('openrouter/' + id, label);
+allow('openrouter/patron-free-llm', 'Free LLM', 'OpenLLM');
+allow('openrouter/auto/thrifty', 'Automatyczny');
+for (const family of ['opus', 'sonnet']) {
+  const name = family[0].toUpperCase() + family.slice(1);
+  allow('claude-' + family + '-5-5', 'Claude ' + name + ' 5.5', 'Claude ' + name + ' 5.5 (wlasny klucz Anthropic)');
+}
+allow('claude-fable-5-1', 'Claude Fable 5.1');
+allow('gemini-3.1-pro-preview', 'Gemini 3.1 Pro (wlasny klucz Google)');
+allow('gemini-3-flash-preview', 'Gemini 3 Flash (wlasny klucz Google)');
+for (const id of ['hydrogen', 'neon', 'carbon', 'argon']) allow('gemini-4-' + id, 'Gemini 4 ' + id[0].toUpperCase() + id.slice(1));
+allow('gpt-5.5', 'GPT-5.5 (wlasny klucz OpenAI)');
+allow('gpt-5.4-mini', 'GPT-5.4 Mini (wlasny klucz OpenAI)');
+allow('gpt-business', 'ChatGPT Business (Codex → GPT Web)', 'ChatGPT Business', 'ChatGPT Business auto');
+for (const [id, label] of [['gpt-6.2-astra', 'GPT-6.2 Astra'], ['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6-astra', 'GPT-6 Astra']]) {
+  allow(id, label, label + ' (Codex Business)');
+  for (const [index, effort] of ['low', 'medium', 'high', 'xhigh'].entries()) allow(id + '-' + effort, label + ' · ' + (index + 1) + ' ' + ['Low', 'Medium', 'High', 'XHigh'][index]);
+}
+const encodeChoices = list => '[' + list.map(x => `{id:${JSON.stringify(x.id)},label:${JSON.stringify(x.label)},group:${JSON.stringify(x.group)}}`).join(',') + ']';
+const isPicker = text => /\{id:"(?:gemini-3\.1-pro-preview|gemini-4-hydrogen|auto\/gemini)"/.test(text);
 function patchBuiltUi(original) {
   let result = original;
-  const oldPicker = original.includes(googleBefore) || original.includes(openaiBefore);
-  const newPicker = original.includes(googleAfter) || original.includes(openaiAfter) || original.includes(business);
-  if (oldPicker) {
-    for (const anchor of [googleBefore, openaiBefore, '={"claude-opus-4-8"']) {
-      if (original.split(anchor).length !== 2) throw new Error("Overlay incompatible: installed model picker differs");
-    }
-    result = result.replace(googleBefore, googleAfter).replace(openaiBefore, openaiAfter);
-    result = result.replace('={"claude-opus-4-8"', `={${JSON.stringify(aliases).slice(1, -1)},"claude-opus-4-8"`);
-  } else if (newPicker && !(original.includes(googleAfter) && (original.includes(openaiAfter) || original.includes(business)))) {
-    throw new Error("Overlay incompatible: installed model picker differs");
+  if (isPicker(original)) {
+    const candidates = [...original.matchAll(/\[(?:\{id:"[^"\n]+",label:"[^"\n]+",group:"[^"\n]+"\},?)+\]/g)]
+      .filter(match => isPicker(match[0]));
+    if (candidates.length !== 1) throw Error('Overlay incompatible: installed model picker differs');
+    const old = candidates[0][0];
+    const parsed = JSON.parse(old.replace(/([{,])(id|label|group):/g, '$1"$2":'));
+    if (!parsed.some(x => x.group === 'OpenAI') || !parsed.some(x => x.group === 'OpenRouter')
+      || parsed.some(x => !known.get(x.id)?.has(x.label))) throw Error('Overlay incompatible: installed model picker differs');
+    result = result.replace(old, encodeChoices(choices));
+    const defaultAnchor = /="(?:openrouter\/google\/gemini-3-flash-preview|gemini-4-neon|gpt-6\.2-astra|gpt-business|openrouter\/auto\/(?:thrifty|subscription))",(?=[\w$]+=new Set\()/g;
+    if ([...result.matchAll(defaultAnchor)].length !== 1) throw Error('Overlay incompatible: picker default differs');
+    result = result.replace(defaultAnchor, '=' + JSON.stringify(main) + ',');
+    const aliasObjects = [...result.matchAll(/=\{(?:"[^"\n]+":"[^"\n]+",?)+\}/g)]
+      .filter(match => match[0].includes('"claude-opus-4-8":'));
+    if (aliasObjects.length !== 1) throw Error('Overlay incompatible: model aliases differ');
+    result = result.replace(aliasObjects[0][0], '=' + JSON.stringify(aliases));
   }
-  if (oldPicker || newPicker) {
-    const defaultAnchor = /="(?:openrouter\/google\/gemini-3-flash-preview|gemini-4-neon|gpt-6.2-astra|gpt-business)",(?=[\w$]+=new Set\()/g;
-    if ([...result.matchAll(defaultAnchor)].length !== 1) throw new Error("Installed picker default anchor changed");
-    result = result.replace(defaultAnchor, '="gpt-business",');
-    result = result.replaceAll('"gemini-3-flash-preview":"gemini-4-carbon"', '"gemini-3-flash-preview":"gemini-4-hydrogen"');
-    result = result.replace(openaiAfter, business);
-    if (result.includes(routerBefore)) result = result.replace(routerBefore, routerAfter);
-    else if (!result.includes(routerAfter)) throw new Error('Overlay incompatible: OpenRouter choices differ');
-    const retiredAliases = Object.fromEntries(retiredRouter.map(([id]) => ['openrouter/' + id, 'openrouter/patron-free-llm']));
-    const aliasText = JSON.stringify(retiredAliases).slice(1, -1);
-    if (!result.includes(aliasText)) {
-      const anchor = '"claude-opus-4-8":';
-      if (result.split(anchor).length !== 2) throw new Error('Overlay incompatible: model alias anchor differs');
-      result = result.replace(anchor, aliasText + ',' + anchor);
-    }
-    for (const [old, previous] of [['claude-opus-4.8', 'claude-opus-5.5'], ['claude-sonnet-4.6', 'claude-sonnet-5.5']]) {
-      result = result.replace(`"openrouter/anthropic/${old}":"openrouter/anthropic/${previous}"`, `"openrouter/anthropic/${old}":"openrouter/patron-free-llm"`);
-    }
-  }
-  // Carbon remains an explicit selectable choice; defaults and the retired
-  // Google Flash alias use available Hydrogen. Retired router IDs use Free LLM.
-  return result.replace(/(\btabularModel(?:\?\?|:))"(?:gemini-3-flash-preview|gemini-4-carbon)"/g, '$1"gemini-4-hydrogen"');
+  result = result.replace(/(\btabularModel(?:\?\?|:))"(?:gemini-3-flash-preview|gemini-4-carbon|gemini-4-hydrogen|openrouter\/patron-free-llm)"/g, '$1' + JSON.stringify(auxiliary));
+  result = result.replaceAll('["Anthropic","Google","OpenAI"]', '["OpenRouter","OpenAI","Anthropic","Google"]');
+  result = result.replaceAll('["Lokalny","OpenRouter","Anthropic","Google","OpenAI"]', '["OpenRouter","OpenAI","Anthropic","Google"]');
+  // The project/document view omitted the errorMessage prop that the general
+  // chat already supplies. Match its message/citation prop sequence only.
+  result = result.replace(/isError:!!([\w$]+)\.error,annotations:\1\.annotations,mcpCitations:\1\.mcpCitations/g,
+    (_match, message) => `isError:!!${message}.error,errorMessage:${message}.error,annotations:${message}.annotations,mcpCitations:${message}.mcpCitations`);
+  return result;
 }
-
-
-module.exports = { patchBuiltUi, isPicker: text => text.includes(googleBefore) || text.includes(googleAfter) };
+module.exports = { patchBuiltUi, isPicker };

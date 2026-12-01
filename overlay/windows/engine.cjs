@@ -17,7 +17,7 @@ const PRIVATE_KEYS = new Set([
 ]);
 
 function parsePrivateEnv(text) {
-  return Object.fromEntries(Object.entries(parseEnv(text)).filter(([key]) => PRIVATE_KEYS.has(key) || /^PATRON_OCR_[A-Z0-9_]+$/.test(key)));
+  return Object.fromEntries(Object.entries(parseEnv(text)).filter(([key]) => PRIVATE_KEYS.has(key) || /^PATRON_(?:OCR|MCP)_[A-Z0-9_]+$/.test(key)));
 }
 function serializePrivateEnv(env) {
   return Object.entries(env).map(([key, value]) => {
@@ -50,7 +50,21 @@ function planBackend(resources, recipes) {
   for (const item of recipes.backend) {
     const target = safeChild(path.join(resources, 'backend/dist'), item.path);
     const before = fs.readFileSync(target, 'utf8');
-    const after = patchText(before, item.hunks, 'backend/' + item.path);
+    // Upgrade only a byte-identified previously generated overlay. Reverse its
+    // contextual changes in memory so retired customizations disappear too.
+    // Unknown/local edits retain the ordinary contextual compatibility checks.
+    const previous = item.previous?.find(candidate => candidate.configuredSha256 === sha256(normalize(before)));
+    let base = before;
+    if (previous) {
+      base = normalize(before);
+      for (const hunk of previous.hunks) {
+        if (!hunk.after || base.split(hunk.after).length !== 2) throw Error('Overlay incompatible with prior recipe: ' + item.path);
+        base = base.replace(hunk.after, () => hunk.before);
+      }
+      if (sha256(normalize(base)) !== previous.pristineSha256) throw Error('Overlay incompatible with prior recipe: ' + item.path);
+      if (before.includes('\r\n')) base = base.replace(/\n/g, '\r\n');
+    }
+    const after = patchText(base, item.hunks, 'backend/' + item.path);
     new vm.Script(after, { filename: 'backend/' + item.path });
     if (after !== before) { fs.accessSync(target, fs.constants.W_OK); changes.set(target, after); }
   }
