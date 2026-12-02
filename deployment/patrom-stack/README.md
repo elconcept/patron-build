@@ -31,8 +31,12 @@ fallback. The stable bootstrap protocol is version 1 and future runners must
 retain that small entry contract. Runner and installed launcher files refresh
 automatically.
 
-Both Patron images use immutable digests and must match the same pair, upstream
-revision and role. Infrastructure images are also pinned by registry digest and
+Both Patron service definitions use the moving role-specific tags
+`backend-latest` and `frontend-latest`. The lifecycle still pulls and verifies the
+completed pair by digest, then assigns the verified image IDs to the local tags
+before Compose starts without pulling. The PostgreSQL migration gate remains
+required; changing the references alone does not replace the WUD reconciler.
+Infrastructure images are pinned by registry digest and
 checked against their known Linux/amd64 config IDs. MinIO is an explicitly
 frozen import of the existing official runtime; this does not claim automatic
 MinIO upstream updates.
