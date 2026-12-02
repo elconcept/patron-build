@@ -57,7 +57,7 @@ jobs:
           import urllib.request
           
           PRIVATE_TARGETS = {
-              "mcp-repertorium", "mcp-akta",
+              "mcp-akta",
           }
           VAULT_REPO = "elconcept/ai-homelab-vault"
           SOURCE_REPO = "elconcept/mcp-repertorium"

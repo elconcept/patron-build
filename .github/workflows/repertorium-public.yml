@@ -1,0 +1,95 @@
+name: Build public MCP Repertorium
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 */6 * * *'
+  push:
+    branches: [main]
+    paths: [.github/workflows/repertorium-public.yml]
+permissions:
+  contents: read
+concurrency:
+  group: repertorium-public
+  cancel-in-progress: false
+env:
+  IMAGE: concept5400/mcp-repertorium
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+  DOCKER_BUILD_SUMMARY: "false"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: vars.ENABLE_PRIVATE_SOURCE_BUILDS == 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: elconcept/mcp-repertorium
+          ref: main
+          token: ${{ secrets.HOMELAB_GH_PAT }}
+          persist-credentials: false
+          path: source
+      - name: Prepare reviewed source files only
+        id: source
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/context"
+          for name in Dockerfile package.json package-lock.json start.sh index.js; do
+            test -f "source/$name" && test ! -L "source/$name"
+            cp "source/$name" "$RUNNER_TEMP/context/$name"
+          done
+          echo "sha=$(git -C source rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Ensure public Docker Hub repository
+        env:
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth=$(jq -n --arg secret "$TOKEN" '{identifier:"concept5400",secret:$secret}' |
+            curl -fsS -H 'Content-Type: application/json' --data-binary @- https://hub.docker.com/v2/auth/token | jq -er .access_token)
+          base=https://hub.docker.com/v2/namespaces/concept5400/repositories
+          status=$(curl -sS -H "Authorization: Bearer $auth" -o "$RUNNER_TEMP/repo.json" -w "%{http_code}" "$base/mcp-repertorium")
+          case "$status" in
+            404) printf '%s' '{"name":"mcp-repertorium","namespace":"concept5400","is_private":false}' |
+              curl -fsS -H "Authorization: Bearer $auth" -H 'Content-Type: application/json' --data-binary @- "$base" >/dev/null ;;
+            200) jq -e '.is_private == false' "$RUNNER_TEMP/repo.json" >/dev/null ;;
+            *) exit 1 ;;
+          esac
+          curl -fsS "$base/mcp-repertorium" | jq -e '.is_private == false' >/dev/null
+      - uses: docker/login-action@v3
+        with:
+          username: concept5400
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Skip current source
+        id: current
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          if docker manifest inspect "$IMAGE:sha-$SHA" >/dev/null 2>&1 && docker manifest inspect "$IMAGE:latest" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@v3
+        if: steps.current.outputs.skip != 'true'
+      - name: Build original Dockerfile
+        if: steps.current.outputs.skip != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/context
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          tags: ${{ env.IMAGE }}:latest
+      - name: Scan image for secrets before publication
+        if: steps.current.outputs.skip != 'true'
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: ${{ env.IMAGE }}:latest
+          scanners: secret
+          exit-code: "1"
+          format: table
+          output: ${{ runner.temp }}/secret-scan.txt
+      - name: Publish public image
+        if: steps.current.outputs.skip != 'true'
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          docker tag "$IMAGE:latest" "$IMAGE:sha-$SHA"
+          docker push "$IMAGE:sha-$SHA"
+          docker push "$IMAGE:latest"
