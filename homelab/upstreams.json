@@ -1,29 +1,8 @@
 [
   {
-    "name": "homepage",
-    "mode": "mirror",
-    "source": "ghcr.io/gethomepage/homepage@sha256:019d8f063a7299e7c1c51ee4a70b692291809af3244894fbec2c2ac7d1f71b18",
-    "config_digest": "sha256:56c16c259809759e9fe5a20fa37f1ce1e093a4fa0fb55fe455b4bc0d3173f7ab"
-  },
-  {
-    "name": "basic-memory",
-    "mode": "mirror",
-    "source": "ghcr.io/basicmachines-co/basic-memory@sha256:cad49f5433bcd8592fea547907a2b967435b3fa60d0f81ebc4d558e2b5cb55a8",
-    "config_digest": "sha256:97c0923bdfe8c4c0e72efede37efd477cbf34d2cd800e440788289f4562a5c39"
-  },
-  {
     "name": "mcp-unifi",
     "mode": "mirror",
     "source": "ghcr.io/sirkirby/unifi-network-mcp@sha256:33ceb50cf878b80250d56f259ea73b08de54e689a217a0ae780c7c1441fd02a2",
     "config_digest": "sha256:408ff445086aa9c103ebdd3ac9ed55f1d796e187430d5b916508c6497d54cf60"
-  },
-  {
-    "name": "minio",
-    "mode": "imported",
-    "version": "RELEASE.2025-09-07T16-13-09Z",
-    "config_digest": "sha256:69b2ec208575b69597784255eec6fa6a2985ee9e1a47f4411a51f7f5fdd193a9",
-    "imported_tag": "concept5400/patron:homelab-upstream-minio-imported-69b2ec208575",
-    "runtime_tag": "concept5400/patron:homelab-upstream-minio-latest",
-    "provenance": "Exact existing official runtime image exported and pushed without rebuilding. The former Quay repository is no longer anonymously readable. Frozen import; no automatic upstream updates."
   }
 ]

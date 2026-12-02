@@ -33,9 +33,7 @@ automatically.
 
 Both Patron images use immutable digests and must match the same pair, upstream
 revision and role. Infrastructure images are also pinned by registry digest and
-checked against their known Linux/amd64 config IDs. MinIO is an explicitly
-frozen import of the existing official runtime; this does not claim automatic
-MinIO upstream updates.
+checked against their known Linux/amd64 config IDs. MinIO uses a public, unmodified mirror of the existing official runtime. The public image was pulled on Synology and its amd64 configuration ID matched the previously running private import. The upstream release is frozen; this does not claim automatic MinIO updates.
 
 The existing Patron pipeline and WUD reconciler continue automatic upstream
 application updates: disposable upstream builds, transactional optional
@@ -199,8 +197,7 @@ same current-manifest resolution and forced recreation. Every operation first
 pulls and verifies images, checks Compose without printing resolved private
 configuration, waits for readiness and checks the resulting project.
 
-The runner delegates private application and frozen MinIO pulls to existing WUD
-authentication. Public images use its ordinary Docker client. The native Node
+The runner delegates private application pulls to existing WUD authentication. Public images, including the verified MinIO mirror, use its ordinary Docker client. The native Node
 entry point additionally accepts `--registry-auth docker` for an already
 logged-in client, but the Docker-only launcher never extracts Portainer secrets.
 

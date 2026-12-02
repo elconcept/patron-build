@@ -57,8 +57,7 @@ jobs:
           import urllib.request
           
           PRIVATE_TARGETS = {
-              "mcp-vercel", "llm-gateway-browser",
-              "paperless-theocr", "mcp-repertorium", "hp-manual-duplex", "mcp-akta",
+              "mcp-repertorium", "mcp-akta",
           }
           VAULT_REPO = "elconcept/ai-homelab-vault"
           SOURCE_REPO = "elconcept/mcp-repertorium"

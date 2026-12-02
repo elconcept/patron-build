@@ -37,7 +37,7 @@ test('a completed pair renders both immutable images and all sixteen scoped serv
   assert.deepEqual(Object.keys(project.services).sort(),serviceNames);
   assert.equal(project.services.backend.image,'concept5400/patron@sha256:'+'1'.repeat(64));
   assert.equal(project.services.frontend.image,'concept5400/patron@sha256:'+'3'.repeat(64));
-  assert.equal(project.services.minio.image,'concept5400/patron@sha256:52dfd5c0bbd38d3219f2058c7af216d9f9a27a994b7b5baad09bbd38866015ff');
+  assert.equal(project.services.minio.image,'ghcr.io/projekt-manager-org/minio@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2');
   const home=project.services.backend.volumes.find(v=>v.target==='/home/patron/.patron');
   assert.deepEqual([home.source,home.read_only],['/tmp/patrom-stack/patron/mcp-state',false]);
   assert.equal(project.services.backend.environment.PATRON_OCR_SERVICE_TOKEN_FILE,'/run/patron-ocr-token');
@@ -144,7 +144,7 @@ test('a failed latest-pair lookup cannot fall back to a stale saved Compose depl
   assert.equal(dockerCalls,0);assert.equal(await fs.readFile(path.join(root,'compose.yaml'),'utf8'),before);
 });
 
-test('a mismatched imported MinIO image fails before Compose can start anything',async t=>{
+test('a mismatched public MinIO image fails before Compose can start anything',async t=>{
   const root=await temporary(t);await enroll(root);const b=await bundle();const events=[];const fixture=dockerFixture(root,b,events);
   const runDocker=async args=>args[0]==='image'&&args.at(-1)===b.images.services.minio.image?JSON.stringify([{Id:'sha256:'+'f'.repeat(64),Config:{Labels:{}}}]):fixture(args);
   await assert.rejects(runLifecycle({action:'up',root,resolveBundle:async()=>b,runDocker,checkInputs:false}),/image|digest/i);

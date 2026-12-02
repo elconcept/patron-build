@@ -5,9 +5,9 @@ Publishing uses the Docker Hub credentials already configured for Patron.
 
 The workflow runs on GitHub-hosted Ubuntu every six hours, on changes under
 `homelab/`, or manually for one target or `all`. A source SHA already present
-in Docker Hub is skipped. Images use the existing private repository:
-`concept5400/patron:homelab-<target>-latest` and
-`concept5400/patron:homelab-<target>-sha-<source-commit>`.
+in Docker Hub is skipped. Each target has its own public Docker Hub repository, as specified by image_repo.
+The workflow creates missing repositories with public visibility and refuses an existing private destination.
+Tags are latest and sha-<source-commit>. The archived hp-manual-duplex target is built here using the existing registry authentication; it is not deployed to the NAS.
 
 ## Generic cloud MCP
 `cloud-mcp/` installs the official Azure and Google Cloud MCP packages plus
