@@ -7,14 +7,16 @@ const root = path.resolve(process.argv[2] || "");
 if (!process.argv[2]) throw new Error("Usage: node --experimental-vm-modules verify-model-catalog.mjs UPSTREAM_DIR");
 const backend = fs.readFileSync(path.join(root, "backend/src/lib/llm/models.ts"), "utf8");
 const frontend = fs.readFileSync(path.join(root, "frontend/src/app/components/assistant/ModelToggle.tsx"), "utf8");
-if (backend.includes('export const OPENAI_MAIN_MODELS = ["auto/gpt"] as const;')) {
-  await import('./verify-auto-catalog.mjs');
-  process.exit(0);
-}
 const module = new vm.SourceTextModule(stripTypeScriptTypes(backend));
 await module.link(() => { throw new Error("Unexpected runtime dependency"); });
 await module.evaluate();
 const models = module.namespace;
+// Reapplying source overlays can encounter the final gateway catalog rather
+// than this intermediate catalog. Verify that contract before accepting it.
+if (models.DEFAULT_MAIN_MODEL === 'auto/subscription') {
+  await import('./verify-business-catalog.mjs');
+  process.exit(0);
+}
 const google = ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon"];
 assert.deepEqual(Array.from(models.GEMINI_MAIN_MODELS), google);
 const businessOverlay = Array.from(models.OPENAI_MAIN_MODELS).includes("gpt-business");

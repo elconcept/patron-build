@@ -20,6 +20,9 @@ function runtimePlan(home) {
   if (fs.existsSync(relay)) plan.set(path.join(home, 'ocr/relay.cjs'), fs.readFileSync(relay));
   return plan;
 }
+function resourcePlan(resources, recipes) {
+  return new Map([...engine.planBackend(resources, recipes), ...engine.planUi(resources, recipes.titleHints)]);
+}
 function readOptional(file) {
   try { return fs.readFileSync(file); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
@@ -93,7 +96,7 @@ function windowsServices() {
       const installers = powershell("@(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^PATRON[- ](?:Setup|Installer).*\\.exe$' }).Count");
       if (installers !== '0') throw Error('An official Patron installer is running');
       const resources = path.join(config.installRoot, 'resources');
-      const plan = new Map([...runtime, ...engine.planBackend(resources, require('./recipes.json')), ...engine.planUi(resources)]);
+      const plan = new Map([...runtime, ...resourcePlan(resources, require('./recipes.json'))]);
       const asar = path.join(resources, 'app.asar');
       plan.set(asar, engine.injectBootstrap(fs.readFileSync(asar), path.join(config.home, 'bootstrap.cjs')));
       let state = {}; try { state = JSON.parse(fs.readFileSync(path.join(config.home, 'status.json'), 'utf8')); } catch {}
@@ -182,4 +185,4 @@ if (require.main === module) {
   const home = process.argv[2] || path.join(process.env.LOCALAPPDATA || '', 'PatronOverlay');
   upgrade(engine.loadConfig(home)).then(result => console.log(JSON.stringify(result))).catch(error => { console.error(error.message); process.exitCode = 1; });
 }
-module.exports = { upgrade, watcherIdentity, runtimePlan, snapshotPlan, verifyApplicationLaunch };
+module.exports = { upgrade, watcherIdentity, runtimePlan, resourcePlan, snapshotPlan, verifyApplicationLaunch };

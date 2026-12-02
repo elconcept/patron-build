@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourceOverlays, runtimeOverlays } from './overlays.mjs';
 
 const url = new URL('./publish-state.mjs', import.meta.url);
 async function implementation() {
@@ -13,7 +14,8 @@ async function implementation() {
 }
 const hex = c => c.repeat(40);
 const digest = c => 'sha256:' + c.repeat(64);
-const requiredOverlays=['web-origin','web-auth','project-chat-errors','models-and-providers','business-catalog','mcp-http-auth','ocr-source','storage-endpoints','server-retrieval','audit-timestamps','local-ocr-runtime'];
+// Fixture follows the recipe registry; invalid cases independently remove a required result.
+const requiredOverlays=[...sourceOverlays,...runtimeOverlays].map(({id})=>id);
 function input() {
   const tag = 'sha-' + 'c'.repeat(20);
   return {
@@ -188,7 +190,7 @@ test('missing image, wrong source revision and mixed version are rejected', asyn
 
 test('incomplete source or OCR overlays cannot prepare or reuse a release', async () => {
   const { makePair, reusablePair } = await implementation();
-  for(const mutate of [r=>{r.mode='partial';},r=>{r.mode='upstream-fallback';},r=>{r.overlays=r.overlays.filter(x=>x.id!=='mcp-http-auth');},r=>{r.overlays=r.overlays.filter(x=>x.id!=='local-ocr-runtime');},r=>{r.overlays[0].status='skipped';}]){
+  for(const mutate of [r=>{r.mode='partial';},r=>{r.mode='upstream-fallback';},r=>{r.overlays=r.overlays.filter(x=>x.id!=='web-auth');},r=>{r.overlays=r.overlays.filter(x=>x.id!=='local-ocr-runtime');},r=>{r.overlays[0].status='skipped';}]){
     const data=input();mutate(data.overlayReport);
     assert.throws(()=>makePair(data),/complete|overlay/i);
     const valid=input();const pair=makePair(valid);pair.overlays=data.overlayReport;
@@ -393,7 +395,7 @@ test('already-current inspects both retained reports and incomplete images canno
 });
 
 test('a fresh production build cannot return success after fallback or a missing required overlay',t=>{
-  for(const mutate of [r=>{r.mode='upstream-fallback';},r=>{r.overlays=r.overlays.filter(x=>x.id!=='mcp-http-auth');}]){
+  for(const mutate of [r=>{r.mode='upstream-fallback';},r=>{r.overlays=r.overlays.filter(x=>x.id!=='web-auth');}]){
     const data=input().overlayReport;mutate(data);const fixture=mockedBuild(t,[],false,data);
     assert.equal(fixture.run('build.sh').status,1);
     assert.ok(fixture.commands().some(line=>line==='build-pair true true'));

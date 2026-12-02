@@ -40,7 +40,7 @@ function patchText(original, hunks, label) {
     if (hasAfter === 1) continue;
     const hasBefore = result.split(before).length - 1;
     if (hasBefore !== 1 || hasAfter > 1) throw Error('Overlay incompatible with upstream: ' + label);
-    result = result.replace(before, after);
+    result = result.replace(before, () => after);
   }
   return original.includes('\r\n') ? result.replace(/\n/g, '\r\n') : result;
 }
@@ -50,21 +50,27 @@ function planBackend(resources, recipes) {
   for (const item of recipes.backend) {
     const target = safeChild(path.join(resources, 'backend/dist'), item.path);
     const before = fs.readFileSync(target, 'utf8');
-    // Upgrade only a byte-identified previously generated overlay. Reverse its
-    // contextual changes in memory so retired customizations disappear too.
-    // Unknown/local edits retain the ordinary contextual compatibility checks.
-    const previous = item.previous?.find(candidate => candidate.configuredSha256 === sha256(normalize(before)));
-    let base = before;
-    if (previous) {
-      base = normalize(before);
-      for (const hunk of previous.hunks) {
-        if (!hunk.after || base.split(hunk.after).length !== 2) throw Error('Overlay incompatible with prior recipe: ' + item.path);
-        base = base.replace(hunk.after, () => hunk.before);
+    const label = 'backend/' + item.path;
+    let after;
+    try { after = patchText(before, item.hunks, label); }
+    catch (error) {
+      // Every candidate starts from untouched bytes; never combine partial
+      // attempts. Existing contextual upgrades keep their previous behavior.
+      if (item.upgradeHunks) {
+        try {
+          const candidate = patchText(before, item.upgradeHunks, label);
+          if (patchText(candidate, item.hunks, label) === candidate) after = candidate;
+        } catch { /* an explicit historical variant may apply instead */ }
       }
-      if (sha256(normalize(base)) !== previous.pristineSha256) throw Error('Overlay incompatible with prior recipe: ' + item.path);
-      if (before.includes('\r\n')) base = base.replace(/\n/g, '\r\n');
+      if (after === undefined) {
+        const digest = sha256(normalize(before));
+        const variants = (item.upgradeVariants || []).filter(variant => variant.fromSha256 === digest);
+        if (variants.length !== 1) throw error;
+        after = patchText(before, variants[0].hunks, label);
+        if (sha256(normalize(after)) !== item.configuredSha256) throw Error('Overlay variant output digest mismatch: ' + label);
+        if (patchText(after, item.hunks, label) !== after) throw error;
+      }
     }
-    const after = patchText(base, item.hunks, 'backend/' + item.path);
     new vm.Script(after, { filename: 'backend/' + item.path });
     if (after !== before) { fs.accessSync(target, fs.constants.W_OK); changes.set(target, after); }
   }
@@ -238,7 +244,7 @@ function withLock(config, action) {
   release(); return result;
 }
 
-function planUi(resources) {
+function planUi(resources, titleHints) {
   const ui = require('./ui.cjs'); const changes = new Map(); let pickers = 0;
   function walk(folder) {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
@@ -247,7 +253,7 @@ function planUi(resources) {
       else if (entry.name.endsWith('.js')) {
         const before = fs.readFileSync(file, 'utf8');
         if (ui.isPicker(before)) pickers++;
-        const after = ui.patchBuiltUi(before);
+        const after = ui.patchBuiltUi(before, titleHints);
         if (after !== before) new vm.Script(after, { filename: path.basename(file) });
         if (after !== before) { fs.accessSync(file, fs.constants.W_OK); changes.set(file, after); }
       }
@@ -274,7 +280,7 @@ function repair(config) {
       phase: 'upstream-without-optional-overlay', detail: 'bootstrap-preflight-failed', changedFiles: 0, bootstrapInstalled: false });
   }
   let plan, failure = null;
-  try { plan = new Map([...planBackend(resources, recipes), ...planUi(resources)]); }
+  try { plan = new Map([...planBackend(resources, recipes), ...planUi(resources, recipes.titleHints)]); }
   catch (error) { failure = error.message.startsWith('Overlay incompatible') ? error.message : 'Overlay preflight failed: ' + error.code; }
   if (plan) applyPlan(plan);
   if (!bootstrapped.equals(original)) writeAtomic(asarPath, bootstrapped);

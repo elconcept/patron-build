@@ -1,0 +1,113 @@
+--- a/backend/src/lib/llm/openrouter.ts
++++ b/backend/src/lib/llm/openrouter.ts
+@@ -134,14 +134,18 @@
+ 
+ function splitSse(buffer: string): { events: unknown[]; rest: string } {
+   const events: unknown[] = [];
+-  const chunks = buffer.split(/\n\n/);
++  const chunks = buffer.split(/\r?\n\r?\n/);
+   const rest = chunks.pop() ?? "";
+   for (const chunk of chunks) {
+     for (const line of chunk.split("\n")) {
+       const t = line.trim();
+       if (!t.startsWith("data:")) continue;
+       const data = t.slice(5).trim();
+-      if (!data || data === "[DONE]") continue;
++      if (!data) continue;
++      if (data === "[DONE]") {
++        events.push(data);
++        return { events, rest: "" };
++      }
+       try {
+         events.push(JSON.parse(data));
+       } catch {
+@@ -204,38 +208,61 @@
+     let iterText = "";
+     let sawReasoning = false;
+     let finish: string | null = null;
+-
+-    while (true) {
+-      const { done, value } = await reader.read();
+-      if (done) break;
+-      buffer += decoder.decode(value, { stream: true });
+-      const { events, rest } = splitSse(buffer);
+-      buffer = rest;
+-      for (const ev of events as {
+-        choices?: StreamChoice[];
+-        usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+-      }[]) {
+-        // Chunk usage (ostatni przed [DONE]) ma puste choices - zlap zanim
+-        // odrzucimy event przez `if (!choice) continue`.
+-        if (ev.usage) capturedUsage = ev.usage;
+-        const choice = ev.choices?.[0];
+-        if (!choice) continue;
+-        if (typeof choice.delta?.reasoning === "string" && choice.delta.reasoning) {
+-          sawReasoning = true;
+-          callbacks.onReasoningDelta?.(choice.delta.reasoning);
++    let streamDone = false;
++
++    try {
++      while (!streamDone) {
++        const { done, value } = await reader.read();
++        if (done) break;
++        buffer += decoder.decode(value, { stream: true });
++        const { events, rest } = splitSse(buffer);
++        buffer = rest;
++        for (const event of events) {
++          if (event === "[DONE]") {
++            streamDone = true;
++            break;
++          }
++          if (!event || typeof event !== "object") continue;
++          const ev = event as {
++            type?: string;
++            error?: unknown;
++            choices?: StreamChoice[];
++            usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
++          };
++          // A gateway can fail after HTTP 200 or after emitting tool fragments.
++          // Never execute those fragments or expose its private error body.
++          if (ev.type === "error" || ev.error != null || ev.choices?.[0]?.finish_reason === "error") {
++            throw new Error("OpenRouter stream failed");
++          }
++          // Chunk usage (ostatni przed [DONE]) ma puste choices - zlap zanim
++          // odrzucimy event przez `if (!choice) continue`.
++          if (ev.usage) capturedUsage = ev.usage;
++          // A finished choice cannot gain more text or tools. Usage and error
++          // trailers above remain significant until the ordered DONE boundary.
++          if (finish) continue;
++          const choice = ev.choices?.[0];
++          if (!choice) continue;
++          if (typeof choice.delta?.reasoning === "string" && choice.delta.reasoning) {
++            sawReasoning = true;
++            callbacks.onReasoningDelta?.(choice.delta.reasoning);
++          }
++          if (typeof choice.delta?.content === "string" && choice.delta.content) {
++            iterText += choice.delta.content;
++            fullText += choice.delta.content;
++            callbacks.onContentDelta?.(choice.delta.content);
++          }
++          if (choice.delta?.tool_calls?.length) {
++            accumulateToolCallDeltas(toolAcc, choice.delta.tool_calls);
++          }
++          if (choice.finish_reason) finish = choice.finish_reason;
+         }
+-        if (typeof choice.delta?.content === "string" && choice.delta.content) {
+-          iterText += choice.delta.content;
+-          fullText += choice.delta.content;
+-          callbacks.onContentDelta?.(choice.delta.content);
+-        }
+-        if (choice.delta?.tool_calls?.length) {
+-          accumulateToolCallDeltas(toolAcc, choice.delta.tool_calls);
+-        }
+-        if (choice.finish_reason) finish = choice.finish_reason;
+       }
++    } finally {
++      await reader.cancel().catch(() => undefined);
++      reader.releaseLock();
+     }
+     if (sawReasoning) callbacks.onReasoningBlockEnd?.();
++    if (!finish) throw new Error("OpenRouter stream ended before completion");
+ 
+     const calls = [...toolAcc.values()].map(toNormalizedToolCall);
+     if (finish !== "tool_calls" || calls.length === 0 || !runTools) {

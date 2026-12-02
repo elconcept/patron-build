@@ -14,6 +14,7 @@
         "overlay/docker/postgres.mjs",
         "overlay/docker/publish-state.mjs",
         "overlay/docker/reconcile.mjs",
+        "overlay/docker/release-guard.mjs",
         "scripts/build.sh",
         "scripts/publish.sh"
       ],
@@ -37,6 +38,7 @@
       "runtime": "Windows PowerShell and a user-installed Node.js runtime alongside official Patron",
       "runtimeFiles": [
         "overlay/windows/bootstrap.cjs",
+        "overlay/windows/catalog.cjs",
         "overlay/windows/controller.cjs",
         "overlay/windows/engine.cjs",
         "overlay/windows/install.ps1",
@@ -46,13 +48,12 @@
         "overlay/windows/recipes.json",
         "overlay/windows/runtime.cjs",
         "overlay/windows/ui.cjs",
-        "overlay/windows/catalog.cjs",
         "overlay/windows/upgrade.cjs",
         "overlay/ocr/relay.cjs"
       ],
       "entrypoints": {
         "install": "overlay/windows/install.ps1",
-        "upgradeOverlay": "node overlay/windows/upgrade.cjs",
+        "upgrade": "node overlay/windows/upgrade.cjs",
         "start": "node overlay/windows/controller.cjs start",
         "watch": "node overlay/windows/controller.cjs watch"
       },
@@ -86,24 +87,6 @@
         "ADI_TOKEN_FILE shared with the relay through PATRON_OCR_SERVICE_TOKEN_FILE or PATRON_OCR_SERVICE_TOKEN",
         "Relay endpoint through PATRON_OCR_SERVICE_URL",
         "Persistent ADI_RUNTIME_DIR and ADI_DATA_DIR for dependencies, cache and page ledger"
-      ]
-    },
-    {
-      "id": "free-pool",
-      "runtime": "Node.js with built-in fetch",
-      "runtimeFiles": ["scripts/refresh-gateway-free-pool.cjs"],
-      "entrypoints": {
-        "watch": "node scripts/refresh-gateway-free-pool.cjs --watch",
-        "selfTest": "node scripts/refresh-gateway-free-pool.cjs --self-test"
-      },
-      "health": {
-        "type": "status-file",
-        "directoryVariable": "PATRON_ROUTING_DIR",
-        "filename": "free-pool-status.json"
-      },
-      "privateInputs": [
-        "OMNIROUTE_ORIGIN and scoped authentication",
-        "Persistent PATRON_ROUTING_DIR with the existing manifest.json"
       ]
     }
   ]

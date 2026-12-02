@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { upgrade, watcherIdentity, runtimePlan, snapshotPlan, verifyApplicationLaunch } = require('./upgrade.cjs');
+const { upgrade, watcherIdentity, runtimePlan, resourcePlan, snapshotPlan, verifyApplicationLaunch } = require('./upgrade.cjs');
 const config = { home: 'C:\\Users\\Example\\PatronOverlay', nodePath: 'C:\\Program Files\\nodejs\\node.exe' };
 
 test('only the exact watcher process generation is eligible to stop', () => {
@@ -16,6 +16,37 @@ test('only the exact watcher process generation is eligible to stop', () => {
   assert.throws(() => watcherIdentity(owner, { ...processInfo, commandLine: processInfo.commandLine.replace(' watch', ' update job.json') }, config), /identity/);
   assert.throws(() => watcherIdentity(owner, { ...processInfo, executable: 'C:\\Other\\node.exe' }, config), /identity/);
   assert.throws(() => watcherIdentity({ pid: 123 }, processInfo, config), /identity/);
+});
+
+test('upgrade restoration includes a UI file changed only by its configured title translation', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'patron-upgrade-title-'));
+  try {
+    const resources = path.join(root, 'resources');
+    fs.mkdirSync(path.join(resources, 'backend/dist'), { recursive: true });
+    const backend = path.join(resources, 'backend/dist/example.js');
+    fs.writeFileSync(backend, 'const value = 1;\n');
+    const fixture = fs.readFileSync(path.join(__dirname, 'fixtures/picker-1.4.0.txt'), 'utf8')
+      + 'const imported={a:u};function visible(e){return u.filter(t=>t.group===e)}function selected(j){return u.find(e=>e.id===j)?.label}function available(e,n){let s=imported.a.find(t=>t.id===e);if(!s)return!1;if("Lokalny"===s.group)return!0;return n;}';
+    const picker = require('./ui.cjs').patchBuiltUi(fixture);
+    for (const part of ['server/chunks', 'static/chunks']) {
+      const directory = path.join(resources, 'frontend/.next', part);
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(path.join(directory, 'picker.js'), picker);
+    }
+    const locale = path.join(resources, 'frontend/.next/static/chunks/locale.js');
+    fs.writeFileSync(locale, '({keysTitleGenHint:"Old title hint"})');
+    const recipes = { backend: [{ path: 'example.js', hunks: [{ before: 'const value = 1;\n', after: 'const value = 2;\n' }] }],
+      titleHints: { 'Old title hint': 'Current title hint' } };
+    const plan = resourcePlan(resources, recipes);
+    assert.equal(plan.get(locale), '({keysTitleGenHint:"Current title hint"})');
+    const restore = snapshotPlan(plan);
+    const engine = require('./engine.cjs');
+    engine.applyPlan(plan);
+    assert.equal(fs.readFileSync(locale, 'utf8'), '({keysTitleGenHint:"Current title hint"})');
+    restore();
+    assert.equal(fs.readFileSync(locale, 'utf8'), '({keysTitleGenHint:"Old title hint"})');
+    assert.equal(fs.readFileSync(backend, 'utf8'), 'const value = 1;\n');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 function services(events, overrides = {}) {

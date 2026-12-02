@@ -20,17 +20,13 @@ const BOOTSTRAP_FILES=['deployment/patrom-stack/operator-launcher.mjs','deployme
 const POSTGRES_MODULE='overlay/docker/postgres.mjs';
 const WRITERS=['gateway','frontend','backend'];
 const WRITER_FORMAT='{"Id":{{json .Id}},"Name":{{json .Name}},"Image":{{json .Image}},"State":{"Status":{{json .State.Status}},"Health":{{if .State.Health}}{"Status":{{json .State.Health.Status}}}{{else}}null{{end}}},"Config":{"Labels":{"com.docker.compose.project":{{json (index .Config.Labels "com.docker.compose.project")}},"com.docker.compose.service":{{json (index .Config.Labels "com.docker.compose.service")}}}}}';
-const SERVICES=['backend','frontend','gateway','studio','api-gw','auth','rest','realtime','storage','imgproxy','meta','functions','db','supavisor','minio','adi','free-pool'];
-// Native Auto routing owns key policy. The legacy writer is retained for an
-// explicit operator rollback, never included in normal stack lifecycle actions.
-const ACTIVE_SERVICES=SERVICES.filter(service=>service!=='free-pool');
+const SERVICES=['backend','frontend','gateway','studio','api-gw','auth','rest','realtime','storage','imgproxy','meta','functions','db','supavisor','minio','adi'];
 const REQUIRED_MOUNTS={
   backend:['/app/data','/app/node_modules/@huggingface/transformers/.cache','/home/patron/.patron','/opt/patron-overlay','/run/patron-ocr-token'],
   gateway:['/etc/caddy/Caddyfile'],db:['/var/lib/postgresql/data','/etc/postgresql-custom'],
   functions:['/home/deno/functions','/root/.cache/deno'],storage:['/var/lib/storage'],imgproxy:['/var/lib/storage'],
   studio:['/app/snippets','/app/edge-functions'],supavisor:['/etc/pooler/pooler.exs'],
   minio:['/data'],adi:['/tmp','/opt/patron-overlay','/run/patron-ocr/skill','/run/patron-ocr/ocr-token'],
-  'free-pool':['/tmp','/opt/patron-overlay'],
 };
 const digest=/^sha256:[0-9a-f]{64}$/;
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -95,9 +91,7 @@ export function renderProject({root,manifest,template,images}){
 }
 export function validateProject(project,{root,manifest}){
   checkedRoot(root);validatePair(manifest);
-  if(project?.name!==PROJECT||JSON.stringify(Object.keys(project.services||{}).sort())!==JSON.stringify([...SERVICES].sort()))throw new Error('The project must contain exactly the seventeen scoped services');
-  if(JSON.stringify(project.services['free-pool'].profiles)!==JSON.stringify(['legacy-free-pool'])||project.services['free-pool'].restart!=='no')throw new Error('The legacy pool writer must require its explicit profile with automatic restart disabled');
-  for(const name of ACTIVE_SERVICES)if(project.services[name].profiles!==undefined)throw new Error('Active services cannot be hidden behind a profile');
+  if(project?.name!==PROJECT||JSON.stringify(Object.keys(project.services||{}).sort())!==JSON.stringify([...SERVICES].sort()))throw new Error(`The project must contain exactly the ${SERVICES.length} scoped services`);
   if(Object.keys(project.volumes||{}).length||Object.keys(project.secrets||{}).length||Object.keys(project.configs||{}).length)throw new Error('All persistent inputs must use contained bind mounts or environment files');
   for(const [name,service]of Object.entries(project.services)){
     if(service.privileged||service.network_mode==='host'||service.pid==='host')throw new Error('Service privilege is outside the project scope');
@@ -128,13 +122,13 @@ async function noSymlink(root,target){
 }
 function runtimeFiles(index){
   if(index?.schemaVersion!==1||!Array.isArray(index.modules))throw new Error('Invalid public overlay package index');
-  const modules=index.modules.filter(m=>['ocr','free-pool'].includes(m.id));
-  if(modules.length!==2)throw new Error('OCR and free-pool package modules are required');
+  const modules=index.modules.filter(m=>m.id==='ocr');
+  if(modules.length!==1)throw new Error('Exactly one OCR package module is required');
   const files=[...new Set(modules.flatMap(m=>m.runtimeFiles||[]))];
   for(const file of files){
     if(typeof file!=='string'||! /^(overlay\/|scripts\/)/.test(file)||file.includes('..')||file.includes('\\')||file.includes('\0')||/(?:^|\/)(?:private|\.env)(?:\/|$)|azure_credentials\.py/.test(file))throw new Error('Private or unsafe package source path');
   }
-  for(const required of ['overlay/ocr/start.py','overlay/ocr/service.py','overlay/ocr/requirements.txt','overlay/ocr/relay.cjs','scripts/refresh-gateway-free-pool.cjs'])if(!files.includes(required))throw new Error('Required public runtime module is missing');
+  for(const required of ['overlay/ocr/start.py','overlay/ocr/service.py','overlay/ocr/requirements.txt','overlay/ocr/relay.cjs'])if(!files.includes(required))throw new Error('Required public runtime module is missing');
   return files.sort();
 }
 function checkedPostgresModule(manifest){
@@ -169,8 +163,7 @@ export async function validateInputs(project,{root,manifest}){
   const inputs=new Map([path.join(root,'.env'),path.join(root,'supabase/stack.env'),
     path.join(root,'patron/mcp-state/mcp-drift-baseline.json'),
     path.join(root,'overlay/private/ocr/skill/scripts/adi_convert.py'),
-    path.join(root,'overlay/private/ocr/skill/scripts/azure_credentials.py'),
-    path.join(root,'overlay/free-pool-state/patron-free-pool/manifest.json')].map(file=>[file,'file']));
+    path.join(root,'overlay/private/ocr/skill/scripts/azure_credentials.py')].map(file=>[file,'file']));
   for(const service of Object.values(project.services)){
     for(const volume of service.volumes||[])if(volume.source!==release){
       const relative=path.relative(root,volume.source);
@@ -350,7 +343,7 @@ export async function runLifecycle({action,root,resolveBundle=resolveRemoteBundl
     if(checkInputs)await validateInputs(project,{root,manifest});
     const postgres=await loadPostgres({root,...bundle});
     postgres.validateReleaseSchema(manifest);
-    const references=new Map(Object.entries(images.services).filter(([service])=>ACTIVE_SERVICES.includes(service)).map(([service,x])=>[service,x.image]));
+    const references=new Map(Object.entries(images.services).map(([service,x])=>[service,x.image]));
     for(const role of ['backend','frontend'])references.set(role,REPOSITORY+'@'+manifest.images[role].digest);
     const inspected={};
     for(const [service,reference]of references){
@@ -375,7 +368,7 @@ export async function runLifecycle({action,root,resolveBundle=resolveRemoteBundl
     await runDocker([...compose,'config','--quiet']);
     const up=['up','-d','--pull','never','--wait','--wait-timeout','600'];
     // Keep one verified DB instance from planning through final acceptance.
-    // Forced recreation replaces it first, then only the other fifteen active services.
+    // Forced recreation replaces it first, then only the other sixteen services.
     await runDocker([...compose,...up,...(action==='up'?[]:['--force-recreate']),'db']);
     const executor=await postgres.createDockerSchemaExecutor({project:PROJECT});
     schemaGate=await postgres.prepareReleaseSchema({manifest,execute:executor.execute,project:PROJECT,directory:path.join(root,'overlay/update-state')});
@@ -385,17 +378,15 @@ export async function runLifecycle({action,root,resolveBundle=resolveRemoteBundl
       await quiesce();
     }});
     applicationStartAttempted=true;
-    // Explicitly scope even `up`: an inherited COMPOSE_PROFILES must not revive
-    // the retired key-policy writer, and a stopped legacy container may remain.
-    await runDocker([...compose,...up,...(action==='up'?[]:['--no-deps','--force-recreate']),...ACTIVE_SERVICES.filter(service=>service!=='db')]);
-    const ids=(await runDocker([...compose,'ps','--all','--quiet',...ACTIVE_SERVICES])).trim().split(/\s+/).filter(Boolean);
-    if(new Set(ids).size!==ACTIVE_SERVICES.length)throw new Error('Actual active service count does not match the scoped manifest');
+    await runDocker([...compose,...up,...(action==='up'?[]:['--no-deps','--force-recreate',...SERVICES.filter(service=>service!=='db')])]);
+    const ids=(await runDocker([...compose,'ps','--all','--quiet'])).trim().split(/\s+/).filter(Boolean);
+    if(new Set(ids).size!==SERVICES.length)throw new Error('Actual project service count does not match the scoped manifest');
     const containerFormat='{"Id":{{json .Id}},"Name":{{json .Name}},"Image":{{json .Image}},"State":{{json .State}},"Mounts":{{json .Mounts}},"Config":{"Labels":{{json .Config.Labels}}}}';
     const containers=(await runDocker(['container','inspect','--format',containerFormat,...ids])).trim().split(/\r?\n/).map(line=>JSON.parse(line));
     const found=new Set();
     for(const c of containers){
       const labels=c.Config?.Labels||{},service=labels['com.docker.compose.service'];
-      if(labels['com.docker.compose.project']!==PROJECT||!ACTIVE_SERVICES.includes(service)||found.has(service))throw new Error('Actual container is outside the unique active service scope');
+      if(labels['com.docker.compose.project']!==PROJECT||!SERVICES.includes(service)||found.has(service))throw new Error('Actual container is outside the unique project service scope');
       found.add(service);
       if(c.Image!==inspected[service].Id||c.State?.Status!=='running'||c.State?.Health?.Status==='unhealthy')throw new Error('Actual service image or health mismatch: '+service);
       const expected=new Map((project.services[service].volumes||[]).map(v=>[v.target,v]));
@@ -409,7 +400,7 @@ export async function runLifecycle({action,root,resolveBundle=resolveRemoteBundl
       }
       if(expected.size)throw new Error('Actual service is missing a retained bind: '+service);
     }
-    if(found.size!==ACTIVE_SERVICES.length)throw new Error('Actual active service inspection is incomplete');
+    if(found.size!==SERVICES.length)throw new Error('Actual project service inspection is incomplete');
     for(const role of ['backend','frontend']){
       const c=containers.find(c=>c.Name==='/patron-'+role);
       if(c?.Image!==inspected[role].Id||c.State?.Status!=='running'||c.State?.Health?.Status!=='healthy')throw new Error('Running pair failed final health or image verification');

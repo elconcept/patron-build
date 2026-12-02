@@ -2,17 +2,27 @@
 
 The images use Patron's provider adapters. No JavaScript bind mount is required.
 
-| Provider | Environment variable | Example base | Appended endpoint |
+| Logical choice / adapter | Environment variable | Example base | Appended endpoint |
 | --- | --- | --- | --- |
-| OpenAI | `OPENAI_BASE_URL` | `https://gateway.example/v1` | `/responses` |
-| Anthropic | `ANTHROPIC_BASE_URL` | `https://gateway.example` | SDK: `/v1/messages` |
-| Google | `GOOGLE_GEMINI_BASE_URL` | `https://gateway.example` | SDK: `/v1beta/models/...` |
-| OpenRouter | `OPENROUTER_BASE_URL` | `https://gateway.example/v1` | `/chat/completions`; optional `/credits` |
+| GPT / Responses | `OPENAI_BASE_URL` | `https://gateway.example/v1` | `/responses` |
+| Gemini / Responses | `GOOGLE_GEMINI_BASE_URL` or `GEMINI_BASE_URL` | `https://gateway.example/tenant/v1beta` | normalized `/tenant/v1/responses` |
+| Claude / Messages | `ANTHROPIC_BASE_URL` | `https://gateway.example` | SDK: `/v1/messages` |
+| Automatic and OpenLLM / Chat Completions | `OPENROUTER_BASE_URL` | `https://gateway.example/v1` | `/chat/completions`; optional `/credits` |
 
-`GEMINI_BASE_URL` is also accepted when `GOOGLE_GEMINI_BASE_URL` is absent.
-Trailing slashes are removed for the raw HTTP adapters. SDK bases are origins,
-without the native version or request path. Unconfigured bases preserve the
-provider's normal endpoint.
+Protocol and credential family are separate. Gemini uses `GEMINI_API_KEY` through
+Responses; it never falls back to an OpenAI key. Its Responses route requires an
+explicit compatible custom gateway. An absent base or a public native Google /
+OpenAI endpoint fails before the request. Only an exact terminal `/v1beta` is
+changed to `/v1`; deployment prefixes remain intact. An origin or prefix without
+a version receives `/v1`. `GOOGLE_GEMINI_BASE_URL` takes precedence over
+`GEMINI_BASE_URL`. Query strings, fragments and URL-embedded credentials are not
+accepted as a Gemini gateway base.
+
+The native Google SDK adapter remains available for native model paths outside
+the curated Auto contract. Its base and native `/v1beta/models/...` behavior are
+unchanged. Other adapters preserve their existing default endpoints and remove
+trailing slashes where needed; the curated Auto catalog requires a gateway that
+implements the listed native routes.
 
 Configured bases apply to all requests for that provider. Set the matching
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, and, when enabled,
@@ -22,75 +32,55 @@ credentials belong at the gateway, not in a client configured for the gateway.
 
 ## Model choices and routing
 
-The picker exposes five logical channels owned by OmniRoute's native Auto
-router. Candidate discovery, subscription priority, quotas and compatible
-fallbacks belong to the gateway. Patron does not keep a competing model pool or
-synthesize reasoning-effort tiers. The legacy `OPENAI_MODEL_MAP_JSON` setting is
-unused.
+Configure the following IDs and key grants at the gateway before deploying the
+Docker or Windows overlay. Both send the resolved ID unchanged.
 
-| Choice | Patron ID | Gateway request | Protocol / gateway key |
+| Native gateway ID | Picker label / purpose | Credential family | API |
 | --- | --- | --- | --- |
-| Automatyczny (abonamenty) | `openrouter/auto/subscription` | `auto/subscription` | Chat Completions / OpenRouter key |
-| GPT | `auto/gpt` | `auto/gpt` | Responses / OpenAI key |
-| Claude Sonnet | `auto/claude-sonnet` | `auto/claude-sonnet` | Messages / Anthropic key |
-| Gemini | `auto/gemini` | `auto/gemini` | Gemini generate/streamGenerateContent / Google key |
-| OpenLLM | `openrouter/auto/best-free` | `auto/best-free` | Chat Completions / OpenRouter key |
+| `auto/subscription` | Automatyczny (abonamenty), default and first | OpenRouter | Chat Completions |
+| `auto/gpt` | GPT | OpenAI | Responses |
+| `auto/claude-sonnet` | Claude | Anthropic | Messages |
+| `auto/gemini` | Gemini | Gemini | Responses |
+| `auto/best-free` | OpenLLM; also the titles and tabular default | OpenRouter | Chat Completions |
 
-`openrouter/` is Patron's existing adapter prefix; the adapter removes it before
-sending the channel to the gateway. The native family IDs, including their slash,
-remain intact. Family classification is explicit in both dispatch and audit
-metadata. The default main choice is Automatyczny (abonamenty). Titles always use OpenLLM,
-and new tabular-review preferences default to OpenLLM. Existing saved tabular
-preferences are normalized to their matching current channel instead of being
-overwritten. Fresh database schemas and the new-profile API share the new default;
-existing database column defaults are not rewritten by a build.
+The five choices name logical model families/policies, not a fabricated fixed
+model version. Automatic uses the subscription policy; no metered fallback is
+promised by that label. Both pickers use the same contract and family-specific
+key availability. Legacy `patron-gpt`/`patron-gpt-deep` map to GPT,
+`patron-gemini` to Gemini, `patron-claude` to Claude, `auto/thrifty` and the old
+prefixed subscription ID to Automatic, and `patron-helper`/old free IDs to
+OpenLLM. Historical version and effort-suffixed choices migrate to their
+families. These aliases never synthesize an effort; the adapter forwards an
+explicit `reasoningEffort` if provided and otherwise leaves effort unspecified.
 
-Previously saved native names and retired effort aliases migrate to the matching
-family channel. Previously offered OpenRouter aliases migrate to OpenLLM. These
-are visible migrations to a logical channel, not claims that one physical model
-is equivalent to another. The catalog contains no Pro or local Bielik choice.
-The existing explicit thinking toggle is preserved; no migration enables it or
-invents a `medium` effort preference. OpenAI request bodies do not add
-`reasoning.effort`.
+Saved IDs resolve to gateway IDs on read. `ollama/*` remains a local transport
+outside the cloud catalog. Case consent and egress rules still apply.
 
-The gateway must authorize each exact channel for the matching client key and
-limit native family keys to their own family. OpenLLM must remain free-only.
-Automatyczny (abonamenty) selects active subscription-backed models under an
-operator-authorized routing policy for its key; paid per-token fallback is not
-promised. Adding
-it to the UI does not itself grant provider access. Deploy the shared Docker and
-Windows catalog only after all five channels pass actual plain-chat and tool
-roundtrips with their intended keys. Tool-dependent requests must exclude
-Web routes that cannot complete the native tool protocol. An unavailable route
-must fail visibly rather than silently selecting a differently named model.
+For an existing PostgreSQL installation, update the signup trigger's column
+default during rollout; rebuilding an image does not change it. This leaves
+saved user preferences intact:
 
-The same shared catalog data drives Docker source transforms and the Windows
-resource overlay. The Windows overlay also forwards the project/document chat's
-existing error message to its message component, so a provider or project-policy
-failure is explained instead of being reduced to a generic error indicator.
-Project access, egress consent and tool approval checks retain their original
-behavior.
+```sql
+ALTER TABLE public.user_profiles ALTER COLUMN tabular_model SET DEFAULT 'auto/best-free';
+```
 
-Responses tool loops first use the provider's normal `previous_response_id`.
-If the gateway explicitly returns `previous_response_not_found` with HTTP 400 or
-404, the adapter resends the complete native transcript, including completed
-output items and tool results, and continues without stored response state.
-It does not execute the tools a second time or retry unrelated provider errors.
-Streamed token usage is accumulated across successful iterations.
+Responses tool loops on gateways send the transcript, prior function calls and
+their results immediately. Only `api.openai.com` uses `previous_response_id`,
+with transcript replay if stored state has expired. On the Chat Completions
+transport, only `openrouter.ai` receives the `usage.include` extension.
 
-Responses `type:error` events are treated as failures even when an intermediary
-has already sent HTTP 200 and started a keepalive stream. The adapter reports a
-static error, does not print the upstream error body and does not retry the
-request or execute tools from that failed stream. Gateway availability remains
-a separate condition; an explicit error is not a successful fallback.
+Both Responses and Chat Completions reject failed or truncated streams before
+queued tools execute, even after HTTP 200. Recognized terminal boundaries stop
+late frames from creating work; readers are cancelled/released on completion or
+failure. Failure text is static and excludes private upstream error details.
+Gateway availability remains a separate condition; an explicit error is not a
+successful fallback.
 
-Native Auto channels are dynamic and have no invented fixed token price in
-Patron. Provider-reported actual cost takes precedence. Without an actual cost,
-the existing pricing interface marks these channels unpriced; subscription token
-usage is not presented as an API invoice. Older upstream prices for explicit
-historical model IDs are separate from the current channel choices. Existing
-budget and audit controls remain enabled, but account-level expenditure still
-requires the gateway/provider's real accounting.
+Dynamic Auto routes and retired logical route names have no fixed price entry.
+A real returned cost takes precedence; otherwise usage is explicitly unpriced.
+Responses aggregates `usage.cost` only when every iteration reports a finite,
+nonnegative cost; an unknown iteration does not become a fabricated zero.
+Historical actual-model price entries remain available for old usage records.
 
 The web frontend forwards the authenticated Supabase Bearer session to protected
 operational APIs. The backend's authorization and audit controls are unchanged.

@@ -1,49 +1,54 @@
 'use strict';
-// Compare actual patched bytes with an independently configured compilation.
-// This does not read or modify an installed Windows application or profile.
+// Verify generated Windows resources against independently compiled sources.
+// Previous recipes are applied only in disposable directories, never installed.
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const os = require('node:os');
 const assert = require('node:assert/strict');
-const { sha256, patchText, planBackend, applyPlan } = require('./engine.cjs');
-const normalize = text => text.replace(/\r\n/g, '\n');
+const engine = require('./engine.cjs');
+const recipes = require('./recipes.json');
 
-function verify(pristine, configured, recipes, previous) {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'patron-recipe-upgrade-'));
+function verify(pristine, configured, previousFiles = []) {
+  const normalize = value => value.replace(/\r\n/g, '\n');
+  const compiled = (root, file) => normalize(fs.readFileSync(path.join(root, 'backend/dist', file), 'utf8'));
+  const previous = previousFiles.map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
+  const expected = new Map(recipes.backend.map(item => {
+    assert.equal(engine.sha256(compiled(pristine, item.path)), item.pristineSha256, item.path + ' pristine');
+    const text = compiled(configured, item.path);
+    assert.equal(engine.sha256(text), item.configuredSha256, item.path + ' configured');
+    return [item.path, text];
+  }));
   const scenarios = [];
-  try {
-    for (const prior of [false, true]) for (const crlf of [false, true]) {
-      const label = (prior ? 'previous-overlay' : 'pristine') + (crlf ? '-crlf' : '-lf');
-      const resources = path.join(scratch, label), targets = new Map();
+  for (const prior of [null, ...previous]) for (const eol of ['LF', 'CRLF']) {
+    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'patron-recipe-upgrade-'));
+    try {
       for (const item of recipes.backend) {
-        const pristineText = normalize(fs.readFileSync(path.join(pristine, 'backend/dist', item.path), 'utf8'));
-        const configuredText = normalize(fs.readFileSync(path.join(configured, 'backend/dist', item.path), 'utf8'));
-        assert.equal(sha256(pristineText), item.pristineSha256, item.path + ' pristine input');
-        assert.equal(sha256(configuredText), item.configuredSha256, item.path + ' configured input');
-        const old = prior && previous.backend.find(candidate => candidate.path === item.path);
-        let initial = pristineText;
-        if (old) {
-          assert.equal(sha256(pristineText), old.pristineSha256, item.path + ' prior pristine input');
-          initial = patchText(initial, old.hunks, item.path);
-          assert.equal(sha256(initial), old.configuredSha256, item.path + ' prior configured input');
-        }
-        const target = path.join(resources, 'backend/dist', item.path);
+        const target = path.join(temporary, 'backend/dist', item.path);
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, crlf ? initial.replace(/\n/g, '\r\n') : initial);
-        targets.set(target, configuredText);
+        const text = compiled(pristine, item.path);
+        fs.writeFileSync(target, eol === 'CRLF' ? text.replace(/\n/g, '\r\n') : text);
       }
-      const changes = planBackend(resources, recipes);
-      applyPlan(changes);
-      for (const [file, expected] of targets) assert.equal(normalize(fs.readFileSync(file, 'utf8')), expected, label + ': ' + path.basename(file));
-      assert.equal(planBackend(resources, recipes).size, 0, label + ' second application');
-      scenarios.push({ scenario: label, filesVerified: targets.size, filesChanged: changes.size, repeatChanges: 0 });
-    }
-  } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
-  return { revision: recipes.revision, scenarios };
+      if (prior) {
+        engine.applyPlan(engine.planBackend(temporary, prior));
+        for (const item of prior.backend) {
+          const text = fs.readFileSync(path.join(temporary, 'backend/dist', item.path), 'utf8');
+          assert.equal(engine.sha256(normalize(text)), item.configuredSha256, item.path + ' previous');
+        }
+      }
+      engine.applyPlan(engine.planBackend(temporary, recipes));
+      for (const [file, text] of expected) {
+        assert.equal(fs.readFileSync(path.join(temporary, 'backend/dist', file), 'utf8'),
+          eol === 'CRLF' ? text.replace(/\n/g, '\r\n') : text, file);
+      }
+      assert.equal(engine.planBackend(temporary, recipes).size, 0, 'repeat application');
+      scenarios.push({ from: prior?.revision || 'pristine', eol, modules: expected.size });
+    } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+  }
+  return { recipe: recipes.revision, modules: expected.size, scenarios, repeatChanges: 0 };
 }
 if (require.main === module) {
-  const [pristine, configured, previousFile] = process.argv.slice(2);
-  if (!pristine || !configured || !previousFile) throw Error('Usage: verify-recipe-upgrade.cjs PRISTINE_ROOT CONFIGURED_ROOT PREVIOUS_RECIPE_JSON');
-  console.log(JSON.stringify(verify(pristine, configured, require('./recipes.json'), JSON.parse(fs.readFileSync(previousFile, 'utf8')))));
+  const [pristine, configured, ...previousFiles] = process.argv.slice(2);
+  if (!pristine || !configured) throw Error('Usage: verify-recipe-upgrade.cjs PRISTINE_ROOT CONFIGURED_ROOT [PREVIOUS_RECIPE_JSON ...]');
+  console.log(JSON.stringify(verify(pristine, configured, previousFiles), null, 2));
 }
 module.exports = { verify };

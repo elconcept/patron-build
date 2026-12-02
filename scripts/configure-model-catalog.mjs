@@ -3,13 +3,6 @@ import path from "node:path";
 
 const root = process.argv[2];
 if (!root) throw new Error("Usage: node configure-model-catalog.mjs UPSTREAM_DIR");
-// The following Auto catalog replaces these intermediate native choices. A
-// repeated full overlay pass must preserve its final channel mapping.
-if (fs.readFileSync(path.join(root, "backend/src/lib/llm/models.ts"), "utf8")
-  .includes('export const OPENAI_MAIN_MODELS = ["auto/gpt"] as const;')) {
-  console.log("Native Auto catalog already supersedes the intermediate model list.");
-  process.exit(0);
-}
 const changes = new Map();
 function replace(relative, before, after) {
   const file = path.join(root, relative);

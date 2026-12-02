@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { streamOpenAI } from "./openai";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-function sse(events: unknown[]): Response {
-    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+let streamOpenAI: typeof import("./openai").streamOpenAI;
+beforeEach(async () => {
+    vi.stubEnv("OPENAI_BASE_URL", "https://api.openai.com/v1");
+    vi.resetModules();
+    ({ streamOpenAI } = await import("./openai"));
+});
+
+function sse(events: unknown[], newline = "\n"): Response {
+    return new Response(events.map(event => `data: ${JSON.stringify(event)}${newline}${newline}`).join(""), {
         headers: { "Content-Type": "text/event-stream" },
     });
 }
@@ -12,12 +18,12 @@ const first = () => sse([
     { type: "response.created", response: { id: "resp1" } },
     { type: "response.output_item.done", item: reasoning },
     { type: "response.output_item.done", item: call },
-    { type: "response.completed", response: { id: "resp1", usage: { input_tokens: 100, output_tokens: 12 } } },
+    { type: "response.completed", response: { id: "resp1", status: "completed", error: null, usage: { input_tokens: 100, output_tokens: 12 } } },
 ]);
 const final = () => sse([
     { type: "response.created", response: { id: "resp2" } },
     { type: "response.output_text.delta", delta: "Answer" },
-    { type: "response.completed", response: { id: "resp2", usage: { input_tokens: 140, output_tokens: 8 } } },
+    { type: "response.completed", response: { id: "resp2", status: "completed", error: null, usage: { input_tokens: 140, output_tokens: 8 } } },
 ]);
 const missing = () => new Response(JSON.stringify({ error: { code: "previous_response_not_found" } }), { status: 400 });
 function params() {
@@ -29,9 +35,34 @@ function params() {
         runTools: vi.fn(async () => [{ tool_use_id: "c1", content: "Record 7" }]),
     };
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+});
 
 describe("Responses tool continuation", () => {
+    it("sends the transcript on the second gateway request without probing for stored state", async () => {
+        const base = "https://api.openai.com.gateway.invalid/v1";
+        vi.stubEnv("OPENAI_BASE_URL", base);
+        vi.resetModules();
+        const gateway = await import("./openai");
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(first()).mockResolvedValueOnce(final());
+        vi.stubGlobal("fetch", fetchMock);
+        const p = params();
+        expect((await gateway.streamOpenAI(p)).fullText).toBe("Answer");
+        expect(p.runTools).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        const [url, init] = fetchMock.mock.calls[1];
+        expect(url).toBe(base + "/responses");
+        const body = JSON.parse(String(init?.body));
+        expect(body).not.toHaveProperty("previous_response_id");
+        expect(body.instructions).toBe(p.systemPrompt);
+        expect(body.input).toEqual([
+            ...p.messages, reasoning, call,
+            { type: "function_call_output", call_id: "c1", output: "Record 7" },
+        ]);
+    });
+
     it("rejects a gateway error delivered after the HTTP 200 stream has started", async () => {
         const message = "Upstream stream failed before completion.";
         const response = sse([{
@@ -92,5 +123,132 @@ describe("Responses tool continuation", () => {
         await expect(streamOpenAI(p)).rejects.toThrow("401");
         expect(fetchMock).toHaveBeenCalledTimes(2);
         expect(p.runTools).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("Responses terminal status", () => {
+    it.each([
+        ["failed event", { type: "response.failed", response: { id: "failed", status: "failed", error: { code: "server_error", message: "private upstream diagnostic" } } }],
+        ["cancelled response", { type: "response.failed", response: { id: "cancelled", status: "cancelled", error: null } }],
+        ["cancelled status on a completed event", { type: "response.completed", response: { id: "cancelled", status: "cancelled", error: null } }],
+        ["error on a completed event", { type: "response.completed", response: { id: "failed", status: "completed", error: { code: "server_error", message: "private upstream diagnostic" } } }],
+        ["nonterminal status on a completed event", { type: "response.completed", response: { id: "pending", status: "in_progress", error: null } }],
+        ["completed event without its response", { type: "response.completed" }],
+    ])("rejects %s without executing the queued tool or retrying", async (_label, terminal) => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(sse([
+            { type: "response.created", response: { id: "resp1", status: "in_progress" } },
+            { type: "response.output_item.done", item: call },
+            terminal,
+        ])).mockResolvedValueOnce(final());
+        vi.stubGlobal("fetch", fetchMock);
+        const p = params();
+        await expect(streamOpenAI(p)).rejects.toThrow("OpenAI Responses stream failed before completion.");
+        expect(p.runTools).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects EOF after a queued tool instead of executing an uncommitted call", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(sse([
+            { type: "response.created", response: { id: "resp1", status: "in_progress" } },
+            { type: "response.output_item.done", item: call },
+        ])).mockResolvedValueOnce(final());
+        vi.stubGlobal("fetch", fetchMock);
+        const p = params();
+        await expect(streamOpenAI(p)).rejects.toThrow("before a terminal event");
+        expect(p.runTools).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ["only a keepalive", [{ type: "response.in_progress", response: { id: "keepalive", status: "in_progress" } }]],
+        ["partial text", [{ type: "response.output_text.delta", delta: "Partial answer" }]],
+    ])("does not report success when the stream ends with %s", async (_label, events) => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(sse(events)));
+        await expect(streamOpenAI({ ...params(), tools: [] })).rejects.toThrow("before a terminal event");
+    });
+
+    it("keeps incomplete text marked max_tokens and never executes its queued tool", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(sse([
+            { type: "response.output_text.delta", delta: "Partial answer" },
+            { type: "response.output_item.done", item: call },
+            { type: "response.incomplete", response: { id: "resp1", status: "incomplete", error: null, incomplete_details: { reason: "max_output_tokens" } } },
+        ])).mockResolvedValueOnce(final());
+        vi.stubGlobal("fetch", fetchMock);
+        const p = params();
+        expect(await streamOpenAI(p)).toMatchObject({ fullText: "Partial answer", stopReason: "max_tokens" });
+        expect(p.runTools).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("cancels and releases a failed response reader without waiting for EOF", async () => {
+        let cancelled = false;
+        let reads = 0;
+        const response = new Response(new ReadableStream({
+            pull(controller) {
+                if (reads++ === 0) controller.enqueue(new TextEncoder().encode('data: {"type":"error","message":"private upstream diagnostic"}\n\n'));
+                else controller.close();
+            },
+            cancel() { cancelled = true; },
+        }, { highWaterMark: 0 }));
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response));
+        await expect(streamOpenAI(params())).rejects.toThrow("OpenAI Responses stream failed before completion.");
+        expect(cancelled).toBe(true);
+        expect(response.body?.locked).toBe(false);
+    });
+
+    it("finishes a completed response without waiting for the transport to close", async () => {
+        let cancelled = false;
+        let reads = 0;
+        const response = new Response(new ReadableStream({
+            pull(controller) {
+                if (reads++ === 0) controller.enqueue(new TextEncoder().encode([
+                    'data: {"type":"response.output_text.delta","delta":"Answer"}',
+                    'data: {"type":"response.completed","response":{"id":"resp1","status":"completed","error":null}}',
+                ].join("\n\n") + "\n\n"));
+                else controller.close();
+            },
+            cancel() { cancelled = true; },
+        }, { highWaterMark: 0 }));
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response));
+        expect(await streamOpenAI(params())).toMatchObject({ fullText: "Answer", stopReason: "complete" });
+        expect(reads).toBe(1);
+        expect(cancelled).toBe(true);
+        expect(response.body?.locked).toBe(false);
+    });
+
+    it("accepts CRLF SSE framing and executes a completed tool call exactly once", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(sse([
+            { type: "response.output_item.done", item: call },
+            { type: "response.completed", response: { id: "resp1", status: "completed", error: null } },
+        ], "\r\n")).mockResolvedValueOnce(final());
+        vi.stubGlobal("fetch", fetchMock);
+        const p = params();
+        expect(await streamOpenAI(p)).toMatchObject({ fullText: "Answer", stopReason: "complete" });
+        expect(p.runTools).toHaveBeenCalledExactlyOnceWith([{ id: "c1", name: "lookup", input: {} }]);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not execute a tool after the completed response in the same transport chunk", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(sse([
+            { type: "response.output_text.delta", delta: "Finished." },
+            { type: "response.completed", response: { id: "resp1", status: "completed", error: null } },
+            { type: "response.output_item.done", item: call },
+        ])).mockResolvedValueOnce(final());
+        vi.stubGlobal("fetch", fetchMock);
+        const p = params();
+        expect(await streamOpenAI(p)).toMatchObject({ fullText: "Finished.", stopReason: "complete" });
+        expect(p.runTools).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not let parsing a later error reorder an already completed response", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(sse([
+            { type: "response.output_text.delta", delta: "Finished." },
+            { type: "response.completed", response: { id: "resp1", status: "completed", error: null } },
+            { type: "error", message: "unrelated trailing error" },
+        ])));
+        const p = params();
+        expect(await streamOpenAI(p)).toMatchObject({ fullText: "Finished.", stopReason: "complete" });
+        expect(p.runTools).not.toHaveBeenCalled();
     });
 });

@@ -7,8 +7,10 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { requireCompleteRelease, currentRecipeRevision } from './release-guard.mjs';
+import { sourceOverlays } from './overlays.mjs';
 
-const sourceIds=['web-origin','web-auth','project-chat-errors','models-and-providers','business-catalog','mcp-http-auth','ocr-source','storage-endpoints','server-retrieval','audit-timestamps'];
+// Generate valid input from the declared recipe, then exercise independent invalid cases.
+const sourceIds=sourceOverlays.map(({id})=>id);
 const report=ids=>({schemaVersion:1,mode:'complete',overlays:ids.map(id=>({id,status:'applied',changedFiles:['fixture']}))});
 async function fixture(t){
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'patron-release-guard-'));
@@ -24,7 +26,7 @@ async function fixture(t){
   return {directory,write,source,runtime,combined,pair,recipeRevision,tag};
 }
 
-test('complete fresh reports bind all eleven overlays to the exact checkout and source fingerprint',async t=>{
+test('complete fresh reports bind the required recipe overlays to the exact checkout and source fingerprint',async t=>{
   const f=await fixture(t);const result=await requireCompleteRelease(f.directory,{requireSplitReports:true});
   assert.equal(result.recipeRevision,f.recipeRevision);assert.equal(result.tag,f.tag);
   assert.deepEqual(result.sourceOverlayIds,sourceIds);assert.deepEqual(result.runtimeOverlayIds,['local-ocr-runtime']);
@@ -34,7 +36,7 @@ test('complete fresh reports bind all eleven overlays to the exact checkout and 
 });
 
 test('complete labels cannot hide skipped, absent, duplicate or unrecognized overlay results',async t=>{
-  for(const mutate of [r=>{r.mode='partial';},r=>{r.mode='upstream-fallback';},r=>{r.overlays=r.overlays.filter(x=>x.id!=='mcp-http-auth');},r=>{r.overlays.pop();},r=>{r.overlays[0].status='skipped';},r=>{r.overlays.push(r.overlays[0]);},r=>{r.overlays[0].id='unreviewed';}]){
+  for(const mutate of [r=>{r.mode='partial';},r=>{r.mode='upstream-fallback';},r=>{r.overlays=r.overlays.filter(x=>x.id!=='web-auth');},r=>{r.overlays.pop();},r=>{r.overlays[0].status='skipped';},r=>{r.overlays.push(r.overlays[0]);},r=>{r.overlays[0].id='unreviewed';}]){
     const f=await fixture(t);mutate(f.combined);await f.write('overlays.json',f.combined);
     await assert.rejects(requireCompleteRelease(f.directory),/complete|overlay/i);
   }

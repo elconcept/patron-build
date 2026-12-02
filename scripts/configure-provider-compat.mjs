@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 const root = path.resolve(process.argv[2] || "");
 if (!process.argv[2]) throw new Error("Usage: configure-provider-compat.mjs UPSTREAM_DIR");
 const assets = fileURLToPath(new URL("../patches/", import.meta.url));
-const patches = ["openai-continuation.patch", "current-model-pricing.patch", "openrouter-custom-base.patch"];
+const patches = ["openai-continuation.patch", "openrouter-usage.patch", "openrouter-terminal.patch", "chat-doc-index.patch", "current-model-pricing.patch"];
 const pending = [];
 for (const name of patches) {
   const file = path.join(assets, name);
@@ -21,8 +21,10 @@ for (const file of pending) {
   if (result.status !== 0) throw new Error(result.stderr);
 }
 for (const [source, target] of [
-  ["responses/openai-continuation.test.ts", "openai-continuation.test.ts"],
-  ["pricing/current-model-pricing.test.ts", "current-model-pricing.test.ts"],
-  ["openrouter/openrouter-custom-base.test.ts", "openrouter-custom-base.test.ts"],
-]) fs.copyFileSync(path.join(assets, source), path.join(root, "backend/src/lib/llm", target));
-console.log("Configured native Responses continuation, compatible custom gateway usage and current model estimates.");
+  ["responses/openai-continuation.test.ts", "lib/llm/openai-continuation.test.ts"],
+  ["openrouter/openrouter-usage.test.ts", "lib/llm/openrouter-usage.test.ts"],
+  ["openrouter/openrouter-terminal.test.ts", "lib/llm/openrouter-terminal.test.ts"],
+  ["routes/chat-doc-index.test.ts", "routes/chat-doc-index.test.ts"],
+  ["pricing/current-model-pricing.test.ts", "lib/llm/current-model-pricing.test.ts"],
+]) fs.copyFileSync(path.join(assets, source), path.join(root, "backend/src", target));
+console.log("Configured provider compatibility, pricing and attachment handles for both chat routes.");
