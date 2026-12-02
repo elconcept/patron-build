@@ -8,92 +8,12 @@
     "image_repo": "homelab-mcp"
   },
   {
-    "name": "mcp-uodo",
-    "repository": "elconcept/mcp-uodo",
-    "ref": "main",
-    "context": "source",
-    "file": "source/Dockerfile.nas",
-    "image_repo": "mcp-uodo"
-  },
-  {
-    "name": "mcp-nsa",
-    "repository": "elconcept/mcp-nsa",
-    "ref": "main",
-    "context": "source",
-    "file": "source/Dockerfile.nas",
-    "image_repo": "mcp-nsa"
-  },
-  {
-    "name": "mcp-krs",
-    "repository": "elconcept/mcp-krs",
-    "ref": "main",
-    "context": "source",
-    "file": "source/Dockerfile.nas",
-    "image_repo": "mcp-krs"
-  },
-  {
-    "name": "mcp-eu-sparql",
-    "repository": "elconcept/mcp-eu-sparql",
-    "ref": "main",
-    "context": "source",
-    "file": "source/Dockerfile.nas",
-    "image_repo": "mcp-eu-sparql"
-  },
-  {
-    "name": "mcp-cite",
-    "repository": "elconcept/mcp-cite",
-    "ref": "main",
-    "context": "source",
-    "file": "source/Dockerfile",
-    "image_repo": "mcp-cite"
-  },
-  {
-    "name": "mcp-saos",
-    "repository": "elconcept/mcp-saos",
-    "ref": "main",
-    "context": "source",
-    "file": "source/Dockerfile",
-    "image_repo": "mcp-saos"
-  },
-  {
-    "name": "mcp-prawo",
-    "repository": "elconcept/mcp-prawo",
-    "ref": "main",
-    "context": "source",
-    "file": "source/Dockerfile.nas",
-    "image_repo": "mcp-prawo"
-  },
-  {
-    "name": "mcp-ms",
-    "repository": "elconcept/mcp-prawo",
-    "ref": "main",
-    "context": "source/services/ms",
-    "file": "source/services/ms/Dockerfile",
-    "image_repo": "mcp-ms"
-  },
-  {
     "name": "ups-pod-web",
     "repository": "elconcept/UPS-POD",
     "ref": "main",
     "context": "source",
     "file": "source/Dockerfile",
     "image_repo": "ups-pod-web"
-  },
-  {
-    "name": "lex-mcp-explorer",
-    "repository": "elconcept/explorer-mcp",
-    "ref": "main",
-    "context": "source",
-    "file": "source/Dockerfile",
-    "image_repo": "lex-mcp-explorer"
-  },
-  {
-    "name": "mcp-synology",
-    "repository": "elconcept/mcp-server-synology",
-    "ref": "main",
-    "context": "source",
-    "file": "source/Dockerfile",
-    "image_repo": "mcp-synology"
   },
   {
     "name": "hp-manual-duplex",
