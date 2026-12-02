@@ -93,10 +93,30 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Ensure dedicated public Docker Hub repository
+        env:
+          NAMESPACE: ${{ vars.DOCKERHUB_USERNAME }}
+          REPO: ${{ matrix.image_repo }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$NAMESPACE" = concept5400
+          [[ "$REPO" =~ ^[a-z0-9][a-z0-9-]+$ ]]
+          auth=$(jq -n --arg identifier "$NAMESPACE" --arg secret "$TOKEN" '{identifier:$identifier,secret:$secret}' |
+            curl -fsS -H 'Content-Type: application/json' --data-binary @- https://hub.docker.com/v2/auth/token | jq -er .access_token)
+          base="https://hub.docker.com/v2/namespaces/$NAMESPACE/repositories"
+          status=$(curl -sS -H "Authorization: Bearer $auth" -o "$RUNNER_TEMP/repo.json" -w "%{http_code}" "$base/$REPO")
+          case "$status" in
+            404) jq -n --arg name "$REPO" --arg namespace "$NAMESPACE" '{name:$name,namespace:$namespace,is_private:false}' |
+              curl -fsS -H "Authorization: Bearer $auth" -H 'Content-Type: application/json' --data-binary @- "$base" >/dev/null ;;
+            200) jq -e '.is_private == false' "$RUNNER_TEMP/repo.json" >/dev/null ;;
+            *) echo "Cannot verify repository visibility: HTTP $status" >&2; exit 1 ;;
+          esac
+          curl -fsS "$base/$REPO" | jq -e '.is_private == false' >/dev/null
       - name: Skip an already published source revision
         id: existing
         env:
-          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-sha-${{ steps.source.outputs.sha }}
+          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image_repo }}:sha-${{ steps.source.outputs.sha }}
         run: |
           if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
             echo "published=true" >> "$GITHUB_OUTPUT"
@@ -117,17 +137,17 @@ jobs:
           push: true
           provenance: false
           tags: |
-            ${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-latest
-            ${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-sha-${{ steps.source.outputs.sha }}
+            ${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image_repo }}:latest
+            ${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image_repo }}:sha-${{ steps.source.outputs.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ matrix.repository || github.repository }}
             org.opencontainers.image.revision=${{ steps.source.outputs.sha }}
-          cache-from: type=registry,ref=${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-buildcache
-          cache-to: type=registry,mode=max,image-manifest=true,ref=${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-buildcache
+          cache-from: type=registry,ref=${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image_repo }}:buildcache
+          cache-to: type=registry,mode=max,image-manifest=true,ref=${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image_repo }}:buildcache
       - name: Published image
         if: steps.existing.outputs.published != 'true'
         env:
-          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron:homelab-${{ matrix.name }}-latest
+          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image_repo }}:latest
           DIGEST: ${{ steps.build.outputs.digest }}
           REVISION: ${{ steps.source.outputs.sha }}
         run: printf '%s\nSource %s\nDigest %s\n' "$IMAGE" "$REVISION" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"

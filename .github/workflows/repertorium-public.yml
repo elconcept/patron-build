@@ -1,0 +1,10 @@
+name: Repertorium publication suspended
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  suspended:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Public Repertorium publication suspended by owner.'

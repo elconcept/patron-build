@@ -68,6 +68,66 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node overlay/docker/publish-state.mjs publish build-output
+      - name: Stage PATRON application pair for public distribution
+        if: env.PUBLISH_IMAGES == 'true'
+        run: |
+          set -euo pipefail
+          test "$DOCKERHUB_USERNAME" = concept5400
+          tag=$(cat build-output/tag)
+          [[ "$tag" =~ ^sha-[a-f0-9]{20}$ ]]
+          for role in backend frontend; do
+            docker pull "$DOCKERHUB_USERNAME/patron:$role-$tag"
+            docker tag "$DOCKERHUB_USERNAME/patron:$role-$tag" "concept5400/patron-public:$role-candidate"
+          done
+      - name: Scan backend for secrets before public publication
+        if: env.PUBLISH_IMAGES == 'true'
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: concept5400/patron-public:backend-candidate
+          scanners: secret
+          exit-code: "1"
+          format: table
+          output: ${{ runner.temp }}/patron-backend-secret-scan.txt
+      - name: Scan frontend for secrets before public publication
+        if: env.PUBLISH_IMAGES == 'true'
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: concept5400/patron-public:frontend-candidate
+          scanners: secret
+          exit-code: "1"
+          format: table
+          output: ${{ runner.temp }}/patron-frontend-secret-scan.txt
+      - name: Ensure dedicated public Patron repository
+        if: env.PUBLISH_IMAGES == 'true'
+        env:
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          auth=$(jq -n --arg secret "$TOKEN" '{identifier:"concept5400",secret:$secret}' |
+            curl -fsS -H 'Content-Type: application/json' --data-binary @- https://hub.docker.com/v2/auth/token | jq -er .access_token)
+          base=https://hub.docker.com/v2/namespaces/concept5400/repositories
+          status=$(curl -sS -H "Authorization: Bearer $auth" -o "$RUNNER_TEMP/patron-repo.json" -w "%{http_code}" "$base/patron-public")
+          case "$status" in
+            404) printf '%s' '{"name":"patron-public","namespace":"concept5400","is_private":false}' |
+              curl -fsS -H "Authorization: Bearer $auth" -H 'Content-Type: application/json' --data-binary @- "$base" >/dev/null ;;
+            200) jq -e '.is_private == false' "$RUNNER_TEMP/patron-repo.json" >/dev/null ;;
+            *) exit 1 ;;
+          esac
+          curl -fsS "$base/patron-public" | jq -e '.is_private == false' >/dev/null
+      - name: Publish verified application images to public Docker Hub
+        if: env.PUBLISH_IMAGES == 'true'
+        run: |
+          set -euo pipefail
+          tag=$(cat build-output/tag)
+          image=concept5400/patron-public
+          for role in backend frontend; do
+            docker tag "$image:$role-candidate" "$image:$role-$tag"
+            docker push "$image:$role-$tag"
+          done
+          for role in backend frontend; do
+            docker tag "$image:$role-$tag" "$image:$role-latest"
+            docker push "$image:$role-latest"
+          done
       - name: Maintain automatic source checks
         if: always() && env.PUBLISH_IMAGES == 'true'
         env:

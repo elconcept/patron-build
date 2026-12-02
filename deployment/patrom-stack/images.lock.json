@@ -62,11 +62,10 @@
       "policy": "verified-runtime"
     },
     "minio": {
-      "image": "concept5400/patron@sha256:52dfd5c0bbd38d3219f2058c7af216d9f9a27a994b7b5baad09bbd38866015ff",
+      "image": "ghcr.io/projekt-manager-org/minio@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2",
       "configDigest": "sha256:69b2ec208575b69597784255eec6fa6a2985ee9e1a47f4411a51f7f5fdd193a9",
-      "policy": "frozen-import",
-      "version": "RELEASE.2025-09-07T16-13-09Z",
-      "sourceImportTag": "concept5400/patron:homelab-upstream-minio-imported-69b2ec208575"
+      "policy": "verified-runtime",
+      "version": "RELEASE.2025-09-07T16-13-09Z"
     },
     "adi": {
       "image": "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
