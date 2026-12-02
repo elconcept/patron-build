@@ -5,9 +5,11 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/validate-pr.yml'
+      - '.github/workflows/build.yml'
       - 'scripts/**'
       - 'patches/**'
       - 'overlay/**'
+      - 'deployment/patrom-stack/**'
 
 permissions:
   contents: read
@@ -19,9 +21,15 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     env:
+      # Never inherit publication settings or credentials from the release job.
       PUBLISH_IMAGES: 'false'
+      DOCKERHUB_USERNAME: patron-pr-validation
+      SOURCE_REPOSITORY: ${{ github.repository }}
+      NEXT_PUBLIC_API_BASE_URL: https://patron.invalid/backend
+      NEXT_PUBLIC_SUPABASE_URL: https://patron.invalid
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: sb_publishable_build_placeholder
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,12 +37,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Test overlay recipes
-        run: node --test overlay/docker/*.test.mjs overlay/windows/*.test.cjs deployment/patrom-stack/*.test.mjs
-      - name: Build local images
-        run: bash scripts/build.sh
-      - name: Require complete overlays
-        run: jq -e '.mode == "complete"' build-output/overlays.json
+      - name: Run portable recipe and update tests
+        run: >-
+          node --test overlay/docker/*.test.mjs deployment/patrom-stack/*.test.mjs
+          overlay/windows/*.test.cjs overlay/ocr/*.test.cjs scripts/*.test.mjs
+      - name: Build local images without publication
+        env:
+          PUBLISH_IMAGES: 'false'
+        run: PUBLISH_IMAGES=false bash scripts/build.sh
       - name: Check out the Patron revision used by the build
         run: |
           upstream="$RUNNER_TEMP/patron-tests"
@@ -42,13 +52,26 @@ jobs:
           git -C "$upstream" fetch -q --depth=1 https://github.com/matematicsolutions/patron.git "$(awk '$1 == "patron" {print $2}' build-output/sources.lock)"
           git -C "$upstream" checkout -q --detach FETCH_HEAD
           node overlay/docker/apply-overlays.mjs "$upstream" "$RUNNER_TEMP/test-overlays.json"
-          jq -e '.mode == "complete"' "$RUNNER_TEMP/test-overlays.json"
+          node --input-type=module - "$RUNNER_TEMP/test-overlays.json" <<'JS'
+          import fs from 'node:fs';
+          import { assertCompleteOverlays, sourceOverlayIds } from './overlay/docker/release-guard.mjs';
+          assertCompleteOverlays(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), { ids: sourceOverlayIds });
+          JS
           node scripts/configure-test-runner.mjs "$upstream"
       - name: Run backend regression suite
         env:
           PORT: '0'
         run: |
           cd "$RUNNER_TEMP/patron-tests/backend"
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Run frontend regression suite
+        env:
+          NEXT_PUBLIC_PATRON_LOCAL_MODE: 'false'
+          # Match Vitest's jsdom origin for the browser CSP regression checks.
+          NEXT_PUBLIC_API_BASE_URL: 'http://localhost:3000/backend'
+        run: |
+          cd "$RUNNER_TEMP/patron-tests/frontend"
           npm ci --no-audit --no-fund
           npm test
       - name: Compare Windows backend recipes with compiled Docker sources
@@ -64,3 +87,73 @@ jobs:
             assert.equal(createHash('sha256').update(js.replace(/\r\n/g, '\n')).digest('hex'), configuredSha256, path);
           }
           JS
+      - name: Require complete overlays and matching local images
+        env:
+          PUBLISH_IMAGES: 'false'
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          import { requireCompleteRelease } from './overlay/docker/release-guard.mjs';
+          assert.equal(process.env.PUBLISH_IMAGES, 'false');
+          const out = 'build-output';
+          const verified = await requireCompleteRelease(out, { requireSplitReports: true });
+          const { recipeRevision: recipe, upstreamRevision, tag, sourceOverlayIds: required } = verified;
+          for (const name of ['pair.json', 'published-images.json', 'registry-images.json',
+            'operator-image.json', 'staged-images.json', 'already-current'])
+            assert.equal(fs.existsSync(`${out}/${name}`), false, `Unexpected publication output: ${name}`);
+          const roles = ['backend', 'frontend', 'operator'];
+          const references = roles.map(role => `${process.env.DOCKERHUB_USERNAME}/patron:${role}-${tag}`);
+          const images = JSON.parse(execFileSync('docker', ['image', 'inspect', ...references], { encoding: 'utf8' }));
+          assert.equal(images.length, roles.length);
+          const localImages = images.map((image, index) => {
+            const labels = image.Config.Labels;
+            const role = labels['io.patron.image.role'];
+            assert.equal(role, roles[index]);
+            assert.equal(labels['org.opencontainers.image.version'], tag);
+            assert.equal(labels['org.opencontainers.image.revision'], role === 'operator' ? recipe : upstreamRevision);
+            if (role !== 'operator') assert.equal(labels['io.patron.overlay.mode'], 'complete');
+            return { role, localImageId: image.Id, labels };
+          });
+          assert.deepEqual(localImages.map(x => x.role).sort(), [...roles].sort());
+          const combinedBytes = fs.readFileSync(`${out}/overlays.json`);
+          for (const role of ['backend', 'frontend']) {
+            const reference = `${process.env.DOCKERHUB_USERNAME}/patron:${role}-${tag}`;
+            const probe = execFileSync('docker', ['create', '--entrypoint', '/bin/true', reference], { encoding: 'utf8' }).trim();
+            try {
+              const actual = `${out}/${role}-overlays.json`;
+              execFileSync('docker', ['cp', `${probe}:/app/overlay-status.json`, actual]);
+              assert.deepEqual(fs.readFileSync(actual), combinedBytes, `${role} embeds a different overlay report`);
+            } finally {
+              execFileSync('docker', ['rm', probe]);
+            }
+          }
+          const overlayReportSha256 = createHash('sha256').update(combinedBytes).digest('hex');
+          fs.writeFileSync(`${out}/pr-validation.json`, JSON.stringify({
+            validationOnly: true, published: false, recipeRevision: recipe,
+            upstreamRevision, tag, sourceOverlays: required, overlayReportSha256, localImages,
+          }, null, 2) + '\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `### PR validation passed\n\nAll ${required.length} source overlays and the OCR runtime overlay are complete.\n\n` +
+            `Built matching local backend/frontend/operator images for \`${tag}\`.\n\n` +
+            `No images or deployment state were published.\n`);
+          JS
+      - name: Upload validation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: patron-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            build-output/sources.lock
+            build-output/tag
+            build-output/source-overlays.json
+            build-output/runtime-overlays.json
+            build-output/overlays.json
+            build-output/backend-overlays.json
+            build-output/frontend-overlays.json
+            build-output/postgres-release.json
+            build-output/pr-validation.json

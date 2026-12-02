@@ -69,7 +69,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node overlay/docker/publish-state.mjs publish build-output
       - name: Maintain automatic source checks
-        if: always() && env.PUBLISH_IMAGES == 'true'
+        if: success() && env.PUBLISH_IMAGES == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node overlay/docker/publish-state.mjs heartbeat build-output

@@ -13,7 +13,7 @@ it("requests usage only on OpenRouter's own endpoint, for streaming and helper c
         const { completeOpenRouterText, streamOpenRouter } = await import("./openrouter");
         const fetchMock = vi.fn<typeof fetch>()
             .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "Title" } }] }))
-            .mockResolvedValueOnce(new Response('data: {"choices":[{"delta":{"content":"Answer"}}]}\n\n'));
+            .mockResolvedValueOnce(new Response('data: {"choices":[{"delta":{"content":"Answer"},"finish_reason":"stop"}]}\n\n'));
         vi.stubGlobal("fetch", fetchMock);
         const params = { model: "openrouter/test", apiKeys: { openrouter: "synthetic-test-key" } };
         expect(await completeOpenRouterText({ ...params, user: "Name this" })).toBe("Title");

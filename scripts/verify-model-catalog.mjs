@@ -13,7 +13,7 @@ await module.evaluate();
 const models = module.namespace;
 // Reapplying source overlays can encounter the final gateway catalog rather
 // than this intermediate catalog. Verify that contract before accepting it.
-if (models.DEFAULT_MAIN_MODEL === 'patron-gpt') {
+if (models.DEFAULT_MAIN_MODEL === 'auto/subscription') {
   await import('./verify-business-catalog.mjs');
   process.exit(0);
 }

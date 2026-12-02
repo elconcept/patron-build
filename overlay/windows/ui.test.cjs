@@ -51,3 +51,31 @@ test('account settings display a saved local tabular model by its own name', () 
   assert.equal(label('ollama/local'), 'ollama/local'); assert.equal(label('unknown'), 'select');
   assert.equal(patchBuiltUi(patched), patched);
 });
+
+test('project messages display their own backend error without changing unrelated error props', () => {
+  const source = '({isError:!!m.error,annotations:m.annotations,mcpCitations:m.mcpCitations})';
+  const patched = patchBuiltUi(source);
+  const message = { error: 'Synthetic provider failure', annotations: ['annotation'], mcpCitations: ['citation'] };
+  const props = Function('m', 'return ' + patched)(message);
+  assert.equal(props.errorMessage, message.error);
+  assert.equal(props.isError, true);
+  assert.deepEqual(props.annotations, ['annotation']);
+  assert.deepEqual(props.mcpCitations, ['citation']);
+  assert.equal(patchBuiltUi(patched), patched);
+  const unrelated = '({isError:!!m.error,annotations:other.annotations,mcpCitations:m.mcpCitations})';
+  assert.equal(patchBuiltUi(unrelated), unrelated);
+});
+
+test('current main picker upgrades to five logical choices, correct key groups and stable local preferences', () => {
+  const before = fixture('7660b8f6'), after = patchBuiltUi(before);
+  const view = Function(after + ';return { choices:u, main:p, resolve:h, visible, available, selected, groups, family };')();
+  assert.equal(view.main, 'auto/subscription');
+  assert.deepEqual(view.groups.flatMap(group => view.visible(group).map(row => row.label)), ['Automatyczny (abonamenty)', 'GPT', 'Claude', 'Gemini', 'OpenLLM']);
+  assert.equal(view.resolve('patron-gpt-deep'), 'auto/gpt');
+  assert.equal(view.resolve('patron-gemini'), 'auto/gemini');
+  assert.equal(view.resolve('patron-helper'), 'auto/best-free');
+  for (const model of models) assert.equal(view.family(model.group), model.provider);
+  assert.equal(view.resolve('ollama/local'), 'ollama/local');
+  assert.equal(view.selected('ollama/local'), 'ollama/local');
+  assert.equal(patchBuiltUi(after), after);
+});

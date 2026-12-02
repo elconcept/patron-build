@@ -17,7 +17,7 @@ const PRIVATE_KEYS = new Set([
 ]);
 
 function parsePrivateEnv(text) {
-  return Object.fromEntries(Object.entries(parseEnv(text)).filter(([key]) => PRIVATE_KEYS.has(key) || /^PATRON_OCR_[A-Z0-9_]+$/.test(key)));
+  return Object.fromEntries(Object.entries(parseEnv(text)).filter(([key]) => PRIVATE_KEYS.has(key) || /^PATRON_(?:OCR|MCP)_[A-Z0-9_]+$/.test(key)));
 }
 function serializePrivateEnv(env) {
   return Object.entries(env).map(([key, value]) => {
@@ -54,11 +54,22 @@ function planBackend(resources, recipes) {
     let after;
     try { after = patchText(before, item.hunks, label); }
     catch (error) {
-      if (!item.upgradeHunks) throw error;
-      // Start again from the untouched file; never mix a half-applied pristine
-      // patch with a previous-release delta. Validate all current contexts too.
-      after = patchText(before, item.upgradeHunks, label);
-      if (patchText(after, item.hunks, label) !== after) throw error;
+      // Every candidate starts from untouched bytes; never combine partial
+      // attempts. Existing contextual upgrades keep their previous behavior.
+      if (item.upgradeHunks) {
+        try {
+          const candidate = patchText(before, item.upgradeHunks, label);
+          if (patchText(candidate, item.hunks, label) === candidate) after = candidate;
+        } catch { /* an explicit historical variant may apply instead */ }
+      }
+      if (after === undefined) {
+        const digest = sha256(normalize(before));
+        const variants = (item.upgradeVariants || []).filter(variant => variant.fromSha256 === digest);
+        if (variants.length !== 1) throw error;
+        after = patchText(before, variants[0].hunks, label);
+        if (sha256(normalize(after)) !== item.configuredSha256) throw Error('Overlay variant output digest mismatch: ' + label);
+        if (patchText(after, item.hunks, label) !== after) throw error;
+      }
     }
     new vm.Script(after, { filename: 'backend/' + item.path });
     if (after !== before) { fs.accessSync(target, fs.constants.W_OK); changes.set(target, after); }

@@ -151,6 +151,11 @@ test('private environment is data and cannot override profile identity or proces
   assert.equal(engine.parsePrivateEnv(engine.serializePrivateEnv({ PATRON_OCR_CMD: windowsCommand })).PATRON_OCR_CMD, windowsCommand);
 });
 
+test('private MCP header references reach the backend through only the dedicated namespace', () => {
+  const env = engine.parsePrivateEnv('PATRON_MCP_AUTHORIZATION="Bearer synthetic-private"\nRANDOM_MCP_TOKEN=other\nNODE_OPTIONS=evil\nPATRON_DB_PATH=evil\n');
+  assert.deepEqual(env, { PATRON_MCP_AUTHORIZATION: 'Bearer synthetic-private' });
+});
+
 test('process lock remains held until an asynchronous installation completes', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'patron-overlay-lock-'));
   try {
@@ -172,4 +177,35 @@ test('stale lock from a reused PID is reclaimed by process birth identity', () =
     fs.writeFileSync(path.join(home, '.operation-lock/owner.json'), JSON.stringify({ pid: process.pid, birth: 'a-different-process-incarnation', token: 'dead-generation', startedAt: 1 }));
     assert.equal(engine.withLock({ home }, () => 'recovered'), 'recovered');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+for (const eol of ['\n', '\r\n']) test(`known SHA variant upgrades exactly and preserves ${JSON.stringify(eol)} line endings`, () => {
+  const f = fixture();
+  try {
+    const item = f.recipes.backend[0], file = path.join(f.resources, 'backend/dist/a.js');
+    const historical = '// header\n// retired overlay\n// footer\n';
+    item.configuredSha256 = engine.sha256(item.hunks[0].after);
+    item.upgradeVariants = [{ sourceRevision: 'known-fixture', fromSha256: engine.sha256(historical), hunks: [{ before: historical, after: item.hunks[0].after }] }];
+    fs.writeFileSync(file, historical.replaceAll('\n', eol));
+    engine.applyPlan(engine.planBackend(f.resources, f.recipes));
+    assert.equal(fs.readFileSync(file, 'utf8'), item.hunks[0].after.replaceAll('\n', eol));
+    assert.equal(engine.planBackend(f.resources, f.recipes).size, 0);
+  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+});
+
+test('variant rejects changed old bytes or a wrong output digest before any planned writes', () => {
+  const f = fixture();
+  try {
+    const item = f.recipes.backend[1], file = path.join(f.resources, 'backend/dist/b.js');
+    const old = '// retired second\n';
+    item.configuredSha256 = engine.sha256(item.hunks[0].after);
+    item.upgradeVariants = [{ sourceRevision: 'known-fixture', fromSha256: engine.sha256(old), hunks: [{ before: old, after: item.hunks[0].after }] }];
+    fs.writeFileSync(file, old + '// unknown change\n');
+    assert.throws(() => engine.planBackend(f.resources, f.recipes), /incompatible/i);
+    assert.match(fs.readFileSync(path.join(f.resources, 'backend/dist/a.js'), 'utf8'), /old behavior/);
+    fs.writeFileSync(file, old); item.configuredSha256 = 'f'.repeat(64);
+    assert.throws(() => engine.planBackend(f.resources, f.recipes), /incompatible|digest/i);
+    assert.equal(fs.readFileSync(file, 'utf8'), old);
+    assert.match(fs.readFileSync(path.join(f.resources, 'backend/dist/a.js'), 'utf8'), /old behavior/);
+  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
 });

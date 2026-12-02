@@ -1,0 +1,68 @@
+--- a/backend/src/lib/mcp/index.ts
++++ b/backend/src/lib/mcp/index.ts
+@@ -63,6 +63,10 @@
+     env?: Record<string, string>;
+     // http
+     url?: string;
++    headers?: Record<string, string>;
++    // Header name -> environment variable containing the complete header value.
++    // Environment values take precedence over literal headers, case-insensitively.
++    headerEnv?: Record<string, string>;
+     // ADR-0134: runtime konektora dla bundlingu desktop. "node" (domyslny) =
+     // dist/index.js pod Node Electrona; "python" = frozen-exe (PyInstaller).
+     // Nie zmienia kontraktu MCP ani trust - tylko sposob uruchomienia/bundlowania.
+@@ -343,6 +347,34 @@
+     ok: boolean;
+ }
+ 
++function httpRequestHeaders(cfg: McpServerConfig): Headers {
++    const headers = new Headers();
++    const invalid = (code: string): Error => Object.assign(
++        new Error("Invalid MCP HTTP header configuration"), { code },
++    );
++    for (const [field, values] of [["headers", cfg.headers], ["headerEnv", cfg.headerEnv]] as const) {
++        if (values === undefined) continue;
++        if (!values || typeof values !== "object" || Array.isArray(values)) {
++            throw invalid("MCP_HTTP_HEADERS_INVALID");
++        }
++        for (const [name, configured] of Object.entries(values)) {
++            if (typeof configured !== "string") throw invalid("MCP_HTTP_HEADERS_INVALID");
++            let value = configured;
++            if (field === "headerEnv") {
++                value = process.env[configured] ?? "";
++                if (!value.trim()) throw invalid("MCP_HTTP_HEADER_ENV_MISSING");
++            }
++            try {
++                headers.set(name, value);
++            } catch {
++                // Native header errors can include the value (and credentials).
++                throw invalid("MCP_HTTP_HEADERS_INVALID");
++            }
++        }
++    }
++    return headers;
++}
++
+ async function connectAndDiscover(cfg: McpServerConfig): Promise<DiscoveredServer> {
+     const client = new Client({ name: "polski-legal-ai", version: "1.0.0" });
+ 
+@@ -367,7 +399,9 @@
+                 );
+                 return { cfg, client, tools: [], ok: false };
+             }
+-            transport = new StreamableHTTPClientTransport(new URL(cfg.url));
++            transport = new StreamableHTTPClientTransport(new URL(cfg.url), {
++                requestInit: { headers: httpRequestHeaders(cfg) },
++            });
+         } else {
+             console.warn(
+                 `[MCP] Server "${cfg.name}" has unknown transport "${(cfg as McpServerConfig).transport}" - skipping`,
+@@ -381,7 +415,7 @@
+     } catch (err) {
+         console.warn(
+             `[MCP] Could not connect to server "${cfg.name}" - skipping. Reason:`,
+-            err,
++            logErrorClass(err),
+         );
+         return { cfg, client, tools: [], ok: false };
+     }

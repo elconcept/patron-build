@@ -1,6 +1,8 @@
 // Generate the backend and browser mirrors from the same contract as Desktop.
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import catalog from '../overlay/windows/catalog.cjs';
 
 const root = process.argv[2];
@@ -24,7 +26,7 @@ for (const provider of ['openai', 'claude', 'gemini']) {
   const main = models.filter(m => m.provider === provider && m.picker).map(m => m.id);
   for (const tier of ['MAIN', 'MID', 'LOW']) {
     const name = `${provider.toUpperCase()}_${tier}_MODELS`;
-    const ids = tier === 'MAIN' ? main : provider === 'openai' ? [helperModel] : main;
+    const ids = main;
     replace(be, new RegExp(`^export const ${name} = \\[[^\\]]+\\] as const;`, 'gm'),
       `export const ${name} = ${json(ids)} as const;`);
   }
@@ -32,17 +34,21 @@ for (const provider of ['openai', 'claude', 'gemini']) {
 for (const [name, id] of Object.entries({ MAIN: defaultModel, TITLE: helperModel, TABULAR: helperModel })) {
   replace(be, new RegExp(`^export const DEFAULT_${name}_MODEL = "[^"]+";`, 'gm'), `export const DEFAULT_${name}_MODEL = ${json(id)};`);
 }
+const routerModels = models.filter(m => m.provider === 'openrouter').map(m => m.id);
+replace(be, 'const ALL_MODELS = new Set<string>([', `export const OPENROUTER_MAIN_MODELS = ${json(routerModels)} as const;\nexport const OPENROUTER_MID_MODELS = [${json(helperModel)}] as const;\nexport const OPENROUTER_LOW_MODELS = [${json(helperModel)}] as const;\n\nconst ALL_MODELS = new Set<string>([\n    ...OPENROUTER_MAIN_MODELS,`);
 const aliasSource = `export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = ${json(aliases, null, 4)};`;
 for (const file of [be, fe]) replace(file, /^export const LEGACY_MODEL_ALIASES:[^\n]+ = \{\n[\s\S]*?^\};/gm, aliasSource);
+replace(be, aliasSource, `${aliasSource}\n\nexport function canonicalModelId(model: string): string {\n    return Object.prototype.hasOwnProperty.call(LEGACY_MODEL_ALIASES, model) ? LEGACY_MODEL_ALIASES[model]! : model;\n}\n\nexport function transportForModel(model: string): "responses" | "messages" | "chat-completions" | "gemini" {\n    model = canonicalModelId(model);\n${models.map(m => `    if (model === ${json(m.id)}) return ${json(m.transport)};`).join('\n')}\n    const provider = providerForModel(model);\n    return provider === "openai" ? "responses" : provider === "claude" ? "messages" : provider === "openrouter" ? "chat-completions" : "gemini";\n}`);
+
 
 // Match the exact gateway ID before the native compatibility paths. Ollama
 // still dispatches separately in llm/index.ts and remains the only local path.
 const dispatch = 'export function providerForModel(model: string): Provider {';
-replace(be, dispatch, `${dispatch}\n${models.map(m => `    if (model === ${json(m.id)}) return ${json(m.provider)};`).join('\n')}`);
+replace(be, dispatch, `${dispatch}\n    model = canonicalModelId(model);\n${models.map(m => `    if (model === ${json(m.id)}) return ${json(m.provider)};`).join('\n')}`);
 replace(be, 'ALL_MODELS.has(naNastepce) || isOpenRouterModel(naNastepce) || isOllamaModel(naNastepce)',
   'ALL_MODELS.has(naNastepce) || isOllamaModel(naNastepce)');
 replace(be, 'const naNastepce = id ? LEGACY_MODEL_ALIASES[id] ?? id : id;',
-  'const naNastepce = id && Object.prototype.hasOwnProperty.call(LEGACY_MODEL_ALIASES, id) ? LEGACY_MODEL_ALIASES[id] : id;');
+  'const naNastepce = id ? canonicalModelId(id) : id;');
 const audit = 'backend/src/lib/routing/auditLlmRoute.ts';
 replace(audit, 'import { OPENROUTER_PREFIX } from "../llm/models";', 'import { providerForModel } from "../llm/models";');
 replace(audit, /    if \(model.startsWith\(OPENROUTER_PREFIX\)\)[^\n]*\n(?:    if \(model.startsWith[^\n]*\n){3}    return "unknown";/g,
@@ -50,8 +56,16 @@ replace(audit, /    if \(model.startsWith\(OPENROUTER_PREFIX\)\)[^\n]*\n(?:    i
 
 const rows = models.map(({ id, label, group }) => `    { id: ${json(id)}, label: ${json(label)}, group: ${json(group)} },`);
 replace(fe, /\/\/ Lokalny \(Ollama\)[\s\S]*?^export const DEFAULT_MODEL_ID = "[^"]+";/gm,
-  `// Catalog includes auxiliary routes for account settings and saved choices.\nexport const MODELS: ModelOption[] = [\n${rows.join('\n')}\n];\nexport const MAIN_MODELS = MODELS.filter(m => m.id !== ${json(helperModel)});\nexport const DEFAULT_MODEL_ID = ${json(defaultModel)};`);
+  `// Shared logical choices; protocol and credential family are independent.\nexport const MODELS: ModelOption[] = [\n${rows.join('\n')}\n];\nexport const MAIN_MODELS = MODELS;\nexport const DEFAULT_MODEL_ID = ${json(defaultModel)};`);
 replace(fe, 'const items = MODELS.filter(', 'const items = MAIN_MODELS.filter(');
+const groupOrder = [...new Set(models.filter(m => m.picker).map(m => m.group))];
+replace(fe, '    | "OpenAI";', '    | "OpenAI"\n    | "Automatyczny"\n    | "OpenLLM";');
+replace(fe, /const GROUP_ORDER: ModelGroup\[\] = \[[^\]]+\];/g, `const GROUP_ORDER: ModelGroup[] = ${json(groupOrder)};`);
+replace(account, /    const groups: \("Anthropic" \| "Google" \| "OpenAI"\)\[\] = \[[^\]]+\];/g,
+  `    const groups = ${json(groupOrder)} as const;`);
+replace('frontend/src/app/lib/modelAvailability.ts', '    if (group === "OpenRouter") return "openrouter";',
+  '    if (group === "OpenRouter" || group === "Automatyczny" || group === "OpenLLM") return "openrouter";');
+
 // Saved local choices must never silently become a cloud default.
 replace(fe, '    const n = LEGACY_MODEL_ALIASES[id] ?? id;', '    if (id.startsWith("ollama/")) return id;\n    const n = LEGACY_MODEL_ALIASES[id] ?? id;');
 replace(fe, 'selected?.label ?? t("chat.modelLabel")', 'selected?.label ?? (value.startsWith("ollama/") ? value : t("chat.modelLabel"))');
@@ -72,34 +86,27 @@ replace(settings, /\/\/ Title generation is a lightweight task[\s\S]*?^\}\n\nexp
   '// The operator helper handles titles independently of which other keys are present.\nexport async function getUserModelSettings');
 replace(settings, 'title_model: resolveTitleModel(api_keys),', 'title_model: DEFAULT_TITLE_MODEL,');
 const titleHints = {
-  pl: 'Tytuły czatów generuje automatycznie model patron-helper.', en: 'Chat titles are generated automatically by patron-helper.',
-  de: 'Chat-Titel werden automatisch von patron-helper erstellt.', es: 'patron-helper genera automáticamente los títulos de los chats.',
-  fr: 'patron-helper génère automatiquement les titres des conversations.', it: 'patron-helper genera automaticamente i titoli delle chat.',
-  pt: 'O patron-helper gera automaticamente os títulos das conversas.',
+  pl: 'Tytuły czatów generuje automatycznie OpenLLM.', en: 'Chat titles are generated automatically by OpenLLM.',
+  de: 'Chat-Titel werden automatisch von OpenLLM erstellt.', es: 'OpenLLM genera automáticamente los títulos de los chats.',
+  fr: 'OpenLLM génère automatiquement les titres des conversations.', it: 'OpenLLM genera automaticamente i titoli delle chat.',
+  pt: 'O OpenLLM gera automaticamente os títulos das conversas.',
 };
 for (const [locale, text] of Object.entries(titleHints)) {
   replace(`frontend/src/i18n/${locale}.ts`, /^        keysTitleGenHint:(?:\n            )?[^\n]+,$/gm, `        keysTitleGenHint: ${json(text)},`);
 }
 
-// Retain the old price keys for historical usage. Fixed-family gateway routes
-// use first-step estimates; auto/thrifty has no single defensible estimate.
-const pricing = 'backend/src/lib/llm/pricing.ts';
-const priceAnchor = '    "gpt-6-luna": currentGptPrice(0.1, 0.5),';
-const estimates = { 'patron-gpt': 'gpt-6.2-astra', 'patron-gpt-deep': 'gpt-6.2-astra',
-  'patron-claude': 'claude-opus-5-5', 'patron-gemini': 'gemini-4-hydrogen', [helperModel]: 'gpt-6-luna',
-  'claude-fable-5-1': 'claude-opus-5-5', 'gpt-business': 'gpt-6.2-astra' };
-for (const id of Object.keys(aliases).filter(id => /^gpt-6(?:\.2)?-astra-/.test(id))) estimates[id] = id.slice(0, id.lastIndexOf('-'));
-replace(pricing, priceAnchor, [priceAnchor, ...Object.entries(estimates).map(([id, base]) => `    get ${json(id)}() { return PRICING[${json(base)}]!; },`)].join('\n'));
+// Keep historical actual-model pricing. Dynamic Auto and retired logical routes
+// have no fabricated static estimate; resolveCost reports unpriced unless a real
+// provider cost is available.
 
 // Align upstream compatibility specs with the changed contracts. Keep their
 // native adapter, historical pricing, unknown-id and mirror coverage intact.
 const mirror = 'backend/src/lib/llm/models-mirror.test.ts';
-replace(mirror, 'expect(providerForModel(nowy)).toBe(providerForModel(stary));',
-  'expect(providerForModel(nowy)).toBe(nowy === "patron-claude" ? "claude" : "openai");');
 for (const tier of ['MAIN', 'MID', 'LOW']) replace(mirror, new RegExp(`expect\\(\\[\\.\\.\\.CLAUDE_${tier}_MODELS\\]\\)\\.toEqual\\(\\[[^\\]]+\\]\\);`, 'g'),
-  `expect([...CLAUDE_${tier}_MODELS]).toEqual(["patron-claude"]);`);
+  `expect([...CLAUDE_${tier}_MODELS]).toEqual(["auto/claude-sonnet"]);`);
+replace(mirror, 'expect(feIds.length).toBeGreaterThan(5);', 'expect(feIds.length).toBe(5);');
 const routerTest = 'backend/src/lib/llm/openrouter.test.ts';
-replace(routerTest, 'expect(resolveModel("gpt-5.5", "fb")).toBe("gpt-6.2-astra");', 'expect(resolveModel("gpt-5.5", "fb")).toBe("patron-gpt");');
+replace(routerTest, 'expect(resolveModel("gpt-5.5", "fb")).toBe("gpt-6.2-astra");', 'expect(resolveModel("gpt-5.5", "fb")).toBe("auto/gpt");');
 replace(routerTest, '"openrouter/meta-llama/llama-3.3-70b",\n    );', '"fb", // arbitrary cloud model outside the gateway catalog\n    );');
 replace('backend/src/routes/draft-model-project.test.ts', 'const CLOUD = "openrouter/google/gemini-3-flash-preview";', `const CLOUD = ${json(defaultModel)};`);
 // Local models may be saved by older clients even though no local model is
@@ -117,5 +124,18 @@ for (const [old, former] of [['openrouter/anthropic/claude-opus-4.8', 'openroute
 }
 const contract = fs.readFileSync(new URL('../patches/catalog/gateway-catalog.test.ts', import.meta.url), 'utf8');
 changes.set(path.join(root, 'backend/src/lib/llm/gateway-catalog.test.ts'), contract);
+for (const [asset, target] of [
+  ['responses/native-auto-credentials.test.ts', 'backend/src/lib/llm/native-auto-credentials.test.ts'],
+  ['catalog/native-auto-picker.test.tsx', 'frontend/src/app/components/assistant/native-auto-picker.test.tsx'],
+]) changes.set(path.join(root, target), fs.readFileSync(new URL('../patches/' + asset, import.meta.url), 'utf8'));
+
 for (const [file, text] of changes) fs.writeFileSync(file, text);
+const credentialsPatch = fileURLToPath(new URL('../patches/responses-credentials.patch', import.meta.url));
+const check = spawnSync('git', ['apply', '--check', credentialsPatch], { cwd: root, encoding: 'utf8' });
+if (check.status === 0) {
+  const applied = spawnSync('git', ['apply', credentialsPatch], { cwd: root, encoding: 'utf8' });
+  if (applied.status !== 0) throw new Error(applied.stderr);
+} else if (spawnSync('git', ['apply', '--reverse', '--check', credentialsPatch], { cwd: root }).status !== 0) {
+  throw new Error('Responses credential-family patch drift: ' + check.stderr);
+}
 console.log(`Configured ${models.length} gateway routes and ${Object.keys(aliases).length} legacy migrations.`);

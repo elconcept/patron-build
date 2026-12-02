@@ -29,12 +29,12 @@ const availability = await evaluate(read('frontend/src/app/lib/modelAvailability
 });
 
 assert.deepEqual(models.filter(m => m.picker).map(m => [m.id, m.label]), [
-  ['patron-gpt', 'GPT-6.2 Astra'], ['patron-gpt-deep', 'GPT-6.2 Astra - analiza pogłębiona'],
-  ['patron-gemini', 'Gemini 4'], ['patron-claude', 'Claude'], ['auto/thrifty', 'Auto (oszczędny)'],
+  ['auto/subscription', 'Automatyczny (abonamenty)'], ['auto/gpt', 'GPT'],
+  ['auto/claude-sonnet', 'Claude'], ['auto/gemini', 'Gemini'], ['auto/best-free', 'OpenLLM'],
 ]);
-assert.equal(be.DEFAULT_MAIN_MODEL, 'patron-gpt');
+assert.equal(be.DEFAULT_MAIN_MODEL, 'auto/subscription');
 assert.equal(picker.DEFAULT_MODEL_ID, be.DEFAULT_MAIN_MODEL);
-assert.equal(be.DEFAULT_TITLE_MODEL, 'patron-helper');
+assert.equal(be.DEFAULT_TITLE_MODEL, 'auto/best-free');
 assert.equal(be.DEFAULT_TABULAR_MODEL, be.DEFAULT_TITLE_MODEL);
 assert.deepEqual(Object.fromEntries(picker.MODELS.map(m => [m.id, m.label])), Object.fromEntries(models.map(m => [m.id, m.label])));
 assert.deepEqual(Array.from(picker.MAIN_MODELS, m => m.id), models.filter(m => m.picker).map(m => m.id));
@@ -46,10 +46,11 @@ for (const [old, current] of Object.entries(aliases)) {
   assert.equal(be.resolveModel(old, 'BAD'), current, old);
   assert.equal(picker.dozwolonyModel(old), current, old);
 }
-for (const { id, provider } of models) {
+for (const { id, provider, transport } of models) {
   assert.equal(be.resolveModel(id, 'BAD'), id);
   assert.equal(picker.dozwolonyModel(id), id);
   assert.equal(be.providerForModel(id), provider, id);
+  assert.equal(be.transportForModel(id), transport, id);
   assert.equal(availability.getModelProvider(id), provider, id);
   for (const key of ['openai', 'claude', 'gemini', 'openrouter']) {
     assert.equal(availability.isModelAvailable(id, { [key]: { configured: true } }), key === provider, id);
@@ -75,10 +76,10 @@ for (const file of [account, 'frontend/src/contexts/UserProfileContext.tsx',
 for (const file of ['backend/schema.sql', 'backend/src/lib/db/schema.sqlite.ts']) {
   assert.ok(read(file).includes(`tabular_model text not null default '${helperModel}'`), file);
 }
-assert.match(read('backend/src/lib/db/sqlite-connection.ts'), /values \(\?, \?, \?, 'Free', 0, \?, 'patron-helper'/);
+assert.match(read('backend/src/lib/db/sqlite-connection.ts'), /values \(\?, \?, \?, 'Free', 0, \?, 'auto\/best-free'/);
 assert.match(read('backend/src/routes/user.ts'), /user_id: userId,\s*tabular_model: DEFAULT_TABULAR_MODEL,/);
 for (const locale of ['pl', 'en', 'de', 'es', 'fr', 'it', 'pt']) {
-  assert.match(read(`frontend/src/i18n/${locale}.ts`), /keysTitleGenHint: "[^"\n]*patron-helper/);
+  assert.match(read(`frontend/src/i18n/${locale}.ts`), /keysTitleGenHint: "[^"\n]*OpenLLM/);
 }
 
 let keys = {};
@@ -89,7 +90,7 @@ const settings = await evaluate(read('backend/src/lib/userSettings.ts'), {
 for (const provider of ['openai', 'gemini', 'claude', 'openrouter', null]) {
   keys = provider ? { [provider]: 'synthetic' } : {};
   for (const [saved, expected] of [[null, helperModel], ['unlisted', helperModel], ['openrouter/patron-free-llm', helperModel],
-    ['gemini-4-hydrogen', 'patron-gemini'], ['gpt-6-astra-xhigh', 'patron-gpt-deep'], [defaultModel, defaultModel], [local, local]]) {
+    ['gemini-4-hydrogen', 'auto/gemini'], ['gpt-6-astra-xhigh', 'auto/gpt'], [defaultModel, defaultModel], [local, local]]) {
     const query = { select() { return this; }, eq() { return this; }, async single() { return { data: { tabular_model: saved } }; } };
     const result = await settings.getUserModelSettings('fixture', { from: () => query });
     assert.equal(result.title_model, helperModel);
@@ -97,4 +98,4 @@ for (const provider of ['openai', 'gemini', 'claude', 'openrouter', null]) {
     assert.deepEqual(result.api_keys, keys);
   }
 }
-console.log(`Verified ${models.length} cloud routes, five picker labels, ${Object.keys(aliases).length} flat migrations, provider keys, local Ollama and auxiliary preferences.`);
+console.log(`Verified ${models.length} cloud routes, five logical picker labels, ${Object.keys(aliases).length} flat migrations, provider keys, local Ollama and auxiliary preferences.`);

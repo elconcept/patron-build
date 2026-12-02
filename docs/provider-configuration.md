@@ -2,17 +2,27 @@
 
 The images use Patron's provider adapters. No JavaScript bind mount is required.
 
-| Provider | Environment variable | Example base | Appended endpoint |
+| Logical choice / adapter | Environment variable | Example base | Appended endpoint |
 | --- | --- | --- | --- |
-| OpenAI | `OPENAI_BASE_URL` | `https://gateway.example/v1` | `/responses` |
-| Anthropic | `ANTHROPIC_BASE_URL` | `https://gateway.example` | SDK: `/v1/messages` |
-| Google | `GOOGLE_GEMINI_BASE_URL` | `https://gateway.example` | SDK: `/v1beta/models/...` |
-| OpenRouter | `OPENROUTER_BASE_URL` | `https://gateway.example/v1` | `/chat/completions`; optional `/credits` |
+| GPT / Responses | `OPENAI_BASE_URL` | `https://gateway.example/v1` | `/responses` |
+| Gemini / Responses | `GOOGLE_GEMINI_BASE_URL` or `GEMINI_BASE_URL` | `https://gateway.example/tenant/v1beta` | normalized `/tenant/v1/responses` |
+| Claude / Messages | `ANTHROPIC_BASE_URL` | `https://gateway.example` | SDK: `/v1/messages` |
+| Automatic and OpenLLM / Chat Completions | `OPENROUTER_BASE_URL` | `https://gateway.example/v1` | `/chat/completions`; optional `/credits` |
 
-`GEMINI_BASE_URL` is also accepted when `GOOGLE_GEMINI_BASE_URL` is absent.
-Trailing slashes are removed for the raw HTTP adapters. SDK bases are origins,
-without the native version or request path. Unconfigured bases preserve the
-provider's normal endpoint.
+Protocol and credential family are separate. Gemini uses `GEMINI_API_KEY` through
+Responses; it never falls back to an OpenAI key. Its Responses route requires an
+explicit compatible custom gateway. An absent base or a public native Google /
+OpenAI endpoint fails before the request. Only an exact terminal `/v1beta` is
+changed to `/v1`; deployment prefixes remain intact. An origin or prefix without
+a version receives `/v1`. `GOOGLE_GEMINI_BASE_URL` takes precedence over
+`GEMINI_BASE_URL`. Query strings, fragments and URL-embedded credentials are not
+accepted as a Gemini gateway base.
+
+The native Google SDK adapter remains available for native model paths outside
+the curated Auto contract. Its base and native `/v1beta/models/...` behavior are
+unchanged. Other adapters preserve their existing default endpoints and remove
+trailing slashes where needed; the curated Auto catalog requires a gateway that
+implements the listed native routes.
 
 Configured bases apply to all requests for that provider. Set the matching
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, and, when enabled,
@@ -25,14 +35,23 @@ credentials belong at the gateway, not in a client configured for the gateway.
 Configure the following IDs and key grants at the gateway before deploying the
 Docker or Windows overlay. Both send the resolved ID unchanged.
 
-| Gateway ID | Picker label / purpose | API |
-| --- | --- | --- |
-| `patron-gpt` | GPT-6.2 Astra (default) | Responses |
-| `patron-gpt-deep` | GPT-6.2 Astra - analiza pogłębiona | Responses |
-| `patron-gemini` | Gemini 4 | Responses |
-| `patron-claude` | Claude | Messages |
-| `auto/thrifty` | Auto (oszczędny) | Responses |
-| `patron-helper` | Background tasks, titles and tabular default; hidden in chat picker | Responses |
+| Native gateway ID | Picker label / purpose | Credential family | API |
+| --- | --- | --- | --- |
+| `auto/subscription` | Automatyczny (abonamenty), default and first | OpenRouter | Chat Completions |
+| `auto/gpt` | GPT | OpenAI | Responses |
+| `auto/claude-sonnet` | Claude | Anthropic | Messages |
+| `auto/gemini` | Gemini | Gemini | Responses |
+| `auto/best-free` | OpenLLM; also the titles and tabular default | OpenRouter | Chat Completions |
+
+The five choices name logical model families/policies, not a fabricated fixed
+model version. Automatic uses the subscription policy; no metered fallback is
+promised by that label. Both pickers use the same contract and family-specific
+key availability. Legacy `patron-gpt`/`patron-gpt-deep` map to GPT,
+`patron-gemini` to Gemini, `patron-claude` to Claude, `auto/thrifty` and the old
+prefixed subscription ID to Automatic, and `patron-helper`/old free IDs to
+OpenLLM. Historical version and effort-suffixed choices migrate to their
+families. These aliases never synthesize an effort; the adapter forwards an
+explicit `reasoningEffort` if provided and otherwise leaves effort unspecified.
 
 Saved IDs resolve to gateway IDs on read. `ollama/*` remains a local transport
 outside the cloud catalog. Case consent and egress rules still apply.
@@ -42,7 +61,7 @@ default during rollout; rebuilding an image does not change it. This leaves
 saved user preferences intact:
 
 ```sql
-ALTER TABLE public.user_profiles ALTER COLUMN tabular_model SET DEFAULT 'patron-helper';
+ALTER TABLE public.user_profiles ALTER COLUMN tabular_model SET DEFAULT 'auto/best-free';
 ```
 
 Responses tool loops on gateways send the transcript, prior function calls and
@@ -50,23 +69,18 @@ their results immediately. Only `api.openai.com` uses `previous_response_id`,
 with transcript replay if stored state has expired. On the Chat Completions
 transport, only `openrouter.ai` receives the `usage.include` extension.
 
-Responses `type:error` events are treated as failures even when an intermediary
-has already sent HTTP 200 and started a keepalive stream. The adapter reports a
-static error, does not print the upstream error body and does not retry the
-request or execute tools from that failed stream. Gateway availability remains
-a separate condition; an explicit error is not a successful fallback.
+Both Responses and Chat Completions reject failed or truncated streams before
+queued tools execute, even after HTTP 200. Recognized terminal boundaries stop
+late frames from creating work; readers are cancelled/released on completion or
+failure. Failure text is static and excludes private upstream error details.
+Gateway availability remains a separate condition; an explicit error is not a
+successful fallback.
 
-Configured native-model price entries use standard text-token estimates from the
-[OpenAI price list](https://developers.openai.com/api/docs/pricing) and
-[Google price list](https://aistudio.google.com/docs/pricing), checked on
-2026-11-29. The GPT long-context multiplier and Google's published December 1
-Carbon/Argon price transition are represented. These are current-rate estimates,
-not historical invoices or negotiated gateway prices; reported actual costs take
-precedence. Fixed-family gateway routes use first-step estimates; `auto/thrifty`
-has no single rate. These estimates cannot identify a fallback's actual cost.
-The upstream audit records a tool loop's aggregate tokens, so the long-context
-threshold is evaluated against that aggregate and can overestimate a long loop
-whose individual requests each remain below the threshold.
+Dynamic Auto routes and retired logical route names have no fixed price entry.
+A real returned cost takes precedence; otherwise usage is explicitly unpriced.
+Responses aggregates `usage.cost` only when every iteration reports a finite,
+nonnegative cost; an unknown iteration does not become a fabricated zero.
+Historical actual-model price entries remain available for old usage records.
 
 The web frontend forwards the authenticated Supabase Bearer session to protected
 operational APIs. The backend's authorization and audit controls are unchanged.

@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 out=build-output
+node overlay/docker/release-guard.mjs "$out"
 tag=$(cat "$out/tag")
 if [[ -f "$out/already-current" ]]; then exit 0; fi
 : "${DOCKERHUB_USERNAME:?missing registry namespace}"

@@ -1,7 +1,7 @@
 --- a/backend/src/lib/llm/openai.ts
 +++ b/backend/src/lib/llm/openai.ts
 @@ -13,7 +13,10 @@
- 
+
  type ResponseInputItem =
      | { role: "user" | "assistant"; content: string }
 -    | { type: "function_call_output"; call_id: string; output: string };
@@ -9,10 +9,10 @@
 +    | ResponseOutputItem;
 +
 +type ResponseOutputItem = { type: string; [key: string]: unknown };
- 
+
  type ResponseFunctionTool = {
      type: "function";
-@@ -32,8 +35,13 @@
+@@ -32,8 +35,15 @@
  type ResponseStreamEvent = {
      type?: string;
      delta?: string;
@@ -21,14 +21,26 @@
 +    response?: {
 +        id?: string;
 +        output_text?: string;
++        status?: string;
++        error?: unknown;
 +        output?: ResponseOutputItem[];
 +        usage?: { input_tokens?: number; output_tokens?: number };
 +    };
 +    item?: ResponseOutputItem;
  };
- 
+
  function apiKey(override?: string | null): string {
-@@ -77,9 +85,14 @@
+@@ -64,7 +74,7 @@
+
+ function extractSseJson(buffer: string): { events: unknown[]; rest: string } {
+     const events: unknown[] = [];
+-    const chunks = buffer.split(/\n\n/);
++    const chunks = buffer.split(/\r?\n\r?\n/);
+     const rest = chunks.pop() ?? "";
+
+     for (const chunk of chunks) {
+@@ -76,11 +86,13 @@
+
          for (const data of dataLines) {
              if (!data || data === "[DONE]") continue;
 +            let event: ResponseStreamEvent;
@@ -39,13 +51,11 @@
 -                // Incomplete events stay buffered until the next read.
 +                continue;
              }
-+            if (event?.type === "error") {
-+                throw new Error("OpenAI Responses stream failed before completion.");
-+            }
 +            events.push(event);
          }
      }
-@@ -146,6 +159,10 @@
+
+@@ -146,6 +158,10 @@
              `OpenAI request failed (${response.status}): ${text || response.statusText}`,
          );
          (err as { status?: number }).status = response.status;
@@ -55,8 +65,8 @@
 +        } catch { /* Preserve the original provider error for non-JSON bodies. */ }
          throw err;
      }
- 
-@@ -168,22 +185,40 @@
+
+@@ -168,22 +184,40 @@
      const key = apiKey(apiKeys?.openai);
      const responseTools = toResponseTools(tools);
      let input = toResponseInput(params.messages);
@@ -67,7 +77,7 @@
 +    let promptTokens: number | null = null;
 +    let completionTokens: number | null = null;
      const hasTools = responseTools.length > 0;
- 
+
      let stop: StopReason = "max_iterations";
      for (let iter = 0; iter < maxIter; iter++) {
 -        const response = await createResponse({
@@ -100,9 +110,9 @@
 +                instructions: systemPrompt, previousResponseId: undefined });
 +        }
          if (!response.body) throw new Error("OpenAI response had no body");
- 
+
          const reader = response.body.getReader();
-@@ -193,6 +228,8 @@
+@@ -193,69 +227,100 @@
          let buffer = "";
          let pendingText = "";
          let sawReasoning = false;
@@ -111,46 +121,153 @@
          // Responses API konczy ucieta odpowiedz zdarzeniem "response.incomplete"
          // (np. max_output_tokens) zamiast "response.completed".
          let truncated = false;
-@@ -210,6 +247,11 @@
-                 if (event.response?.id) {
-                     previousResponseId = event.response.id;
-                 }
-+                if (event.type === "response.completed" || event.type === "response.incomplete") {
-+                    iterUsage = event.response?.usage;
-+                    if (!outputItems.length && event.response?.output) outputItems.push(...event.response.output);
-+                }
-+                if (event.type === "response.output_item.done" && event.item) outputItems.push(event.item);
- 
-                 if (
-                     event.type === "response.reasoning_summary_text.delta" &&
-@@ -235,7 +277,7 @@
-                     event.type === "response.output_item.added" &&
-                     event.item?.type === "function_call"
-                 ) {
+-
+-        while (true) {
+-            const { done, value } = await reader.read();
+-            if (done) break;
+-
+-            buffer += decoder.decode(value, { stream: true });
+-            const extracted = extractSseJson(buffer);
+-            buffer = extracted.rest;
+-
+-            for (const event of extracted.events as ResponseStreamEvent[]) {
+-                if (event.type === "response.incomplete") truncated = true;
+-                if (event.response?.id) {
+-                    previousResponseId = event.response.id;
+-                }
+-
+-                if (
+-                    event.type === "response.reasoning_summary_text.delta" &&
+-                    typeof event.delta === "string"
+-                ) {
+-                    sawReasoning = true;
+-                    callbacks.onReasoningDelta?.(event.delta);
+-                }
+-
+-                if (
+-                    event.type === "response.output_text.delta" &&
+-                    typeof event.delta === "string"
+-                ) {
+-                    if (hasTools) {
+-                        pendingText += event.delta;
+-                    } else {
+-                        fullText += event.delta;
+-                        callbacks.onContentDelta?.(event.delta);
+-                    }
+-                }
+-
+-                if (
+-                    event.type === "response.output_item.added" &&
+-                    event.item?.type === "function_call"
+-                ) {
 -                    const call = parseFunctionCall(event.item);
-+                    const call = parseFunctionCall(event.item as ResponseFunctionCallItem);
-                     startedToolCallIds.add(call.id);
-                     callbacks.onToolCallStart?.(call);
-                 }
-@@ -244,7 +286,7 @@
-                     event.type === "response.output_item.done" &&
-                     event.item?.type === "function_call"
-                 ) {
+-                    startedToolCallIds.add(call.id);
+-                    callbacks.onToolCallStart?.(call);
+-                }
+-
+-                if (
+-                    event.type === "response.output_item.done" &&
+-                    event.item?.type === "function_call"
+-                ) {
 -                    const call = parseFunctionCall(event.item);
-+                    const call = parseFunctionCall(event.item as ResponseFunctionCallItem);
-                     if (!startedToolCallIds.has(call.id)) {
+-                    if (!startedToolCallIds.has(call.id)) {
++        let terminalSeen = false;
++
++        try {
++            while (!terminalSeen) {
++                const { done, value } = await reader.read();
++                if (done) break;
++
++                buffer += decoder.decode(value, { stream: true });
++                const extracted = extractSseJson(buffer);
++                buffer = extracted.rest;
++
++                for (const event of extracted.events as ResponseStreamEvent[]) {
++                    const status = event.response?.status;
++                    if (event.type === "error" || event.type === "response.failed" || status === "failed" || status === "cancelled" || event.response?.error != null) {
++                        throw new Error("OpenAI Responses stream failed before completion.");
++                    }
++                    if (event.type === "response.completed" || event.type === "response.incomplete") {
++                        const expectedStatus = event.type === "response.completed" ? "completed" : "incomplete";
++                        if (!event.response || (status !== undefined && status !== expectedStatus)) {
++                            throw new Error("OpenAI Responses stream failed before completion.");
++                        }
++                        terminalSeen = true;
++                        truncated = event.type === "response.incomplete";
++                        iterUsage = event.response.usage;
++                        if (!outputItems.length && event.response.output) outputItems.push(...event.response.output);
++                    }
++                    if (event.response?.id) {
++                        previousResponseId = event.response.id;
++                    }
++                    // Stop in event order, even when later frames share this TCP chunk.
++                    if (terminalSeen) break;
++                    if (event.type === "response.output_item.done" && event.item) outputItems.push(event.item);
++
++                    if (
++                        event.type === "response.reasoning_summary_text.delta" &&
++                        typeof event.delta === "string"
++                    ) {
++                        sawReasoning = true;
++                        callbacks.onReasoningDelta?.(event.delta);
++                    }
++
++                    if (
++                        event.type === "response.output_text.delta" &&
++                        typeof event.delta === "string"
++                    ) {
++                        if (hasTools) {
++                            pendingText += event.delta;
++                        } else {
++                            fullText += event.delta;
++                            callbacks.onContentDelta?.(event.delta);
++                        }
++                    }
++
++                    if (
++                        event.type === "response.output_item.added" &&
++                        event.item?.type === "function_call"
++                    ) {
++                        const call = parseFunctionCall(event.item as ResponseFunctionCallItem);
++                        startedToolCallIds.add(call.id);
                          callbacks.onToolCallStart?.(call);
                      }
-@@ -253,6 +295,8 @@
+-                    toolCalls.push(call);
++
++                    if (
++                        event.type === "response.output_item.done" &&
++                        event.item?.type === "function_call"
++                    ) {
++                        const call = parseFunctionCall(event.item as ResponseFunctionCallItem);
++                        if (!startedToolCallIds.has(call.id)) {
++                            callbacks.onToolCallStart?.(call);
++                        }
++                        toolCalls.push(call);
++                    }
+                 }
              }
-         }
- 
+-        }
+-
++            if (!terminalSeen) {
++                throw new Error("OpenAI Responses stream ended before a terminal event.");
++            }
++        } finally {
++            // A terminal frame ends this response even if the gateway keeps HTTP open.
++            // The caller has no reader/AbortSignal to release it on our behalf.
++            await reader.cancel().catch(() => undefined);
++            reader.releaseLock();
++        }
++
 +        if (Number.isFinite(iterUsage?.input_tokens)) promptTokens = (promptTokens ?? 0) + iterUsage!.input_tokens!;
 +        if (Number.isFinite(iterUsage?.output_tokens)) completionTokens = (completionTokens ?? 0) + iterUsage!.output_tokens!;
          if (sawReasoning) callbacks.onReasoningBlockEnd?.();
- 
-         if (!toolCalls.length || !runTools) {
-@@ -270,9 +314,13 @@
+
+-        if (!toolCalls.length || !runTools) {
++        if (truncated || !toolCalls.length || !runTools) {
+             if (pendingText) {
+                 fullText += pendingText;
+                 callbacks.onContentDelta?.(pendingText);
+@@ -270,9 +335,13 @@
              call_id: result.tool_use_id,
              output: result.content,
          }));
@@ -165,5 +282,5 @@
 +        usage: promptTokens !== null || completionTokens !== null
 +            ? { promptTokens, completionTokens, costUsd: null } : undefined };
  }
- 
+
  export async function completeOpenAIText(params: {
