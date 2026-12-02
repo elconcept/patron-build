@@ -31,12 +31,12 @@ async function temporary(t){const parent=await fs.mkdtemp(path.join(os.tmpdir(),
 const daemon={schemaVersion:1,engineId:'fixture-engine',name:'fixture-nas',dockerRootDir:'/volume2/@docker'};
 async function enroll(root){await fs.writeFile(path.join(root,'deployment-daemon.json'),JSON.stringify({...daemon,root}));}
 
-test('a completed pair renders both immutable images and all sixteen scoped services',async()=>{
+test('a completed pair renders moving app tags and all sixteen scoped services',async()=>{
   const b=await bundle();const root='/tmp/patrom-stack';const project=renderProject({root,...b});
   assert.equal(project?.name,'patrom-stack');
   assert.deepEqual(Object.keys(project.services).sort(),serviceNames);
-  assert.equal(project.services.backend.image,'concept5400/patron@sha256:'+'1'.repeat(64));
-  assert.equal(project.services.frontend.image,'concept5400/patron@sha256:'+'3'.repeat(64));
+  assert.equal(project.services.backend.image,'concept5400/patron:backend-latest');
+  assert.equal(project.services.frontend.image,'concept5400/patron:frontend-latest');
   assert.equal(project.services.minio.image,'concept5400/patron@sha256:52dfd5c0bbd38d3219f2058c7af216d9f9a27a994b7b5baad09bbd38866015ff');
   const home=project.services.backend.volumes.find(v=>v.target==='/home/patron/.patron');
   assert.deepEqual([home.source,home.read_only],['/tmp/patrom-stack/patron/mcp-state',false]);
@@ -99,8 +99,12 @@ function dockerFixture(root,b,events){
   return async args=>{
     if(args[0]==='info')return JSON.stringify({ID:daemon.engineId,Name:daemon.name,DockerRootDir:daemon.dockerRootDir,OSType:'linux',Architecture:'x86_64'});
     if(args[0]==='pull'||args[0]==='exec'&&args[1]==='wud'){events.push({action:'pull',image:args.at(-1)});return '';}
+    if(args[0]==='image'&&args[1]==='tag'){
+      const [, ,id,target]=args;assert.ok([...configByRef.values()].includes(id));configByRef.set(target,id);events.push({action:'tag',id,target});return '';
+    }
     if(args[0]==='image'&&args[1]==='inspect'){
       const ref=args.at(-1);assert.ok(configByRef.has(ref),'unexpected image inspection: '+ref);
+      if(args[3]==='{{json .Id}}')return JSON.stringify(configByRef.get(ref));
       const role=Object.keys(b.manifest.images).find(r=>ref.endsWith(b.manifest.images[r].digest));
       return JSON.stringify([{Id:configByRef.get(ref),RepoDigests:ref.includes('@')?[ref]:[],Config:{Labels:role?{'org.opencontainers.image.version':b.manifest.pairTag,'org.opencontainers.image.revision':b.manifest.upstreamRevision,'io.patron.image.role':role,'io.patron.postgres.sha256':b.manifest.postgres.sha256}:{}}}]);
     }
@@ -130,10 +134,14 @@ test('WUD A to B followed by recreate resolves B instead of replaying saved A',a
   const result=await runLifecycle({action:'recreate',root,resolveBundle:async()=>{resolutions++;return b;},runDocker:dockerFixture(root,b,events),checkInputs:false});
   assert.equal(result?.pairTag,'sha-'+'2'.repeat(20));assert.equal(resolutions,1);
   const up=events.find(e=>e.action==='up');assert.ok(up);
-  assert.equal(up.project.services.backend.image,'concept5400/patron@sha256:'+'2'.repeat(64));
-  assert.equal(up.project.services.frontend.image,'concept5400/patron@sha256:'+'4'.repeat(64));
-  assert.ok(events.findIndex(e=>e.action==='pull'&&e.image===up.project.services.backend.image)<events.indexOf(up));
-  assert.ok(events.findIndex(e=>e.action==='pull'&&e.image===up.project.services.frontend.image)<events.indexOf(up));
+  assert.equal(up.project.services.backend.image,'concept5400/patron:backend-latest');
+  assert.equal(up.project.services.frontend.image,'concept5400/patron:frontend-latest');
+  for(const role of ['backend','frontend']){
+    const pull=events.findIndex(e=>e.action==='pull'&&e.image==='concept5400/patron@'+b.manifest.images[role].digest);
+    const tag=events.findIndex(e=>e.action==='tag'&&e.target===up.project.services[role].image);
+    assert.ok(pull>=0&&tag>pull&&tag<events.indexOf(up));
+    assert.equal(events[tag].id,'sha256:'+(role==='backend'?'b':'c').repeat(64));
+  }
   assert.equal(await fs.readFile(path.join(root,'patron/backend.env'),'utf8'),'PRIVATE_FIXTURE=unchanged');
 });
 

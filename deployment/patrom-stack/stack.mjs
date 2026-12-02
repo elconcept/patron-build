@@ -82,7 +82,7 @@ export function renderProject({root,manifest,template,images}){
   checkedRoot(root);validatePair(manifest);validateImageLock(images);
   if(template?.['x-patron-lifecycle']?.apiVersion!==LIFECYCLE_API)throw new Error('Incompatible lifecycle template version');
   const project=JSON.parse(JSON.stringify(template).replaceAll('@@ROOT@@',root).replaceAll('@@RECIPE@@',manifest.recipeRevision));
-  for(const role of ['backend','frontend'])project.services[role].image=REPOSITORY+'@'+manifest.images[role].digest;
+  for(const role of ['backend','frontend'])project.services[role].image=REPOSITORY+':'+role+'-latest';
   for(const service of SERVICES.filter(s=>!['backend','frontend'].includes(s))){
     const entry=images.services[service];
     project.services[service].image=entry.image;
@@ -106,7 +106,7 @@ export function validateProject(project,{root,manifest}){
       if(/PASSWORD|SECRET|TOKEN|(?:^|_)KEY(?:_|$)|CREDENTIAL/.test(key)&&!key.endsWith('_FILE')&&!String(value).includes('${'))throw new Error('Private environment values must remain in retained inputs');
     }
   }
-  for(const role of ['backend','frontend'])if(project.services[role].image!==REPOSITORY+'@'+manifest.images[role].digest)throw new Error('Project image does not match its completed pair');
+  for(const role of ['backend','frontend'])if(project.services[role].image!==REPOSITORY+':'+role+'-latest'||project.services[role].pull_policy!=='never')throw new Error('Project image must use the role-specific moving tag without an unverified pull');
   const mcp=project.services.backend.volumes.find(v=>v.target==='/home/patron/.patron');
   if(mcp.read_only||mcp.source!==path.join(root,'patron/mcp-state'))throw new Error('The whole writable MCP home must be persisted');
   return true;
@@ -362,6 +362,13 @@ export async function runLifecycle({action,root,resolveBundle=resolveRemoteBundl
         if(service==='backend'&&labels['io.patron.postgres.sha256']!==manifest.postgres?.sha256)throw new Error('Backend PostgreSQL release checksum mismatch');
       }
       inspected[service]=image;
+    }
+    // Resolve moving local aliases only from the completed, verified pair.
+    for(const role of ['backend','frontend']){
+      const target=project.services[role].image;
+      await runDocker(['image','tag',inspected[role].Id,target]);
+      const taggedId=JSON.parse(await runDocker(['image','inspect','--format','{{json .Id}}',target]));
+      if(taggedId!==inspected[role].Id)throw new Error('Moving application tag does not resolve to the verified image: '+role);
     }
     const result=await writeBundle({root,...bundle},'manifest-resolved-external-compose');
     // config --quiet checks interpolation and schema without dumping secrets.
