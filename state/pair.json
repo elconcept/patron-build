@@ -1,23 +1,23 @@
 {
   "schemaVersion": 1,
-  "pairTag": "sha-1cbe423eea1cb18d4cf7",
+  "pairTag": "sha-9e027a89d369645d99b3",
   "recipeRevision": "2ce63c0aad214766d997d92d14a2df6573d2fbb9",
-  "upstreamRevision": "66055857db5316735c7e970daa75e24ed50a1104",
-  "publishedAt": "2026-12-11T12:09:49.780Z",
+  "upstreamRevision": "2aec670c667316e1e7f735a7cd6e973f3dbe2899",
+  "publishedAt": "2026-12-12T06:05:25.810Z",
   "images": {
     "backend": {
       "repository": "concept5400/patron",
-      "tag": "backend-sha-1cbe423eea1cb18d4cf7",
-      "digest": "sha256:2c41154596be6576c4c315bc072c36a7d8208a5c31500554d5f1faff5ee829b0"
+      "tag": "backend-sha-9e027a89d369645d99b3",
+      "digest": "sha256:1729ba19e6aca99eba591f3e4acffd646987e22d82008927a76073e05458e5ac"
     },
     "frontend": {
       "repository": "concept5400/patron",
-      "tag": "frontend-sha-1cbe423eea1cb18d4cf7",
-      "digest": "sha256:de446ea4e64d2a403908bd1db7684ee568011475d9e1f935daa5634a1361267d"
+      "tag": "frontend-sha-9e027a89d369645d99b3",
+      "digest": "sha256:95647141320447c4b968b90c51306bfc0e235934e179049156a59a523f5259a8"
     }
   },
   "overlays": {
-    "mode": "complete",
+    "mode": "partial",
     "overlays": [
       {
         "id": "web-origin",
@@ -29,15 +29,18 @@
       },
       {
         "id": "models-and-providers",
-        "status": "applied"
+        "status": "skipped",
+        "reason": "application_failed"
       },
       {
         "id": "business-catalog",
-        "status": "applied"
+        "status": "skipped",
+        "reason": "application_failed"
       },
       {
         "id": "ocr-source",
-        "status": "applied"
+        "status": "skipped",
+        "reason": "application_failed"
       },
       {
         "id": "storage-endpoints",
@@ -59,14 +62,14 @@
   },
   "operator": {
     "repository": "concept5400/patron",
-    "tag": "operator-sha-1cbe423eea1cb18d4cf7",
-    "digest": "sha256:dc5a4785d45aa96c8a5a2b9cd0c99aa468f6323b98c8b4908498ebc8f15f92c3",
-    "configDigest": "sha256:c2560501f1dc47fa08b08d6b58c58dc3812bc5d6b364df7d5c9121ffb4c00f6a"
+    "tag": "operator-sha-9e027a89d369645d99b3",
+    "digest": "sha256:d6a00d389a58ea31413af3bf95e68c94bee6c93c3035a31071c93548fb46e022",
+    "configDigest": "sha256:bfc1d7b7f66544a8d9b85ac0ef8da139fd74558510b3dd6f1952b57c0674eca6"
   },
   "postgres": {
     "bundle": {
       "schemaVersion": 1,
-      "upstreamRevision": "66055857db5316735c7e970daa75e24ed50a1104",
+      "upstreamRevision": "2aec670c667316e1e7f735a7cd6e973f3dbe2899",
       "migrations": [
         {
           "id": "001",
@@ -211,10 +214,16 @@
           "name": "audit_log_event_type_union_legal_break",
           "checksum": "cecb4e1fae75759f989a96fdc6d391897bc9238fa24800c1a9a036b238d83ba3",
           "up": "-- Migration 025: SUMA obu linii po scaleniu, +1 event_type `audit.chain.legal_break`\n-- (ADR-0164; numeracja ADR-0163). Format UP/DOWN per ADR-0038.\n--\n-- Powod: RODO art. 17 kaze zanonimizowac aktora (scripts/rodo-delete.ts zeruje\n-- `actor_user_id`), a to pole WCHODZI DO HASHA - wiec wykonanie obowiazku\n-- prawnego nieuchronnie zrywa lancuch. Bez nazwanego zdarzenia weryfikator\n-- raportuje ten skutek dokladnie tak samo jak sabotaz. To zdarzenie nazywa\n-- zerwanie: powod, pole, zakres id i licznik, bez danych osobowych.\n--\n-- Migracja 024 (zdjecie FK) usuwa przyczyne kaskadowa, ale NIE te - anonimizacja\n-- jest jawnym UPDATE-em i ma zostac. Dlatego obie migracje ida razem.\n--\n-- NUMER I LISTA: na linii feat/design-system-2-0 byla to migracja 021 z lista BEZ\n-- `deliverable.bundle_export` (typ linii publicznej, migracja 020 w 1.3.0). Puszczona\n-- po 020 zdjelaby ten typ z CHECK, a eksport pakietu dowodowego (fail-closed na\n-- zapisie audytu) przestalby dzialac. Dlatego tu jest PELNA suma obu linii\n-- (24 wartosci = lustro EVENT_TYPES w backend/src/lib/audit.ts po scaleniu), a DOWN\n-- wraca do listy z 023 (fork_acknowledged, ADR-0161), nie z 019. Idempotentna (DROP + ADD w jednej transakcji).\n-- Kolejny nowy event_type = NOWA migracja z PELNA lista.\n\n\ndo $$\nbegin\n  if exists (\n    select 1\n    from pg_constraint\n    where conname = 'audit_log_event_type_whitelist'\n      and conrelid = 'public.audit_log'::regclass\n  ) then\n    alter table public.audit_log\n      drop constraint audit_log_event_type_whitelist;\n  end if;\n\n  -- ADD constraint z pelna whitelist (24 wartosci = lustro schema.sql)\n  alter table public.audit_log\n    add constraint audit_log_event_type_whitelist\n    check (event_type in (\n      'chat.message.user',\n      'chat.message.assistant',\n      'input_security_scan',\n      'mcp_security.gateway',\n      'ring_policy.decision',\n      'rodo.delete',\n      'rodo.export',\n      'admin.access.audit_viewer',\n      'admin.access.audit_export',\n      'admin.access.merkle_compute_now',\n      'admin.access.security_banner',\n      'admin.access.metrics',\n      'migrate.rollback',\n      'llm_route',\n      'defense.pipeline.run',\n      'document.edit_resolved',\n      'tabular.grounding',\n      'project.cloud_consent',\n      'connector.toggle',\n      'mutation.approval.decision',\n      'cost_cap',\n      'deliverable.bundle_export',\n      'audit.chain.fork_acknowledged',\n      'audit.chain.legal_break'\n    ));\nend;\n$$;"
+        },
+        {
+          "id": "026",
+          "name": "chat_messages_workflow",
+          "checksum": "c2d248f42e9a5c4744bd21d2e624c27d686467af9c4fcc92fc8f02d8775f459d",
+          "up": "-- Migration 026: brakujaca kolumna chat_messages.workflow (upstream cfdcda6).\n-- Format UP/DOWN per ADR-0038.\n--\n-- Backend zapisuje pole `workflow` na wiadomosciach usera\n-- (backend/src/routes/chat.ts, projectChat.ts) i czyta je przy renderowaniu\n-- historii czatu (ktory workflow byl uzyty). Kolumny nie tworzyl ani schema.sql,\n-- ani zadna migracja, wiec insert wiadomosci usera padal z PostgREST PGRST204\n-- (\"Could not find the 'workflow' column\") i byl gubiony po cichu - po\n-- przeladowaniu watku zostawala odpowiedz asystenta bez promptu usera.\n-- Lustrzane do sasiednich kolumn jsonb content/files.\n--\n-- NUMER: w upstreamie i na galezi z 2026-07-31 to byla migracja 019; ten numer\n-- jest zajety przez wydana migracje, wiec tu 026 (nastepny wolny po 025).\n-- Tor SQLite (desktop): schema.sqlite.ts + ensureSchemaUpgrades\n-- (sqlite-connection.ts) - ten plik dotyczy tylko trybu serwerowego Postgres.\n-- Idempotentna.\n\n\nalter table public.chat_messages\n  add column if not exists workflow jsonb;"
         }
       ]
     },
-    "sha256": "9635ba73de778bcee13e562ca02b8781eb7ec3e4a7692050c6362921ce70830b",
+    "sha256": "d7bca26b6398dec058da3db0b9fbb2bc3f4b483467a23f814ea41226e9f30a12",
     "module": {
       "path": "overlay/docker/postgres.mjs",
       "sha256": "e6cdd592e7e8dd9d6dd6e324ffb50fb0ccf57c12f3abc50784c3dd98238be63e"
