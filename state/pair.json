@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "pairTag": "sha-9e027a89d369645d99b3",
+  "pairTag": "sha-f50ba76a6b3c5ea3c00e",
   "recipeRevision": "2ce63c0aad214766d997d92d14a2df6573d2fbb9",
-  "upstreamRevision": "2aec670c667316e1e7f735a7cd6e973f3dbe2899",
-  "publishedAt": "2026-12-22T16:59:31.145Z",
+  "upstreamRevision": "85165264719ec9ba2d8bba3246323671fa19810b",
+  "publishedAt": "2026-12-22T22:18:27.959Z",
   "images": {
     "backend": {
       "repository": "concept5400/patron",
-      "tag": "backend-sha-9e027a89d369645d99b3",
-      "digest": "sha256:1729ba19e6aca99eba591f3e4acffd646987e22d82008927a76073e05458e5ac"
+      "tag": "backend-sha-f50ba76a6b3c5ea3c00e",
+      "digest": "sha256:6675a61791f266e9f5e0406009f812e61ad3338dd6c10c62fedaad71cfc16f92"
     },
     "frontend": {
       "repository": "concept5400/patron",
-      "tag": "frontend-sha-9e027a89d369645d99b3",
-      "digest": "sha256:95647141320447c4b968b90c51306bfc0e235934e179049156a59a523f5259a8"
+      "tag": "frontend-sha-f50ba76a6b3c5ea3c00e",
+      "digest": "sha256:9e6db6c5a480e47c5ee8d525131ab7b71086557bff33be2cda89231ca36d2d12"
     }
   },
   "overlays": {
@@ -62,14 +62,14 @@
   },
   "operator": {
     "repository": "concept5400/patron",
-    "tag": "operator-sha-9e027a89d369645d99b3",
-    "digest": "sha256:d6a00d389a58ea31413af3bf95e68c94bee6c93c3035a31071c93548fb46e022",
-    "configDigest": "sha256:bfc1d7b7f66544a8d9b85ac0ef8da139fd74558510b3dd6f1952b57c0674eca6"
+    "tag": "operator-sha-f50ba76a6b3c5ea3c00e",
+    "digest": "sha256:3a027b71db3766717eeb3b9d9ae35e0835136457b57401998b602677b801ae78",
+    "configDigest": "sha256:baece4ad8f78372a7ee7bb2683e2e4b0f6bd2c62721916ef049c31731427e67d"
   },
   "postgres": {
     "bundle": {
       "schemaVersion": 1,
-      "upstreamRevision": "2aec670c667316e1e7f735a7cd6e973f3dbe2899",
+      "upstreamRevision": "85165264719ec9ba2d8bba3246323671fa19810b",
       "migrations": [
         {
           "id": "001",
@@ -223,7 +223,7 @@
         }
       ]
     },
-    "sha256": "d7bca26b6398dec058da3db0b9fbb2bc3f4b483467a23f814ea41226e9f30a12",
+    "sha256": "6c0525535626f07ff2bcd6cff7708d29c94b8c2fc0da3ba9715d536e1b368180",
     "module": {
       "path": "overlay/docker/postgres.mjs",
       "sha256": "e6cdd592e7e8dd9d6dd6e324ffb50fb0ccf57c12f3abc50784c3dd98238be63e"
