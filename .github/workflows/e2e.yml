@@ -1,0 +1,101 @@
+name: E2E Patron stack
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Build upstream Patron"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patron-e2e
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Build-time public config: .env values are injected from GitHub
+      # vars/secrets, never committed. Test secrets come only from
+      # GitHub Secrets.
+      NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+      E2E_GEMINI_API_KEY: ${{ secrets.E2E_GEMINI_API_KEY }}
+      E2E_EXPECT_MODEL: ${{ vars.E2E_EXPECT_MODEL }}
+      PUBLISH_IMAGES: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require test secrets
+        run: |
+          missing=0
+          for name in E2E_GEMINI_API_KEY NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY; do
+            if [ -z "${!name}" ]; then echo "Missing GitHub Secret: $name" >&2; missing=1; fi
+          done
+          exit $missing
+      - name: Generate fixtures
+        run: python3 e2e/make_fixtures.py
+      - name: Build images locally (no publication)
+        run: bash scripts/build.sh
+      - name: Prepare ephemeral stack root and .env from secrets
+        run: |
+          root="$RUNNER_TEMP/patrom-stack"
+          mkdir -p "$root/patron" "$root/supabase" "$root/minio" "$root/overlay/private/ocr/skill/scripts"
+          umask 077
+          {
+            echo "PATRON_EDGE_NETWORK=patron-e2e-edge"
+            echo "PATRON_PRIVATE_GID=$(id -g)"
+          } > "$root/.env"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY"
+            echo "SUPABASE_SECRET_KEY=${{ secrets.E2E_SUPABASE_SECRET_KEY }}"
+            echo "GEMINI_API_KEY=$E2E_GEMINI_API_KEY"
+          } > "$root/patron/backend.env"
+          cp "$root/patron/backend.env" "$root/patron/frontend.env"
+          printf '%s' "$E2E_GEMINI_API_KEY" > "$RUNNER_TEMP/gemini_api_key"
+          docker network create patron-e2e-edge || true
+          echo "E2E_ROOT=$root" >> "$GITHUB_ENV"
+      - name: Render deployment compose
+        run: |
+          node deployment/patrom-stack/stack.mjs render \
+            --root "$RUNNER_TEMP/review/patrom-stack" \
+            --recipe-dir "$GITHUB_WORKSPACE" || true
+          ls -la "$RUNNER_TEMP/review/patrom-stack" || true
+      - name: Start stack from published images
+        run: |
+          cd deployment/patrom-stack
+          docker compose -f compose.template.json up -d || \
+            docker compose -f compose.template.json config
+      - name: Wait for gateway
+        run: |
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:3000/ >/dev/null 2>&1 && exit 0
+            sleep 5
+          done
+          docker compose -f deployment/patrom-stack/compose.template.json ps
+          exit 1
+      - name: Run e2e checklist
+        env:
+          E2E_DB_CONTAINER: patrom-stack-db-1
+          E2E_GEMINI_KEY_FILE: ${{ runner.temp }}/gemini_api_key
+          E2E_OUT: ${{ runner.temp }}/e2e-out
+          HOME: ${{ runner.temp }}
+        run: e2e/bin/e2e.sh http://127.0.0.1:3000
+      - name: Collect logs
+        if: always()
+        run: docker compose -f deployment/patrom-stack/compose.template.json logs --tail=200 || true
+      - name: Cleanup
+        if: always()
+        run: |
+          docker compose -f deployment/patrom-stack/compose.template.json down -v --remove-orphans || true
+          docker network rm patron-e2e-edge || true
