@@ -7,3 +7,5 @@ build-output/
 *.key
 __pycache__/
 *.pyc
+
+e2e/fixtures/

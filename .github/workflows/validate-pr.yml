@@ -8,6 +8,8 @@ on:
       - 'scripts/**'
       - 'patches/**'
       - 'overlay/**'
+      - 'e2e/**'
+      - 'deployment/**'
 
 permissions:
   contents: read
@@ -31,6 +33,8 @@ jobs:
           node-version: '22'
       - name: Test overlay recipes
         run: node --test overlay/docker/*.test.mjs overlay/windows/*.test.cjs deployment/patrom-stack/*.test.mjs
+      - name: Syntax-check e2e scripts
+        run: bash -n e2e/bin/e2e.sh e2e/bin/lib.sh && python3 -m py_compile e2e/make_fixtures.py
       - name: Build local images
         run: bash scripts/build.sh
       - name: Require complete overlays
