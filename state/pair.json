@@ -3,7 +3,7 @@
   "pairTag": "sha-45091f8bd27dfbe211ea",
   "recipeRevision": "ab559671533e4558413a9f63e4ed0bd2583e3d7e",
   "upstreamRevision": "85165264719ec9ba2d8bba3246323671fa19810b",
-  "publishedAt": "2026-12-27T17:32:39.789Z",
+  "publishedAt": "2026-12-27T21:31:24.171Z",
   "images": {
     "backend": {
       "repository": "concept5400/patron",
