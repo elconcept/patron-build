@@ -205,6 +205,11 @@ def convert_pdf(source, pdf_path, result_dir, client):
     'supabase/db-config', 'minio/data', 'overlay/ocr-state', 'overlay/update-state']) {
     await fs.mkdir(path.join(root, dir), { recursive: true, mode: 0o755 });
   }
+  // db-config bind shadows the image's named-volume content: provide the
+  // pgsodium root key and conf.d the Postgres 17 image expects, otherwise
+  // postgresql.conf fails on a fresh root.
+  await fs.mkdir(path.join(root, 'supabase/db-config/conf.d'), { recursive: true, mode: 0o755 });
+  await write(root, 'supabase/db-config/pgsodium_root.key', hex(32) + '\n', 0o640);
   await copySeed(root);
   return { status: 'initialized', root, origin };
 }
