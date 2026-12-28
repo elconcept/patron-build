@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "pairTag": "sha-3a9d45407b6bf68253bc",
-  "recipeRevision": "17e42dadbc7b64c8ebd5d92a5a49ee3da8e63a1a",
+  "pairTag": "sha-cfa5dc7fc3b8833296d8",
+  "recipeRevision": "6bad3fb7a84356dc4b35b8bd1cf64f784989962e",
   "upstreamRevision": "85165264719ec9ba2d8bba3246323671fa19810b",
-  "publishedAt": "2026-12-28T04:55:28.991Z",
+  "publishedAt": "2026-12-28T05:32:41.173Z",
   "images": {
     "backend": {
       "repository": "concept5400/patron",
-      "tag": "backend-sha-3a9d45407b6bf68253bc",
-      "digest": "sha256:7da02708e3970a8c222092d7d2276a06dc34095b401adda4682a33aa8a713f11"
+      "tag": "backend-sha-cfa5dc7fc3b8833296d8",
+      "digest": "sha256:39531e7efd7f83a92b93915b6def044dd865f299ca3cceef21ec3df1473a07ff"
     },
     "frontend": {
       "repository": "concept5400/patron",
-      "tag": "frontend-sha-3a9d45407b6bf68253bc",
-      "digest": "sha256:56317690a7d00af99ec1ff91ef3c909d034dcf4c9388679ec9d61978f3498500"
+      "tag": "frontend-sha-cfa5dc7fc3b8833296d8",
+      "digest": "sha256:cf6ab58a4b0f6cdf4cbb4a24c404081247213925dc003a7a5660ae9e2d68e57f"
     }
   },
   "overlays": {
@@ -66,9 +66,9 @@
   },
   "operator": {
     "repository": "concept5400/patron",
-    "tag": "operator-sha-3a9d45407b6bf68253bc",
-    "digest": "sha256:02773dfaa070eff82bbaf78764e6730f8da102c3d18481565e108889d81254e5",
-    "configDigest": "sha256:c669bd62dba3da4e79fbe4a157f639b18133d2c2cf7c8175d907f6e8eb643bdb"
+    "tag": "operator-sha-cfa5dc7fc3b8833296d8",
+    "digest": "sha256:77384fbf55efbd54610e6106789cb247a4e390557c6aad5980aafb5ff6cc55f4",
+    "configDigest": "sha256:6ef5e10ebe19773161e26a043eabc6046e4bb66e310d9d8d19d39f4ebc6508f7"
   },
   "postgres": {
     "bundle": {
