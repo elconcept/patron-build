@@ -103,6 +103,7 @@ async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, admin
     PATRON_DB_PATH: '/app/data/patron.db',
     PATRON_STORAGE: 'r2', R2_ENDPOINT_URL: 'http://minio:9000', R2_PUBLIC_ENDPOINT_URL: origin,
     R2_ACCESS_KEY_ID: minioUser, R2_SECRET_ACCESS_KEY: minioPassword, R2_BUCKET_NAME: 'patron',
+    PATRON_LLM_CONFIG: '/app/llm.json',
     ...(geminiKey ? { GEMINI_API_KEY: geminiKey } : {}),
   }));
   await write(root, 'patron/frontend.env', env({
@@ -110,6 +111,27 @@ async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, admin
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: keys.anonKey,
     NEXT_PUBLIC_API_BASE_URL: `${origin}/backend`,
   }), 0o644);
+  // Exchangeable runtime LLM contract: models/endpoints only, secrets stay
+  // in backend.env and are referenced by env-var name. Overlay status is
+  // copied explicitly from the deployment lock; missing status is a hard
+  // error, never a silent fallback to hardcoded overlay assumptions.
+  let overlays = null;
+  try {
+    const lock = JSON.parse(await fs.readFile(path.join(root, 'deployment-lock.json'), 'utf8'));
+    overlays = lock.manifest?.overlays || null;
+  } catch { /* handled below */ }
+  if (!overlays?.mode) throw new Error('Overlay status missing in deployment-lock.json; refusing silent fallback');
+  await write(root, 'patron/llm.json', JSON.stringify({
+    schemaVersion: 1,
+    overlay: overlays,
+    providers: {
+      gemini: { baseUrl: null, apiKeyEnv: 'GEMINI_API_KEY' },
+      openai: { baseUrl: null, apiKeyEnv: 'OPENAI_API_KEY' },
+      anthropic: { baseUrl: null, apiKeyEnv: 'ANTHROPIC_API_KEY' },
+      openrouter: { baseUrl: null, apiKeyEnv: 'OPENROUTER_API_KEY' },
+    },
+    models: { default: 'gemini-3-flash-preview', helper: 'gemini-3-flash-preview' },
+  }, null, 2) + '\n', 0o644);
   await write(root, 'patron/Caddyfile', `:3000 {
 	handle_path /backend/* {
 		reverse_proxy backend:3001 {

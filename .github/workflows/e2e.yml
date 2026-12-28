@@ -62,6 +62,10 @@ jobs:
       - name: Make CI-local pair and render fresh root
         run: |
           node e2e/bin/make-local-pair.mjs --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/ci-pair.json"
+          mode="$(jq -r .overlays.mode "$RUNNER_TEMP/ci-pair.json")"
+          echo "overlay mode: $mode"
+          jq -c .overlays "$RUNNER_TEMP/ci-pair.json"
+          test "$mode" != "upstream-fallback"
           node deployment/patrom-stack/stack.mjs render \
             --root "$E2E_ROOT" \
             --pair-file "$RUNNER_TEMP/ci-pair.json" \

@@ -36,7 +36,7 @@ for (const role of ['backend', 'frontend']) {
 const pair = {
   schemaVersion: 1, pairTag: tag, recipeRevision: lock.recipe, upstreamRevision: lock.patron,
   publishedAt: new Date().toISOString(), ciLocal: true, images,
-  overlays: { mode: overlaysRaw.mode, overlays: (overlaysRaw.overlays || []).map((o) => ({ id: o.id, status: o.status })) },
+  overlays: { mode: overlaysRaw.mode, overlays: (overlaysRaw.overlays || []).map((o) => ({ id: o.id, status: o.status, ...(o.reason ? { reason: o.reason } : {}) })) },
   postgres: { bundle, sha256: postgresSha,
     module: { path: 'overlay/docker/postgres.mjs', sha256: sha(await fs.readFile(path.join(repo, 'overlay/docker/postgres.mjs'))) } },
   updater: { path: 'overlay/docker/reconcile.mjs', sha256: sha(await fs.readFile(path.join(repo, 'overlay/docker/reconcile.mjs'))) },

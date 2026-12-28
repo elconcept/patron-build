@@ -62,6 +62,15 @@
           "bind": {
             "create_host_path": false
           }
+        },
+        {
+          "type": "bind",
+          "source": "@@ROOT@@/patron/llm.json",
+          "target": "/app/llm.json",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
         }
       ],
       "ports": [

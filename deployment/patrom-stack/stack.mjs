@@ -22,7 +22,7 @@ const WRITERS=['gateway','frontend','backend'];
 const WRITER_FORMAT='{"Id":{{json .Id}},"Name":{{json .Name}},"Image":{{json .Image}},"State":{"Status":{{json .State.Status}},"Health":{{if .State.Health}}{"Status":{{json .State.Health.Status}}}{{else}}null{{end}}},"Config":{"Labels":{"com.docker.compose.project":{{json (index .Config.Labels "com.docker.compose.project")}},"com.docker.compose.service":{{json (index .Config.Labels "com.docker.compose.service")}}}}}';
 const SERVICES=['backend','frontend','gateway','studio','api-gw','auth','rest','realtime','storage','imgproxy','meta','functions','db','supavisor','minio','adi'];
 const REQUIRED_MOUNTS={
-  backend:['/app/data','/app/node_modules/@huggingface/transformers/.cache','/home/patron/.patron','/opt/patron-overlay','/run/patron-ocr-token'],
+  backend:['/app/data','/app/llm.json','/app/node_modules/@huggingface/transformers/.cache','/home/patron/.patron','/opt/patron-overlay','/run/patron-ocr-token'],
   gateway:['/etc/caddy/Caddyfile'],db:['/var/lib/postgresql/data','/etc/postgresql-custom'],
   functions:['/home/deno/functions','/root/.cache/deno'],storage:['/var/lib/storage'],imgproxy:['/var/lib/storage'],
   studio:['/app/snippets','/app/edge-functions'],supavisor:['/etc/pooler/pooler.exs'],
@@ -167,7 +167,7 @@ export async function validateInputs(project,{root,manifest}){
   for(const service of Object.values(project.services)){
     for(const volume of service.volumes||[])if(volume.source!==release){
       const relative=path.relative(root,volume.source);
-      const kind=/\.(sql|yaml|sh|exs)$/.test(relative)||['patron/Caddyfile','overlay/private/ocr/ocr-token'].includes(relative)?'file':'directory';
+      const kind=/\.(sql|yaml|sh|exs)$/.test(relative)||['patron/Caddyfile','patron/llm.json','overlay/private/ocr/ocr-token'].includes(relative)?'file':'directory';
       inputs.set(volume.source,kind);
     }
     for(const file of service.env_file||[])inputs.set(typeof file==='string'?file:file.path,'file');
