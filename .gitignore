@@ -10,3 +10,10 @@ __pycache__/
 .work/
 .DS_Store
 .claude/settings.local.json
+/.agents/skills/*
+!/.agents/skills/patron-task/
+!/.agents/skills/patron-gate/
+/.superpowers/
+/.opencode/node_modules/
+/.opencode/package.json
+/.opencode/bun.lock*

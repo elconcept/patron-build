@@ -1,0 +1,15 @@
+{
+  "name": "patron-build",
+  "private": true,
+  "description": "Workspace and verification tools for the Patron Docker builds",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "backlog": "backlog",
+    "test": "node --test tests/*.test.mjs",
+    "setup": "node tools/setup.mjs",
+    "verify": "npm test && node tools/guard.mjs"
+  },
+  "devDependencies": {
+    "backlog.md": "2.1.1"
+  }
+}
