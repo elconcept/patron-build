@@ -198,6 +198,53 @@ jobs:
           curl -fsS http://127.0.0.1:3000/ >/dev/null
           echo "ledger before=$before after=$after"
           test "$before" = "$after"
+      - name: Repeat from zero (second fresh cycle)
+        env:
+          PATRON_INIT_GEMINI_API_KEY: ${{ secrets.E2E_GEMINI_API_KEY }}
+          E2E_DB_CONTAINER: patrom-stack-db-1
+          E2E_OUT: ${{ runner.temp }}/e2e-out-2
+        run: |
+          compose() { docker compose --project-name patrom-stack --project-directory "$E2E_ROOT" \
+            --env-file "$E2E_ROOT/supabase/stack.env" --env-file "$E2E_ROOT/.env" \
+            -f "$E2E_ROOT/compose.yaml" "$@"; }
+          compose down -v --remove-orphans
+          sudo rm -rf "$RUNNER_TEMP/fresh"
+          node deployment/patrom-stack/stack.mjs render \
+            --root "$E2E_ROOT" --pair-file "$RUNNER_TEMP/ci-pair.json" \
+            --recipe-dir "$GITHUB_WORKSPACE"
+          node e2e/bin/make-local-pair.mjs --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/ci-pair.json" \
+            --rewrite-compose "$E2E_ROOT/compose.yaml"
+          node deployment/patrom-stack/init-fresh.mjs init \
+            --root "$E2E_ROOT" --keys-file "$RUNNER_TEMP/keys.json" \
+            --origin http://127.0.0.1:3000 --edge-network patron-e2e-edge --ocr-bind 127.0.0.1 \
+            --db-image "$(jq -r .services.db.image deployment/patrom-stack/images.lock.json)" --allow-us-providers true
+          chmod 777 "$E2E_ROOT/patron/data" "$E2E_ROOT/patron/model-cache" \
+            "$E2E_ROOT/patron/mcp-state" "$E2E_ROOT/supabase/volumes/storage" \
+            "$E2E_ROOT/supabase/volumes/snippets" "$E2E_ROOT/supabase/volumes/functions" \
+            "$E2E_ROOT/supabase/deno-cache" "$E2E_ROOT/supabase/db-config" \
+            "$E2E_ROOT/minio/data" "$E2E_ROOT/overlay/ocr-state"
+          compose config --quiet
+          compose up -d --pull never --wait --wait-timeout 600 db minio adi auth
+          compose exec -T db psql -U supabase_admin -d postgres < "$RUNNER_TEMP/schema.sql" >/dev/null 2>&1 || true
+          compose exec -T db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/schema.sql" >/dev/null
+          compose exec -T db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          grant usage on schema public to anon, authenticated, service_role;
+          grant all on all tables in schema public to service_role;
+          grant all on all sequences in schema public to service_role;
+          grant all on all functions in schema public to service_role;
+          alter default privileges in schema public grant all on tables to service_role;
+          alter default privileges in schema public grant all on sequences to service_role;
+          notify pgrst, 'reload schema';
+          SQL
+          compose exec -T db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/ledger.sql"
+          set -a; . "$E2E_ROOT/minio/.env"; set +a
+          compose exec -T minio sh -c \
+            "mc alias set local http://127.0.0.1:9000 '$MINIO_ROOT_USER' '$MINIO_ROOT_PASSWORD' >/dev/null && mc mb --ignore-existing local/patron"
+          compose up -d --pull never --wait --wait-timeout 900
+          count="$(compose ps --quiet | wc -l)"; echo "running services: $count"; test "$count" -eq 16
+          E2E_CONFIG_FILE="$RUNNER_TEMP/e2e.env" \
+          E2E_GEMINI_KEY_FILE="$RUNNER_TEMP/gemini_api_key" \
+            bash e2e/bin/e2e.sh http://127.0.0.1:3000
       - name: Collect logs
         if: always()
         run: |
