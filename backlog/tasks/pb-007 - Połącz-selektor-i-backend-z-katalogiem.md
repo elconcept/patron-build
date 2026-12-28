@@ -1,12 +1,15 @@
 ---
 id: PB-007
 title: Połącz selektor i backend z katalogiem
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@coordinator'
 created_date: '2026-12-28T21:59:36Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:15:08Z'
 field_updated_at:
   content: '2026-12-28T22:01:54.802Z'
+  status: '2026-12-28T22:15:08.802Z'
+  assignee: '2026-12-28T22:15:08.802Z'
 labels: []
 milestone: m-1
 dependencies:
@@ -20,6 +23,9 @@ ordinal: 7000
 workflow_history:
   - at: '2026-12-28T21:59:36Z'
     status: To Do
+  - at: '2026-12-28T22:15:08Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

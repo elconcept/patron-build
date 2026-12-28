@@ -1,15 +1,15 @@
 ---
 id: PB-006
 title: Zweryfikuj katalog modeli
-status: In Progress
+status: Done
 assignee:
   - '@deepseek-free'
 created_date: '2026-12-28T21:59:36Z'
-updated_date: '2026-12-28T22:09:26Z'
+updated_date: '2026-12-28T22:15:08Z'
 field_updated_at:
-  content: '2026-12-28T22:01:54.790Z'
-  status: '2026-12-28T22:09:26.201Z'
+  status: '2026-12-28T22:15:08.317Z'
   assignee: '2026-12-28T22:09:26.202Z'
+  content: '2026-12-28T22:15:08.317Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -25,6 +25,10 @@ workflow_history:
   - at: '2026-12-28T22:09:26Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-28T22:15:08Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2], dod: [1]}
 ---
 
 ## Description
@@ -35,11 +39,17 @@ changes/catalog.ts i tests/catalog.test.mjs. Wspólny czysty parser PATRON_MODEL
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Brak listy pozostawia oryginalne modele. Poprawna zachowuje kolejność i rozróżnia pięć grup.
-- [ ] #2 Odrzuć duplikaty, pusty element, kod HTML oraz nierozpoznane identyfikatory.
+- [x] #1 Brak listy pozostawia oryginalne modele. Poprawna zachowuje kolejność i rozróżnia pięć grup.
+- [x] #2 Odrzuć duplikaty, pusty element, kod HTML oraz nierozpoznane identyfikatory.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 node --test tests/catalog.test.mjs
+- [x] #1 node --test tests/catalog.test.mjs
 <!-- DOD:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+DeepSeek free. Sprawdzono czysty parser CSV i 11/11 testów, łącznie z grupami oraz odrzucaniem nieznanych ID.
+<!-- SECTION:FINAL_SUMMARY:END -->

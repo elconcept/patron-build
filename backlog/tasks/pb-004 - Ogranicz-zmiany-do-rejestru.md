@@ -1,12 +1,15 @@
 ---
 id: PB-004
 title: Ogranicz zmiany do rejestru
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@coordinator'
 created_date: '2026-12-28T21:59:35Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:15:08Z'
 field_updated_at:
   content: '2026-12-28T22:01:54.758Z'
+  status: '2026-12-28T22:15:08.760Z'
+  assignee: '2026-12-28T22:15:08.760Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -20,6 +23,9 @@ ordinal: 4000
 workflow_history:
   - at: '2026-12-28T21:59:36Z'
     status: To Do
+  - at: '2026-12-28T22:15:08Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

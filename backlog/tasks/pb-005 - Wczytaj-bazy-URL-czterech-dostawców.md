@@ -1,12 +1,15 @@
 ---
 id: PB-005
 title: Wczytaj bazy URL czterech dostawców
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@deepseek-free'
 created_date: '2026-12-28T21:59:36Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:15:08Z'
 field_updated_at:
   content: '2026-12-28T22:01:54.773Z'
+  status: '2026-12-28T22:15:08.549Z'
+  assignee: '2026-12-28T22:15:08.549Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -19,6 +22,9 @@ ordinal: 5000
 workflow_history:
   - at: '2026-12-28T21:59:36Z'
     status: To Do
+  - at: '2026-12-28T22:15:08Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

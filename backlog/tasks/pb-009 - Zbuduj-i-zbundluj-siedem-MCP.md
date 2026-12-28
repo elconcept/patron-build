@@ -1,12 +1,15 @@
 ---
 id: PB-009
 title: Zbuduj i zbundluj siedem MCP
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@coordinator'
 created_date: '2026-12-28T21:59:36Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:15:08Z'
 field_updated_at:
   content: '2026-12-28T22:01:54.830Z'
+  status: '2026-12-28T22:15:08.842Z'
+  assignee: '2026-12-28T22:15:08.842Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -21,6 +24,9 @@ ordinal: 9000
 workflow_history:
   - at: '2026-12-28T21:59:36Z'
     status: To Do
+  - at: '2026-12-28T22:15:08Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
