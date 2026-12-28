@@ -46,7 +46,8 @@ jobs:
       - name: Install LibreOffice for fixtures
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc fonts-dejavu-core
+          python3 -m pip install --break-system-packages pillow pypdf
       - name: Generate fixtures
         run: python3 e2e/make_fixtures.py
       - name: Build images locally (no publication)
