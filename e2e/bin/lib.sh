@@ -97,7 +97,7 @@ e2e_chat() {
         local msg; msg="$(sed -n 's/^data: //p' "$n.sse" | jq -Rr 'fromjson? | select(type=="object" and .type=="error") | .message' | head -n1)"
         # Gemini free-tier per-minute quota (429) is transient in CI: retry.
         if [[ "$msg" == *"429"* && "${E2E_CHAT_ATTEMPT:-1}" -lt 4 ]]; then
-            echo "chat: 429 quota, retry $E2E_CHAT_ATTEMPT/3 po 65s" >&2; sleep 65
+            echo "chat: 429 quota, retry ${E2E_CHAT_ATTEMPT:-1}/3 po 65s" >&2; sleep 65
             E2E_CHAT_ATTEMPT=$(( ${E2E_CHAT_ATTEMPT:-1} + 1 )) e2e_chat "$@"; return $?
         fi
         echo "chat: $msg" >&2
