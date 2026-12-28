@@ -1,0 +1,223 @@
+name: Patron images
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/**
+      - .gitmodules
+      - .gitattributes
+      - patron
+      - sources.lock.json
+      - tools/**
+      - tests/**
+      - changes/**
+      - policy/**
+      - UPSTREAM-EXCEPTIONS.md
+      - AGENTS.md
+      - package*.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patron-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sync:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      upstream: ${{ steps.source.outputs.upstream }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require independent approval before running repository scripts
+        env:
+          APPROVED: ${{ vars.PATRON_APPROVED_RECIPE }}
+        run: |
+          actual=$(git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1)
+          if [[ "$actual" != "$APPROVED" ]]; then
+            echo '::error::HARDGATE requires a review of the recipe and user approval for every upstream deviation.'
+            exit 1
+          fi
+          [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]]
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Record current main and every Docker connector
+        id: source
+        run: |
+          git submodule update --init --checkout --depth=1 -- patron
+          node tools/sources.mjs --update
+          if ! git diff --cached --quiet; then
+            git diff --cached --exit-code -- . ':!patron' ':!sources.lock.json'
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'Track live Patron and MCP sources' -- patron sources.lock.json
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "upstream=$(git -C patron rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Fast-forward the source pointers
+        if: steps.source.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git push origin HEAD:refs/heads/main
+
+  inspect:
+    needs: sync
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      current: ${{ steps.remote.outputs.current }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.commit }}
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Verify the exact scope of the four upstream exceptions
+        run: node tools/guard.mjs
+      - name: Identify the image pair
+        id: version
+        env:
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+        run: |
+          tag=$(node tools/edition.mjs)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Compare both version tags and latest aliases
+        id: remote
+        if: vars.PUBLISH_IMAGES == 'true'
+        env:
+          IMAGE_TAG: ${{ steps.version.outputs.tag }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bash tools/publish.sh --check
+      - name: Record verified unchanged pair
+        if: steps.remote.outputs.current == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          PATRON_SHA: ${{ needs.sync.outputs.upstream }}
+          BACKEND: ${{ steps.remote.outputs.backend_digest }}
+          FRONTEND: ${{ steps.remote.outputs.frontend_digest }}
+        run: |
+          printf '### Verified unchanged pair %s\n\nPatron %s\n\n* backend-%s — %s\n* frontend-%s — %s\n' \
+            "$TAG" "$PATRON_SHA" "$TAG" "$BACKEND" "$TAG" "$FRONTEND" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified unchanged $TAG, backend $BACKEND, frontend $FRONTEND"
+
+  verify:
+    needs: [sync, inspect]
+    if: >-
+      always() && !cancelled() &&
+      (github.event_name == 'pull_request' ||
+       (needs.sync.result == 'success' && needs.inspect.result == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Run repository tests without registry or deployment credentials
+        run: |
+          [[ "$(git config -f .gitmodules submodule.patron.url)" == https://github.com/matematicsolutions/patron.git ]]
+          git submodule update --init --checkout --depth=1 -- patron
+          npm run verify
+      - name: Compile and run Patron tests in disposable containers
+        if: needs.inspect.outputs.current != 'true'
+        run: |
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'echo "::$marker::"' EXIT
+          bash tools/test-patron.sh
+
+  images:
+    needs: [sync, inspect, verify]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.inspect.outputs.current != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.commit }}
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Build and test both images with only public build inputs
+        env:
+          IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+        run: |
+          [[ "$(node tools/edition.mjs)" == "$IMAGE_TAG" ]]
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'echo "::$marker::"' EXIT
+          bash tools/build.sh
+      - name: Reject stale source pointers before Docker Hub login
+        env:
+          EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
+        run: |
+          [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readSources, resolveSources } from './tools/sources.mjs';
+          assert.deepEqual(readSources(), resolveSources(), 'Sources changed while building');
+          JS
+          git diff --exit-code HEAD
+      - name: Publish to private Docker Hub and verify both aliases
+        id: pair
+        if: vars.PUBLISH_IMAGES == 'true'
+        env:
+          EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
+          IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bash tools/publish.sh
+      - name: Record published digests
+        if: steps.pair.outcome == 'success'
+        env:
+          TAG: ${{ needs.inspect.outputs.tag }}
+          PATRON_SHA: ${{ needs.sync.outputs.upstream }}
+          BACKEND: ${{ steps.pair.outputs.backend_digest }}
+          FRONTEND: ${{ steps.pair.outputs.frontend_digest }}
+        run: |
+          printf '### Published %s\n\nPatron %s\n\n* backend-%s — %s\n* frontend-%s — %s\n' \
+            "$TAG" "$PATRON_SHA" "$TAG" "$BACKEND" "$TAG" "$FRONTEND" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $TAG, backend $BACKEND, frontend $FRONTEND"
