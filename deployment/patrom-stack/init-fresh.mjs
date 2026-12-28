@@ -209,6 +209,7 @@ def convert_pdf(source, pdf_path, result_dir, client):
   // pgsodium root key and conf.d the Postgres 17 image expects, otherwise
   // postgresql.conf fails on a fresh root.
   await fs.mkdir(path.join(root, 'supabase/db-config/conf.d'), { recursive: true, mode: 0o755 });
+  await write(root, 'supabase/db-config/postgresql.conf', '# Fresh-install custom Postgres config (intentionally empty).\n', 0o644);
   await write(root, 'supabase/db-config/pgsodium_root.key', hex(32) + '\n', 0o644);
   await copySeed(root);
   return { status: 'initialized', root, origin };
