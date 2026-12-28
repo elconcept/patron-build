@@ -63,8 +63,18 @@ case "$cmd" in
     printf '%s\\n' "$ref" >> "$TEST_STATE/pushed.log"
     ;;
   buildx)
+    if [[ "$2" == create ]]; then
+      [[ "$3" == --prefer-index=false && "$4" == --tag && "$6" == *"@sha256:"* ]] || exit 77
+      printf '%s\\n' "$5" >> "$TEST_STATE/pushed.log"
+      exit 0
+    fi
+    if [[ "$TEST_REGISTRY" == outage ]]; then echo "access denied" >&2; exit 74; fi
     shift 4
     ref="$1"
+    if ! grep -Fxq "$ref" "$TEST_STATE/pushed.log" && [[ "$TEST_REGISTRY" == empty || ( "$TEST_REGISTRY" == partial && "$ref" != *:backend-sha-* ) ]]; then
+      echo "ERROR: docker.io/$ref: not found" >&2
+      exit 1
+    fi
     if [[ "$ref" == *:backend-* ]]; then
       if [ "$TEST_MISMATCH" = "1" ] && [[ "$ref" == *:backend-latest ]]; then
         printf '%s\\n' "$TEST_MISMATCH_DIGEST"
@@ -125,12 +135,13 @@ function fixture({ backend = true, frontend = true, privateRepo = true, failPush
   };
 }
 
-function runPublish(f, overrides = {}) {
+function runPublish(f, overrides = {}, args = []) {
   const env = {
     PATH: join(f.bin) + ':' + process.env.PATH,
     HOME: f.home,
     TMPDIR: f.tmp,
     TEST_STATE: f.state,
+    TEST_REGISTRY: 'empty',
     TEST_STATE_TOKEN: token,
     TEST_HOST_CONFIG: f.hostConfig,
     TEST_PRIVATE: f.options.privateRepo ? 'true' : 'false',
@@ -146,7 +157,7 @@ function runPublish(f, overrides = {}) {
     GITHUB_OUTPUT: f.githubOutput,
     ...overrides,
   };
-  return spawnSync('bash', [script], { env, encoding: 'utf8' });
+  return spawnSync('bash', [script, ...args], { env, encoding: 'utf8' });
 }
 
 const readLines = file => {
@@ -285,4 +296,41 @@ test('invalid tag is rejected before preflight or network', t => {
   assert.match(result.stderr, /IMAGE_TAG must be sha-/);
   assert.deepEqual(readLines(join(f.state, 'calls.log')), []);
   assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+});
+
+test('read-only check requires both versions and both matching aliases', t => {
+  for (const [mode, mismatch, current] of [['present', false, true], ['empty', false, false],
+    ['partial', false, false], ['present', true, false]]) {
+    const f = fixture({backend:false, frontend:false, mismatch});
+    t.after(() => rmSync(f.root, {recursive:true, force:true}));
+    const result = runPublish(f, {TEST_REGISTRY:mode}, ['--check']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readLines(join(f.state,'pushed.log')), []);
+    assert.ok(readLines(f.githubOutput).includes('current=' + current));
+    assert.equal(readLines(f.githubOutput).includes('backend_digest=' + backendDigest), current);
+    assert.ok(!result.stderr.includes(token));
+  }
+});
+
+test('retry never overwrites an existing version and promotes the verified digest', t => {
+  const f = fixture();
+  t.after(() => rmSync(f.root, {recursive:true,force:true}));
+  const result = runPublish(f, {TEST_REGISTRY:'partial'});
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(readLines(join(f.state,'pushed.log')), [
+    'private-owner/patron:frontend-' + tag, 'private-owner/patron:backend-latest', 'private-owner/patron:frontend-latest',
+  ]);
+  assert.ok(readLines(join(f.state,'calls.log')).some(line =>
+    line === 'docker buildx imagetools create --prefer-index=false --tag private-owner/patron:backend-latest private-owner/patron@' + backendDigest));
+});
+
+test('a registry error cannot be mistaken for an absent version', t => {
+  for (const args of [[],['--check'],['--other']]) {
+    const f = fixture();
+    t.after(() => rmSync(f.root, {recursive:true,force:true}));
+    const result = runPublish(f, {TEST_REGISTRY:'outage'}, args);
+    assert.notEqual(result.status,0);
+    assert.deepEqual(readLines(join(f.state,'pushed.log')), []);
+    assert.equal(readFileSync(f.githubOutput,'utf8'),'');
+  }
 });

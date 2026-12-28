@@ -6,6 +6,9 @@ fail() {
   exit 1
 }
 
+[[ $# == 0 || ( $# == 1 && "$1" == --check ) ]] || fail 'expected --check or no arguments'
+mode=${1:-publish}
+
 for name in DOCKERHUB_USERNAME DOCKERHUB_TOKEN IMAGE_TAG; do
   if [ -z "${!name:-}" ]; then
     fail "missing required environment variable $name"
@@ -36,20 +39,22 @@ trap 'cleanup; exit 1' HUP INT TERM
 
 DOCKER_CONFIG="$workdir/docker-config"
 export DOCKER_CONFIG
-mkdir -m 700 -p "$DOCKER_CONFIG" || fail "cannot create ephemeral Docker configuration"
+mkdir -m 700 "$DOCKER_CONFIG" || fail "cannot create ephemeral Docker configuration"
 
 preflight_image() {
   if ! docker image inspect "$1" >/dev/null 2>&1; then
     fail "missing required local image: $1"
   fi
 }
-preflight_image "patron-backend:latest"
-preflight_image "patron-frontend:latest"
+if [[ "$mode" == publish ]]; then
+  preflight_image "patron-backend:latest"
+  preflight_image "patron-frontend:latest"
+fi
 
 if ! auth_response="$(
   jq -n --arg identifier "$DOCKERHUB_USERNAME" \
     '{identifier: $identifier, secret: env.DOCKERHUB_TOKEN}' |
-    curl --fail --silent --show-error \
+    curl --fail --silent --show-error --max-time 60 \
       --request POST \
       --header 'Content-Type: application/json' \
       --data-binary @- \
@@ -66,7 +71,7 @@ fi
 
 if ! repo_response="$(
   printf 'header = "Authorization: Bearer %s"\n' "$token" |
-    curl --fail --silent --show-error --config - \
+    curl --fail --silent --show-error --max-time 60 --config - \
       "https://hub.docker.com/v2/namespaces/$DOCKERHUB_USERNAME/repositories/patron"
 )"; then
   fail "cannot inspect Docker Hub repository $DOCKERHUB_USERNAME/patron"
@@ -92,12 +97,21 @@ push_reference() {
   fi
 }
 
-read_digest() {
-  local ref="$1" digest
-  digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$ref")" ||
-    return 1
-  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+# Only an explicit registry "not found" means a tag is available.
+lookup() {
+  local ref=$1 digest
+  if ! digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$ref" 2>"$workdir/inspect.err"); then
+    if grep -Fq "$ref: not found" "$workdir/inspect.err"; then return 0; fi
+    fail "cannot inspect $ref"
+  fi
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "invalid digest for $ref"
   printf '%s\n' "$digest"
+}
+
+output() {
+  if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+    printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+  fi
 }
 
 repo="$DOCKERHUB_USERNAME/patron"
@@ -106,34 +120,42 @@ frontend_version="$repo:frontend-$IMAGE_TAG"
 backend_latest="$repo:backend-latest"
 frontend_latest="$repo:frontend-latest"
 
-push_reference "patron-backend:latest" "$backend_version"
-push_reference "patron-frontend:latest" "$frontend_version"
-
-if ! backend_digest="$(read_digest "$backend_version")"; then
-  fail "cannot verify remote digest for $backend_version"
+backend_digest=$(lookup "$backend_version")
+frontend_digest=$(lookup "$frontend_version")
+if [[ "$mode" == --check ]]; then
+  if [[ -z "$backend_digest" || -z "$frontend_digest" ]]; then
+    output current false
+    exit 0
+  fi
+  backend_alias=$(lookup "$backend_latest")
+  frontend_alias=$(lookup "$frontend_latest")
+  if [[ "$backend_alias" != "$backend_digest" || "$frontend_alias" != "$frontend_digest" ]]; then
+    output current false
+    exit 0
+  fi
+  output current true
+else
+  # A retry may find one version from a previously interrupted publication.
+  # Never replace it. Promote by digest so the local rebuild cannot change it.
+  if [[ -z "$backend_digest" ]]; then push_reference "patron-backend:latest" "$backend_version"; fi
+  if [[ -z "$frontend_digest" ]]; then push_reference "patron-frontend:latest" "$frontend_version"; fi
+  published_backend=$(lookup "$backend_version")
+  published_frontend=$(lookup "$frontend_version")
+  [[ -n "$published_backend" && -n "$published_frontend" ]] || fail 'version digest missing'
+  [[ -z "$backend_digest" || "$backend_digest" == "$published_backend" ]] || fail 'backend version changed'
+  [[ -z "$frontend_digest" || "$frontend_digest" == "$published_frontend" ]] || fail 'frontend version changed'
+  backend_digest=$published_backend
+  frontend_digest=$published_frontend
+  if [[ -n ${EXPECTED_MAIN:-} ]]; then
+    remote=$(git ls-remote --exit-code origin refs/heads/main)
+    [[ "${remote%%[[:space:]]*}" == "$EXPECTED_MAIN" ]] || fail 'main moved before promotion'
+  fi
+  docker buildx imagetools create --prefer-index=false --tag "$backend_latest" "$repo@$backend_digest"
+  docker buildx imagetools create --prefer-index=false --tag "$frontend_latest" "$repo@$frontend_digest"
+  backend_alias=$(lookup "$backend_latest")
+  frontend_alias=$(lookup "$frontend_latest")
+  [[ "$backend_digest" == "$backend_alias" ]] || fail 'backend latest digest does not match version digest'
+  [[ "$frontend_digest" == "$frontend_alias" ]] || fail 'frontend latest digest does not match version digest'
 fi
-if ! frontend_digest="$(read_digest "$frontend_version")"; then
-  fail "cannot verify remote digest for $frontend_version"
-fi
-
-push_reference "patron-backend:latest" "$backend_latest"
-push_reference "patron-frontend:latest" "$frontend_latest"
-
-if ! backend_latest_digest="$(read_digest "$backend_latest")"; then
-  fail "cannot verify remote digest for $backend_latest"
-fi
-if ! frontend_latest_digest="$(read_digest "$frontend_latest")"; then
-  fail "cannot verify remote digest for $frontend_latest"
-fi
-if [ "$backend_digest" != "$backend_latest_digest" ]; then
-  fail "backend latest digest does not match version digest"
-fi
-if [ "$frontend_digest" != "$frontend_latest_digest" ]; then
-  fail "frontend latest digest does not match version digest"
-fi
-
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  printf 'backend_digest=%s\nfrontend_digest=%s\n' \
-    "$backend_digest" "$frontend_digest" >>"$GITHUB_OUTPUT" ||
-    fail "cannot write GITHUB_OUTPUT"
-fi
+output backend_digest "$backend_digest"
+output frontend_digest "$frontend_digest"
