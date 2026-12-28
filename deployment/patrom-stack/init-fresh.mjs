@@ -75,7 +75,7 @@ async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, admin
   }));
   await write(root, 'supabase/stack.env', env({
     POSTGRES_HOST: 'db', POSTGRES_PORT: '5432', POSTGRES_DB: 'postgres', POSTGRES_PASSWORD: pgPassword,
-    JWT_SECRET: keys.jwtSecret, JWT_EXPIRY: '3600', JWT_KEYS: '[]', JWT_JWKS: '{"keys":[]}',
+    JWT_SECRET: keys.jwtSecret, JWT_EXPIRY: '3600', JWT_KEYS: '', JWT_JWKS: '',
     ANON_KEY: keys.anonKey, SERVICE_ROLE_KEY: keys.serviceKey,
     ANON_KEY_ASYMMETRIC: '', SERVICE_ROLE_KEY_ASYMMETRIC: '',
     SUPABASE_PUBLISHABLE_KEY: keys.anonKey, SUPABASE_SECRET_KEY: keys.serviceKey,
