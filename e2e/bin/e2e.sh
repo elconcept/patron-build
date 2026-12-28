@@ -22,8 +22,11 @@ else
   echo "SKIP 3b czat bez pola model: brak E2E_EXPECT_MODEL (overlay partial, brak klucza OpenRouter; domyslny model upstreamu niedostepny)"
 fi
 STEP="4 upload docx"; DOC="$(e2e_upload "$FIX/umowa.docx")"; pass
-STEP="5 url i pobranie"; url="$(api GET "/single-documents/$DOC/url" | jq -r .url)"; [[ "$url" == /patron/* ]]
-hdr="$(_curl -o /dev/null -D - "$BASE$url")"; grep -q '^HTTP/[0-9.]* 200' <<<"$hdr"; grep -qi '^content-disposition:' <<<"$hdr"; pass
+STEP="5 url i pobranie"; url="$(api GET "/single-documents/$DOC/url" | jq -r .url)"
+# Presigned S3 URL carries the internal MinIO host; download goes through the
+# gateway /patron/* route (Caddy pins Host to minio:9000 so SigV4 validates).
+url="$(sed -E "s#^https?://[^/]+#$BASE#" <<<"$url")"; [[ "$url" == "$BASE/patron/"* ]]
+hdr="$(_curl -o /dev/null -D - "$url")"; grep -q '^HTTP/[0-9.]* 200' <<<"$hdr"; grep -qi '^content-disposition:' <<<"$hdr"; pass
 STEP="5b czat czyta PDF (pdf.js)"; PDF="$(e2e_upload "$FIX/umowa.pdf")"
 f="$(e2e_chat "Ile wynosi miesieczny czynsz wedlug zalaczonej umowy? Podaj sama kwote." "" "$PDF" umowa.pdf)"
 ! grep -q "could not be read" "$f" || false; e2e_sse_text "$f" | tr -dc '0-9' | grep -q "4200"; pass
