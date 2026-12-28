@@ -1,0 +1,207 @@
+diff --git a/backend/src/lib/llm/models.ts b/backend/src/lib/llm/models.ts
+index b1c2d85..0bcdf90 100644
+--- a/backend/src/lib/llm/models.ts
++++ b/backend/src/lib/llm/models.ts
+@@ -1,4 +1,8 @@
+ import type { Provider } from "./types";
++import { parseCatalog } from "./catalog";
++
++// Only the model IDs are public. Keep saved IDs and all native helper tiers valid.
++export const RUNTIME_MODELS = parseCatalog(process.env.PATRON_MODELS);
+ 
+ // ---------------------------------------------------------------------------
+ // Canonical model IDs
+@@ -36,6 +40,7 @@ export const DEFAULT_TITLE_MODEL = "openrouter/google/gemini-3-flash-preview";
+ export const DEFAULT_TABULAR_MODEL = "openrouter/google/gemini-3-flash-preview";
+ 
+ const ALL_MODELS = new Set<string>([
++    ...(RUNTIME_MODELS ?? []).map(({ id }) => id),
+     ...CLAUDE_MAIN_MODELS,
+     ...GEMINI_MAIN_MODELS,
+     ...OPENAI_MAIN_MODELS,
+diff --git a/backend/src/routes/user.ts b/backend/src/routes/user.ts
+index fb6b529..110beac 100644
+--- a/backend/src/routes/user.ts
++++ b/backend/src/routes/user.ts
+@@ -1,7 +1,7 @@
+ import { Router } from "express";
+ import { requireAuth } from "../middleware/auth";
+ import { createServerSupabase } from "../lib/supabase";
+-import { DEFAULT_TABULAR_MODEL, resolveModel } from "../lib/llm";
++import { DEFAULT_TABULAR_MODEL, resolveModel, RUNTIME_MODELS } from "../lib/llm";
+ import {
+   type ApiKeyStatus,
+   getUserApiKeyStatus,
+@@ -36,6 +36,7 @@ function serializeProfile(
+     creditsRemaining: Math.max(MONTHLY_CREDIT_LIMIT - creditsUsed, 0),
+     tier: row.tier || "Free",
+     tabularModel: resolveModel(row.tabular_model, DEFAULT_TABULAR_MODEL),
++    ...(RUNTIME_MODELS ? { modelCatalog: RUNTIME_MODELS.map(({ id }) => id).join(",") } : {}),
+     ...(apiKeyStatus ? { apiKeyStatus } : {}),
+   };
+ }
+diff --git a/frontend/src/app/(pages)/account/models/page.tsx b/frontend/src/app/(pages)/account/models/page.tsx
+index ca69528..ccba223 100644
+--- a/frontend/src/app/(pages)/account/models/page.tsx
++++ b/frontend/src/app/(pages)/account/models/page.tsx
+@@ -14,7 +14,7 @@ import {
+ } from "@/components/ui/dropdown-menu";
+ import { useUserProfile } from "@/contexts/UserProfileContext";
+ import type { ApiKeyState } from "@/app/lib/patronApi";
+-import { MODELS } from "@/app/components/assistant/ModelToggle";
++import { MODELS, useModelOptions } from "@/app/components/assistant/ModelToggle";
+ import {
+     isModelAvailable,
+     modelGroupToProvider,
+@@ -138,6 +138,7 @@ function TabularModelDropdown({
+     apiKeys?: ApiKeyState;
+ }) {
+     const [isOpen, setIsOpen] = useState(false);
++    const options = useModelOptions();
+     const selected = MODELS.find((m) => m.id === value);
+     const selectedAvailable = apiKeys ? isModelAvailable(value, apiKeys) : true;
+     const groups: ("Anthropic" | "Google" | "OpenAI")[] = [
+@@ -172,7 +173,7 @@ function TabularModelDropdown({
+                 align="start"
+             >
+                 {groups.map((group, gi) => {
+-                    const items = MODELS.filter((m) => m.group === group);
++                    const items = options.filter((m) => m.group === group);
+                     if (items.length === 0) return null;
+                     return (
+                         <div key={group}>
+diff --git a/frontend/src/app/components/assistant/ModelToggle.tsx b/frontend/src/app/components/assistant/ModelToggle.tsx
+index bc7a9f3..a6b2a44 100644
+--- a/frontend/src/app/components/assistant/ModelToggle.tsx
++++ b/frontend/src/app/components/assistant/ModelToggle.tsx
+@@ -1,6 +1,6 @@
+ "use client";
+ 
+-import { useState } from "react";
++import { useState, useSyncExternalStore } from "react";
+ import { ChevronDown, Check, AlertCircle } from "lucide-react";
+ import {
+     DropdownMenu,
+@@ -13,6 +13,7 @@ import {
+ import { isModelAvailable } from "@/app/lib/modelAvailability";
+ import type { ApiKeyState } from "@/app/lib/patronApi";
+ import { t } from "@/i18n";
++import { parseCatalog } from "./catalog";
+ 
+ export type ModelGroup =
+     | "Lokalny"
+@@ -81,6 +82,40 @@ export const MODELS: ModelOption[] = [
+ export const DEFAULT_MODEL_ID = "openrouter/google/gemini-3-flash-preview";
+ 
+ export const ALLOWED_MODEL_IDS = new Set(MODELS.map((m) => m.id));
++const upstreamModels = MODELS.slice();
++let currentCatalog: string | undefined;
++let optionsSnapshot = upstreamModels;
++const listeners = new Set<() => void>();
++
++function subscribe(listener: () => void) {
++    listeners.add(listener);
++    return () => { listeners.delete(listener); };
++}
++
++export function useModelOptions() {
++    return useSyncExternalStore(subscribe, () => optionsSnapshot, () => upstreamModels);
++}
++
++// Called only after an authenticated profile response. Keep references used by
++// the account picker, draft labels and availability checks synchronized.
++export function applyModelCatalog(raw?: string): void {
++    if (typeof window === "undefined" || currentCatalog === raw) return;
++    const parsed = parseCatalog(raw);
++    const next = parsed ? parsed.map(m => upstreamModels.find(x => x.id === m.id) ?? m) : upstreamModels.slice();
++    for (const model of upstreamModels) {
++        if ((model.group === "Lokalny" || model.id === DEFAULT_MODEL_ID) && !next.some(m => m.id === model.id)) {
++            next.push(model);
++        }
++    }
++    // Hide unlisted models in the menus, but preserve saved upstream choices,
++    // aliases and API key checks. Do not silently switch a saved provider.
++    optionsSnapshot = next;
++    MODELS.splice(0, MODELS.length, ...upstreamModels, ...next.filter(m => !upstreamModels.some(x => x.id === m.id)));
++    ALLOWED_MODEL_IDS.clear();
++    for (const model of MODELS) ALLOWED_MODEL_IDS.add(model.id);
++    currentCatalog = raw;
++    for (const listener of listeners) listener();
++}
+ 
+ /**
+  * Wycofane z listy id -> nastepca U TEGO SAMEGO dostawcy (2026-10-08). Bez tego
+@@ -120,6 +155,7 @@ interface Props {
+ 
+ export function ModelToggle({ value, onChange, apiKeys }: Props) {
+     const [isOpen, setIsOpen] = useState(false);
++    const options = useModelOptions();
+     const selected = MODELS.find((m) => m.id === value);
+     const selectedLabel = selected?.label ?? t("chat.modelLabel");
+     const selectedAvailable = apiKeys
+@@ -149,7 +185,7 @@ export function ModelToggle({ value, onChange, apiKeys }: Props) {
+             </DropdownMenuTrigger>
+             <DropdownMenuContent className="w-56 z-50" side="top" align="start">
+                 {GROUP_ORDER.map((group, gi) => {
+-                    const items = MODELS.filter((m) => m.group === group);
++                    const items = options.filter((m) => m.group === group);
+                     if (items.length === 0) return null;
+                     return (
+                         <div key={group}>
+diff --git a/frontend/src/app/hooks/useSelectedModel.ts b/frontend/src/app/hooks/useSelectedModel.ts
+index 4818a77..18121c0 100644
+--- a/frontend/src/app/hooks/useSelectedModel.ts
++++ b/frontend/src/app/hooks/useSelectedModel.ts
+@@ -1,7 +1,7 @@
+ "use client";
+ 
+ import { useCallback, useEffect, useState } from "react";
+-import { DEFAULT_MODEL_ID, dozwolonyModel } from "../components/assistant/ModelToggle";
++import { DEFAULT_MODEL_ID, dozwolonyModel, useModelOptions } from "../components/assistant/ModelToggle";
+ 
+ const STORAGE_KEY = "patron.selectedModel";
+ 
+@@ -25,9 +25,10 @@ export function readSelectedModel(): string {
+ export function useSelectedModel(): [string, (id: string) => void] {
+     const [model, setModelState] = useState<string>(DEFAULT_MODEL_ID);
+ 
++    const options = useModelOptions();
+     useEffect(() => {
+         setModelState(readSelectedModel());
+-    }, []);
++    }, [options]);
+ 
+     const setModel = useCallback((id: string) => {
+         const next = dozwolonyModel(id) ?? DEFAULT_MODEL_ID;
+diff --git a/frontend/src/app/lib/patronApi.ts b/frontend/src/app/lib/patronApi.ts
+index b560862..a66e6d2 100644
+--- a/frontend/src/app/lib/patronApi.ts
++++ b/frontend/src/app/lib/patronApi.ts
+@@ -335,6 +335,7 @@ export async function rejectCard(
+ }
+ 
+ export interface UserProfile {
++    modelCatalog?: string;
+     displayName: string | null;
+     organisation: string | null;
+     messageCreditsUsed: number;
+diff --git a/frontend/src/contexts/UserProfileContext.tsx b/frontend/src/contexts/UserProfileContext.tsx
+index e5599d7..bf0f2b8 100644
+--- a/frontend/src/contexts/UserProfileContext.tsx
++++ b/frontend/src/contexts/UserProfileContext.tsx
+@@ -9,6 +9,7 @@ import React, {
+     useCallback,
+ } from "react";
+ import { useAuth } from "@/contexts/AuthContext";
++import { applyModelCatalog } from "@/app/components/assistant/ModelToggle";
+ import {
+     type ApiKeyState,
+     type ApiKeyProvider,
+@@ -92,6 +93,7 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
+     const loadProfile = useCallback(async () => {
+         try {
+             const profileData = await getUserProfile();
++            applyModelCatalog(profileData.modelCatalog);
+             setProfile(toProfile(profileData));
+         } catch {
+             // Calculate a default future reset date for fallback

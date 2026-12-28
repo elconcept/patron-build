@@ -1,0 +1,90 @@
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { stripTypeScriptTypes } from 'node:module';
+import vm from 'node:vm';
+import { resolve } from 'node:path';
+
+function load(path, source = readFileSync(path, 'utf8')) {
+  const script = stripTypeScriptTypes(source.replace(/^import .*$/gm, '').replace(/^export /gm, ''));
+  return script;
+}
+const parser = load('changes/catalog.ts');
+const patched = file => execFileSync('patch', ['-s', '-p1', '--batch', '-o', '-', file], {
+  cwd: 'patron', encoding:'utf8',
+  input:readFileSync(resolve('changes/models.patch'), 'utf8').split(/(?=^diff --git )/m).find(c => c.startsWith('diff --git a/' + file + ' ')),
+});
+const backend = load('', patched('backend/src/lib/llm/models.ts'));
+const picker = patched('frontend/src/app/components/assistant/ModelToggle.tsx');
+const frontend = load('', picker.slice(picker.indexOf('export type ModelGroup'), picker.indexOf('const GROUP_ORDER')));
+function pair(raw) {
+  const context = {process:{env:{PATRON_MODELS:raw}}};
+  const b = vm.runInNewContext(parser + backend + '\n({resolveModel, providerForModel, DEFAULT_MAIN_MODEL, DEFAULT_TABULAR_MODEL, DEFAULT_TITLE_MODEL})', context);
+  const f = vm.runInNewContext(parser + frontend + '\napplyModelCatalog(raw);({MODELS,dozwolonyModel,DEFAULT_MODEL_ID,applyModelCatalog,useModelOptions,subscribe})',
+    {raw, window:{}, useSyncExternalStore: (_, get) => get()});
+  return {b,f};
+}
+
+test('no env means native aliases, defaults, old selector, and unknown model fallback', () => {
+  const {b, f} = pair(undefined);
+  assert.equal(f.DEFAULT_MODEL_ID, b.DEFAULT_MAIN_MODEL);
+  assert.equal(f.MODELS.length, 12);
+  for (const {id} of f.MODELS) assert.equal(b.resolveModel(id, 'fallback'), id);
+  assert.equal(b.resolveModel('invalid', 'fallback'), 'fallback');
+  assert.equal(f.dozwolonyModel('claude-opus-4-8'), b.resolveModel('claude-opus-4-8','fallback'));
+});
+
+test('same catalog in browser and backend, without changing provider decisions', () => {
+  const ids = ['gpt-dev','ollama/test:4b','gemini-dev','claude-dev','openrouter/vendor/model'];
+  const {b, f} = pair(ids.join(','));
+  assert.deepEqual(Array.from(f.useModelOptions().slice(0, ids.length), m => m.id), ids);
+  assert.equal(f.useModelOptions().filter(m => m.group === 'Lokalny').length, 2);
+  assert.equal(f.dozwolonyModel(f.DEFAULT_MODEL_ID), f.DEFAULT_MODEL_ID);
+  for (const id of ids) {
+    assert.equal(b.resolveModel(id, 'fallback'), id);
+    assert.equal(f.dozwolonyModel(id), id);
+  }
+  for (const [id, provider] of [[ids[0],'openai'], [ids[2],'gemini'], [ids[3],'claude'], [ids[4],'openrouter']]) {
+    assert.equal(b.providerForModel(id), provider);
+  }
+  assert.equal(b.DEFAULT_MAIN_MODEL, f.DEFAULT_MODEL_ID);
+  assert.equal(f.DEFAULT_MODEL_ID, pair().f.DEFAULT_MODEL_ID);
+  // A saved choice cannot silently move to a different provider when hidden.
+  assert.equal(f.useModelOptions().some(x => x.id === 'gpt-5.5'), false);
+  assert.equal(f.dozwolonyModel('gpt-5.5'), 'gpt-5.5');
+  assert.equal(f.dozwolonyModel('claude-opus-4-8'), b.resolveModel('claude-opus-4-8','fallback'));
+  f.applyModelCatalog(undefined);
+  assert.equal(f.dozwolonyModel('gpt-dev'), null);
+  assert.equal(f.dozwolonyModel('gpt-5.5'), 'gpt-5.5');
+  assert.equal(b.DEFAULT_TABULAR_MODEL, pair().b.DEFAULT_TABULAR_MODEL);
+  assert.equal(b.DEFAULT_TITLE_MODEL, pair().b.DEFAULT_TITLE_MODEL);
+  assert.equal(f.dozwolonyModel('gpt-hidden'), null);
+  assert.throws(() => pair('gpt-ok,unknown'));
+  assert.throws(() => pair('gpt-ok,<script>'));
+});
+
+test('both React menus observe an immutable snapshot, refreshed outside state updaters', () => {
+  const {f} = pair();
+  const first = f.useModelOptions();
+  let notified = 0;
+  const unsubscribe = f.subscribe(() => ++notified);
+  f.applyModelCatalog('gpt-extra');
+  const next = f.useModelOptions();
+  assert.notEqual(first, next);
+  assert.equal(first.some(m => m.id === 'gpt-extra'), false);
+  assert.equal(next.some(m => m.id === 'gpt-extra'), true);
+  assert.equal(f.MODELS.some(m => m.id === 'gpt-extra' && m.group === 'OpenAI'), true);
+  f.applyModelCatalog('gpt-extra');
+  assert.equal(next, f.useModelOptions());
+  assert.equal(notified, 1);
+  unsubscribe();
+  f.applyModelCatalog('gemini-new');
+  assert.equal(notified, 1);
+  assert.equal(f.dozwolonyModel('gpt-extra'), null);
+  const account = patched('frontend/src/app/(pages)/account/models/page.tsx');
+  assert.match(account, /useModelOptions\(\)/);
+  assert.match(picker, /const options = useModelOptions\(\)/);
+  const profile = patched('frontend/src/contexts/UserProfileContext.tsx');
+  assert.match(profile, /await getUserProfile\(\);\s+applyModelCatalog\(profileData\.modelCatalog\)/);
+});
