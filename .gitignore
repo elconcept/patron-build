@@ -1,11 +1,12 @@
 .env
 .env.*
 !.env.example
-work/
-build-output/
-*.pem
 *.key
+*.pem
+node_modules/
 __pycache__/
 *.pyc
-
-e2e/fixtures/
+.coverage
+.work/
+.DS_Store
+.claude/settings.local.json

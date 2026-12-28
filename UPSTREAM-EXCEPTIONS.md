@@ -1,0 +1,18 @@
+# Rejestr zatwierdzonych odstępstw
+
+Lista zamknięta. Zakres obowiązuje w jednorazowej kopii używanej do
+budowania obrazu. Każdy nowy cel, szersza ingerencja albo inny sposób
+obchodzenia instrukcji wymaga odrębnej, jawnej zgody właściciela.
+Instrukcje postępowania są w [AGENTS.md](AGENTS.md).
+
+| ID | Zgoda użytkownika (UTC) | Co wolno | Granica |
+|---|---|---|---|
+| URL | 2026-12-28, zlecenie projektu | Odczytać w runtime z env bazy Anthropic, OpenAI, Gemini i OpenRouter, w tym wspólną bazę czatu i kredytów OpenRouter. | Wyłącznie baza URL. Zachowaj SDK, ścieżki, klucze, protokoły, obsługę narzędzi i upstreamowe wartości przy braku ustawień. |
+| MODELS | 2026-12-28, zlecenie projektu | Odczytać listę modeli z env w runtime i spójnie udostępnić ją selektorowi i backendowi. | Zachowaj klasyfikację dostawców, politykę egress, autoryzację, aliasy, obsługę Ollama, zasady wyboru modeli i cennik. Bez konfiguracji obowiązuje upstream. |
+| NODE | 2026-12-28, odpowiedź na błąd npm ci przy 8516526 | W dwóch etapach backendu zastąpić node:20-bookworm-slim przez node:22-bookworm-slim. Użytkownik dopuścił python3, make i g++ wyłącznie na czas instalacji, jeżeli okażą się konieczne. | Tylko backend. Sam Node 22 wystarczył dla obu npm ci, więc narzędzia nie są dodawane. Bez zmiany zależności ani lockfile. |
+
+Zgoda dotyczy celu i granic wpisu. Nie wolno samodzielnie rozszerzać
+wpisów na poprawki błędów aplikacji. Jeśli upstream przejmie rozwiązanie,
+zatrzymaj kolidującą transformację i zweryfikuj usunięcie zbędnego wyjątku.
+Wycofanie zmiany polega na powrocie do ostatniej sprawdzonej pary digestów,
+a następnie wycofaniu implementacji i wpisu w jednej recenzowanej zmianie.
