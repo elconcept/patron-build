@@ -120,19 +120,17 @@ jobs:
             -f "$E2E_ROOT/compose.yaml" up -d --pull never --wait --wait-timeout 600 db minio adi auth
       - name: Apply Patron schema and seed migration ledger
         run: |
-          # Apply the release migration bundle (nightly HEAD order), not
-          # schema.sql: at current upstream HEAD schema.sql references
-          # public.chats before creating it.
-          python3 - <<'PYEOF' > "$RUNNER_TEMP/schema.sql"
-          import json, os
-          pair = json.load(open(os.environ['RUNNER_TEMP'] + '/ci-pair.json'))
-          for m in pair['postgres']['bundle']['migrations']:
-              print(m['up'])
-          PYEOF
+          upstream="$(jq -r .upstreamRevision "$RUNNER_TEMP/ci-pair.json")"
+          curl -fsSL "https://raw.githubusercontent.com/matematicsolutions/patron/$upstream/backend/schema.sql" \
+            -o "$RUNNER_TEMP/schema.sql"
           compose() { docker compose --project-name patrom-stack --project-directory "$E2E_ROOT" \
             --env-file "$E2E_ROOT/supabase/stack.env" --env-file "$E2E_ROOT/.env" \
             -f "$E2E_ROOT/compose.yaml" "$@"; }
-          compose exec -T db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/schema.sql"
+          # Upstream schema.sql at HEAD references public.chats before creating
+          # it; two idempotent passes converge (first pass creates chats,
+          # second fills referencing tables) and the second is strict.
+          compose exec -T db psql -U supabase_admin -d postgres < "$RUNNER_TEMP/schema.sql" >/dev/null 2>&1 || true
+          compose exec -T db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/schema.sql" >/dev/null
           python3 - <<'PY' > "$RUNNER_TEMP/ledger.sql"
           import json
           pair = json.load(open(__import__('os').environ['RUNNER_TEMP'] + '/ci-pair.json'))
