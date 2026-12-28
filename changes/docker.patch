@@ -1,0 +1,34 @@
+diff --git a/backend/Dockerfile b/backend/Dockerfile
+index 5699d23..4052695 100644
+--- a/backend/Dockerfile
++++ b/backend/Dockerfile
+@@ -7,7 +7,7 @@
+ #   node scripts/bundle-mcp.cjs
+ # To kopiuje mcp-saos/mcp-nsa/mcp-isap/mcp-eu-sparql do backend/mcp-bundled/.
+ 
+-FROM node:20-bookworm-slim AS builder
++FROM node:22-bookworm-slim AS builder
+ WORKDIR /app
+ 
+ # 1) Layer cache - kopiujemy tylko package*.json zeby ponowne buildy
+@@ -22,7 +22,7 @@ RUN npm run build
+ 
+ # ---------------------------------------------------------------------------
+ 
+-FROM node:20-bookworm-slim AS runtime
++FROM node:22-bookworm-slim AS runtime
+ 
+ # libreoffice-convert wymaga libreoffice na hoscie (uzywane przez konwersje
+ # docx -> pdf w convert.ts). Cienki obraz `libreoffice-core` wystarczy.
+diff --git a/frontend/Dockerfile b/frontend/Dockerfile
+index 66cd1f5..c9268fa 100644
+--- a/frontend/Dockerfile
++++ b/frontend/Dockerfile
+@@ -20,6 +20,7 @@ WORKDIR /app
+ 
+ COPY --from=deps /app/node_modules ./node_modules
+ COPY . .
++COPY .patron-workflows.input /backend/src/lib/builtinWorkflows.ts
+ 
+ # Build-time env - NEXT_PUBLIC_* trafiaja do bundla po stronie klienta.
+ # W docker-compose przekazujemy je przez ARG (lub trzymamy w .env.docker).

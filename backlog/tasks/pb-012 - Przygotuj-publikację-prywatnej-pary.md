@@ -1,12 +1,15 @@
 ---
 id: PB-012
 title: Przygotuj publikację prywatnej pary
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@deepseek-free'
 created_date: '2026-12-28T21:59:37Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:20:14Z'
 field_updated_at:
   content: '2026-12-28T22:01:54.870Z'
+  status: '2026-12-28T22:20:14.488Z'
+  assignee: '2026-12-28T22:20:14.488Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -19,6 +22,9 @@ ordinal: 12000
 workflow_history:
   - at: '2026-12-28T21:59:37Z'
     status: To Do
+  - at: '2026-12-28T22:20:14Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

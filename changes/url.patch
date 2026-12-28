@@ -1,0 +1,207 @@
+diff --git a/backend/src/lib/llm/claude.ts b/backend/src/lib/llm/claude.ts
+index b2e7b89..504cb22 100644
+--- a/backend/src/lib/llm/claude.ts
++++ b/backend/src/lib/llm/claude.ts
+@@ -8,6 +8,7 @@ import type {
+     NormalizedToolResult,
+ } from "./types";
+ import { toClaudeTools } from "./tools";
++import { resolveProviderBaseUrl } from "./provider-base";
+ 
+ type ContentBlock =
+     | { type: "text"; text: string }
+@@ -33,7 +34,14 @@ function apiKey(override?: string | null): string {
+ 
+ function client(override?: string | null): Anthropic {
+     const apiKeyValue = apiKey(override);
+-    return new Anthropic({ apiKey: apiKeyValue });
++    const baseURL = resolveProviderBaseUrl(
++        "ANTHROPIC_BASE_URL",
++        process.env.ANTHROPIC_BASE_URL,
++    );
++    return new Anthropic({
++        apiKey: apiKeyValue,
++        ...(baseURL ? { baseURL } : {}),
++    });
+ }
+ 
+ function toNativeMessages(
+diff --git a/backend/src/lib/llm/gemini.ts b/backend/src/lib/llm/gemini.ts
+index b1f55fc..46d06d4 100644
+--- a/backend/src/lib/llm/gemini.ts
++++ b/backend/src/lib/llm/gemini.ts
+@@ -6,6 +6,7 @@ import type {
+     NormalizedToolCall,
+ } from "./types";
+ import { toGeminiTools } from "./tools";
++import { resolveProviderBaseUrl } from "./provider-base";
+ 
+ type GeminiPart = {
+     text?: string;
+@@ -40,7 +41,14 @@ function apiKey(override?: string | null): string {
+ }
+ 
+ function client(override?: string | null): GoogleGenAI {
+-    return new GoogleGenAI({ apiKey: apiKey(override) });
++    const baseUrl = resolveProviderBaseUrl(
++        "GOOGLE_GEMINI_BASE_URL",
++        process.env.GOOGLE_GEMINI_BASE_URL,
++    );
++    return new GoogleGenAI({
++        apiKey: apiKey(override),
++        ...(baseUrl ? { httpOptions: { baseUrl } } : {}),
++    });
+ }
+ 
+ function toNativeContents(messages: StreamChatParams["messages"]): GeminiContent[] {
+diff --git a/backend/src/lib/llm/openai.ts b/backend/src/lib/llm/openai.ts
+index f21f9a1..a9caf60 100644
+--- a/backend/src/lib/llm/openai.ts
++++ b/backend/src/lib/llm/openai.ts
+@@ -8,8 +8,9 @@ import type {
+     StreamChatResult,
+ } from "./types";
+ import { providerErrorMessage } from "./provider-error";
++import { resolveProviderBaseUrl } from "./provider-base";
+ 
+-const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
++const OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1";
+ const MAX_OUTPUT_TOKENS = 16384;
+ 
+ type ResponseInputItem =
+@@ -121,7 +122,10 @@ async function createResponse(params: {
+     reasoningSummary?: boolean;
+     apiKey: string;
+ }): Promise<Response> {
+-    const response = await fetch(OPENAI_RESPONSES_URL, {
++    const baseUrl =
++        resolveProviderBaseUrl("OPENAI_BASE_URL", process.env.OPENAI_BASE_URL) ??
++        OPENAI_DEFAULT_BASE_URL;
++    const response = await fetch(`${baseUrl}/responses`, {
+         method: "POST",
+         headers: {
+             Authorization: `Bearer ${params.apiKey}`,
+diff --git a/backend/src/lib/llm/openrouter.ts b/backend/src/lib/llm/openrouter.ts
+index e46b3b1..ddf48bc 100644
+--- a/backend/src/lib/llm/openrouter.ts
++++ b/backend/src/lib/llm/openrouter.ts
+@@ -6,6 +6,7 @@
+ 
+ import { openRouterModelId } from "./models";
+ import { providerErrorMessage } from "./provider-error";
++import { resolveProviderBaseUrl } from "./provider-base";
+ import type {
+   StopReason,
+   LlmMessage,
+@@ -15,9 +16,18 @@ import type {
+   StreamChatResult,
+ } from "./types";
+ 
+-const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
++const OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
+ const MAX_TOKENS = 8192;
+ 
++function openRouterBaseUrl(): string {
++  return (
++    resolveProviderBaseUrl(
++      "OPENROUTER_BASE_URL",
++      process.env.OPENROUTER_BASE_URL,
++    ) ?? OPENROUTER_DEFAULT_BASE_URL
++  );
++}
++
+ type ChatMessage =
+   | { role: "system" | "user" | "assistant"; content: string }
+   | {
+@@ -180,7 +190,7 @@ export async function streamOpenRouter(
+ 
+   let stop: StopReason = "max_iterations";
+   for (let iter = 0; iter < maxIter; iter++) {
+-    const response = await fetch(OPENROUTER_URL, {
++    const response = await fetch(`${openRouterBaseUrl()}/chat/completions`, {
+       method: "POST",
+       headers: headers(key),
+       body: JSON.stringify(
+@@ -287,7 +297,7 @@ export async function completeOpenRouterText(params: {
+   const messages = buildMessages(params.systemPrompt, [
+     { role: "user", content: params.user },
+   ]);
+-  const response = await fetch(OPENROUTER_URL, {
++  const response = await fetch(`${openRouterBaseUrl()}/chat/completions`, {
+     method: "POST",
+     headers: headers(key),
+     body: JSON.stringify(
+@@ -311,8 +321,6 @@ export async function completeOpenRouterText(params: {
+   return json.choices?.[0]?.message?.content ?? "";
+ }
+ 
+-const OPENROUTER_CREDITS_URL = "https://openrouter.ai/api/v1/credits";
+-
+ /** Saldo kredytow OpenRouter (audyt P3 #17 - panel stanu). */
+ export interface OpenRouterCredits {
+   totalCredits: number;
+@@ -340,7 +348,7 @@ export async function getOpenRouterCredits(
+   const ctrl = new AbortController();
+   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+   try {
+-    const resp = await fetch(OPENROUTER_CREDITS_URL, {
++    const resp = await fetch(`${openRouterBaseUrl()}/credits`, {
+       headers: headers(key),
+       signal: ctrl.signal,
+     });
+diff --git a/backend/src/lib/llm/provider-base.ts b/backend/src/lib/llm/provider-base.ts
+new file mode 100644
+index 0000000..8297674
+--- /dev/null
++++ b/backend/src/lib/llm/provider-base.ts
+@@ -0,0 +1,50 @@
++const UNSAFE_CHARACTERS = /[\s\u0000-\u001f\u007f\\]/;
++
++function invalidBaseUrl(name: string): never {
++    throw new Error(
++        `${name} must be an http(s) URL without credentials, query, or fragment`,
++    );
++}
++
++/**
++ * Pure base-URL validation for cloud LLM providers. Returns undefined when the
++ * env value is unset or blank so callers keep the upstream/SDK default. Accepts
++ * http(s) URLs with optional path/port, trims trailing slashes, and rejects
++ * credentials, query strings, fragments and unsafe characters.
++ */
++export function resolveProviderBaseUrl(
++    name: string,
++    raw: string | undefined,
++): string | undefined {
++    if (raw === undefined) return undefined;
++    if (typeof raw !== "string") {
++        throw new TypeError(`${name} must be a string`);
++    }
++    const value = raw.trim();
++    if (!value) return undefined;
++    if (!/^https?:\/\/[^/\\]/i.test(raw) || UNSAFE_CHARACTERS.test(raw)) {
++        invalidBaseUrl(name);
++    }
++    if (raw.includes("?") || raw.includes("#")) invalidBaseUrl(name);
++
++    let parsed: URL;
++    try {
++        parsed = new URL(raw);
++    } catch {
++        invalidBaseUrl(name);
++    }
++    if (
++        (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
++        !parsed.hostname
++    ) {
++        invalidBaseUrl(name);
++    }
++    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
++        invalidBaseUrl(name);
++    }
++
++    const authority = raw.slice(raw.indexOf("//") + 2).split(/[/?#]/)[0];
++    if (authority.includes("@")) invalidBaseUrl(name);
++
++    return raw.replace(/\/+$/, "");
++}
