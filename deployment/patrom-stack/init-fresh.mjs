@@ -52,7 +52,7 @@ async function copySeed(root) {
   await walk(seedRoot, '');
 }
 
-async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, adminEmail, dbImage }) {
+async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, adminEmail, dbImage, allowUsProviders }) {
   if (!path.isAbsolute(root) || path.basename(root) !== 'patrom-stack') throw new Error('Root must be an absolute path named patrom-stack');
   // Refuse existing deployments: any private input or data path present
   // means this is not a fresh root. Render outputs (compose.yaml,
@@ -107,6 +107,7 @@ async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, admin
     PATRON_STORAGE: 'r2', R2_ENDPOINT_URL: 'http://minio:9000', R2_PUBLIC_ENDPOINT_URL: origin,
     R2_ACCESS_KEY_ID: minioUser, R2_SECRET_ACCESS_KEY: minioPassword, R2_BUCKET_NAME: 'patron',
     PATRON_LLM_CONFIG: '/app/llm.json',
+    ...(allowUsProviders ? { ALLOW_US_PROVIDERS: 'true' } : {}),
     ...(geminiKey ? { GEMINI_API_KEY: geminiKey } : {}),
   }));
   await write(root, 'patron/frontend.env', env({
@@ -258,7 +259,7 @@ async function main(args) {
       ocrBind: opts['ocr-bind'] || '127.0.0.1',
       keys,
       geminiKey: process.env.PATRON_INIT_GEMINI_API_KEY || '',
-      adminEmail: opts['admin-email'] || '', dbImage: opts['db-image'] || '',
+      adminEmail: opts['admin-email'] || '', dbImage: opts['db-image'] || '', allowUsProviders: opts['allow-us-providers'] === 'true',
     });
     console.log(JSON.stringify(result));
     return;
