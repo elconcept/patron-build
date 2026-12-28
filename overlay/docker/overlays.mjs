@@ -10,6 +10,7 @@ const verify = name => ({ command: process.execPath, args: ['--experimental-vm-m
 export const sourceOverlays = [
   { id: 'web-origin', commands: [command('configure-web-origin.mjs')], verify: [verify('verify-web-origin.mjs')] },
   { id: 'web-auth', commands: [command('configure-web-auth.mjs')], verify: [verify('verify-web-auth.mjs')] },
+  { id: 'llm-runtime', commands: [command('configure-llm-runtime.mjs')] },
   { id: 'models-and-providers', commands: [command('configure-model-catalog.mjs'), command('configure-provider-urls.mjs'), command('configure-provider-compat.mjs')],
     verify: [verify('verify-model-catalog.mjs')] },
   { id: 'business-catalog', commands: [command('configure-business-catalog.mjs')],

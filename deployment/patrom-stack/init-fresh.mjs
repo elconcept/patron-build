@@ -159,7 +159,7 @@ async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, admin
 	}
 	handle /patron/* {
 		reverse_proxy minio:9000 {
-			header_up Host minio:9000
+			header_up Host {host}
 		}
 	}
 	handle {

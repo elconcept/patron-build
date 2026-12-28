@@ -14,17 +14,13 @@ STEP="1 logowanie"; e2e_login; pass
 STEP="1b klucz Gemini konta testowego"; e2e_gemini_key; pass
 STEP="2 profil"; body="$(api GET /user/profile)"; [ "$(last_code)" = 200 ]; grep -q '"apiKeyStatus"' <<<"$body"; pass
 STEP="3a czat z Flashem"; f="$(e2e_chat "Odpowiedz jednym slowem: OK" gemini-3-flash-preview)"; [ -s "$f" ]; pass
-if [ -n "${E2E_EXPECT_MODEL:-}" ]; then
-  STEP="3b czat bez pola model trafia na oczekiwany model"; e2e_chat "Odpowiedz jednym slowem: OK" >/dev/null
-  m="$(sql "select payload->>'model' from public.audit_log where event_type='llm_route' and actor_user_id='$E2E_UID' order by id desc limit 1")"
-  [ "$m" = "$E2E_EXPECT_MODEL" ]; pass
-else
-  echo "SKIP 3b czat bez pola model: brak E2E_EXPECT_MODEL (overlay partial, brak klucza OpenRouter; domyslny model upstreamu niedostepny)"
-fi
+STEP="3b czat bez pola model trafia na model z llm.json"; e2e_chat "Odpowiedz jednym slowem: OK" >/dev/null
+m="$(sql "select payload->>'model' from public.audit_log where event_type='llm_route' and actor_user_id='$E2E_UID' order by id desc limit 1")"
+[ "$m" = "${E2E_EXPECT_MODEL:-gemini-3-flash-preview}" ]; pass
 STEP="4 upload docx"; DOC="$(e2e_upload "$FIX/umowa.docx")"; pass
 STEP="5 url i pobranie"; url="$(api GET "/single-documents/$DOC/url" | jq -r .url)"
 # Presigned S3 URL carries the internal MinIO host; download goes through the
-# gateway /patron/* route (Caddy pins Host to minio:9000 so SigV4 validates).
+# gateway /patron/* route; signed Host is the public origin (R2_PUBLIC_ENDPOINT_URL).
 url="$(sed -E "s#^https?://[^/]+#$BASE#" <<<"$url")"; [[ "$url" == "$BASE/patron/"* ]]
 hdr="$(_curl -o /dev/null -D - "$url")"; echo "download: $(head -n1 <<<"$hdr")"; grep -q '^HTTP/[0-9.]* 200' <<<"$hdr"; grep -qi '^content-disposition:' <<<"$hdr"; pass
 STEP="5b czat czyta PDF (pdf.js)"; PDF="$(e2e_upload "$FIX/umowa.pdf")"

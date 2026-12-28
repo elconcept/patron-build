@@ -185,7 +185,7 @@ test('private image pulls use existing service authentication without exposing d
 
 async function retainedFixture(root,b){
   const project=renderProject({root,...b});
-  const files=new Set(['patron/Caddyfile','overlay/private/ocr/ocr-token']);
+  const files=new Set(['patron/Caddyfile','patron/llm.json','overlay/private/ocr/ocr-token']);
   for(const service of Object.values(project.services)){
     for(const volume of service.volumes||[]){
       const relative=path.relative(root,volume.source);
