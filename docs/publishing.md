@@ -40,8 +40,11 @@ na harmonogram.
    Błąd dostępu zatrzymuje przebieg.
 3. **verify** wykonuje testy projektu i kontrolę zmian. Dla nowych wejść
    wykonuje TypeScript, Vitest i frontendowy ESLint na odrębnej kopii
-   bez sekretów. PR uruchamia tylko to zadanie. Testy korzystają z
-   osobnych kontenerów. Puste wyniki nie przechodzą bramki Patron.
+   bez sekretów. PR uruchamia tylko to zadanie, z niezależnym sprawdzeniem
+   sumy przed wykonaniem kodu repozytorium. Zmiany chronionych plików
+   w PR wymagają przeglądu przed uruchomieniem testów. Testy korzystają
+   z osobnych kontenerów. Po wykonaniu oryginalnego zestawu weryfikujemy
+   również reakcję menu na odświeżenie profilu w React i jsdom. Puste wyniki nie przechodzą bramki Patron.
 4. **images** pobiera siedem źródeł według SHA. Każdy konektor przechodzi
    `npm install` i `npm run build` w swoim kontenerze. Dla
    `eu-compliance` wykonywane jest też `npm run fetch-corpus`.
@@ -56,7 +59,9 @@ na harmonogram.
    Wymagana decyzja dla `eu-sparql` pozostaje w gestii operatora.
 6. Po ponownej kontroli źródeł i gałęzi zadanie loguje się do prywatnego
    Docker Hub z tymczasową konfiguracją. Wysyła brakujące tagi wersji,
-   weryfikuje oba digesty, ponownie sprawdza `main`, przesuwa aliasy
+   pobiera oba obrazy według digestów, uruchamia ponownie testy na tej
+   dokładnej parze bez poświadczeń i porównuje tagi z digestami.
+   Po ponownym sprawdzeniu `main` przesuwa aliasy
    po kolei i porównuje digesty z wersjami. Nie ma transakcji obejmującej
    dwa tagi. Po błędzie sprawdź stan obu i ponów workflow. Nie buduj
    wdrożenia na odczytaniu dwóch ruchomych aliasów w trakcie publikacji.

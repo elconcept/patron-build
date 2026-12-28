@@ -52,6 +52,9 @@ case "$cmd" in
     [ "$password" = "$TEST_STATE_TOKEN" ] || exit 14
     printf '%s\\n' "$DOCKER_CONFIG" >> "$TEST_STATE/docker-config-during.log"
     ;;
+  pull)
+    [[ "$2" == *"@sha256:"* ]] || exit 46
+    ;;
   tag)
     ;;
   push)
@@ -119,6 +122,13 @@ function fixture({ backend = true, frontend = true, privateRepo = true, failPush
   const hostConfig = join(root, 'host-docker-config');
   const githubOutput = join(root, 'github-output.txt');
   for (const dir of [bin, state, home, tmp, hostConfig]) mkdirSync(dir, { recursive: true });
+  mkdirSync(join(root, 'tools'));
+  writeFileSync(join(root, 'tools/smoke.sh'), `#!/usr/bin/env bash
+set -eu
+[ -z "\${DOCKER_CONFIG:-}" ] && [ -z "\${DOCKERHUB_TOKEN:-}" ] && [ -z "\${GITHUB_OUTPUT:-}" ] || exit 88
+printf 'smoke %s\\n' "$*" >> state/calls.log
+[ ! -f state/fail-smoke ]
+`);
   writeFileSync(join(bin, 'docker'), dockerStub);
   writeFileSync(join(bin, 'curl'), curlStub);
   chmodSync(join(bin, 'docker'), 0o755);
@@ -157,7 +167,7 @@ function runPublish(f, overrides = {}, args = []) {
     GITHUB_OUTPUT: f.githubOutput,
     ...overrides,
   };
-  return spawnSync('bash', [script, ...args], { env, encoding: 'utf8' });
+  return spawnSync('bash', [script, ...args], { cwd:f.root, env, encoding: 'utf8' });
 }
 
 const readLines = file => {
@@ -333,4 +343,20 @@ test('a registry error cannot be mistaken for an absent version', t => {
     assert.deepEqual(readLines(join(f.state,'pushed.log')), []);
     assert.equal(readFileSync(f.githubOutput,'utf8'),'');
   }
+});
+
+test('interrupted release tests pulled digests without credentials, blocks aliases on failure', t => {
+  const f = fixture();
+  t.after(() => rmSync(f.root, {recursive:true,force:true}));
+  writeFileSync(join(f.state,'fail-smoke'),'');
+  const result = runPublish(f, {TEST_REGISTRY:'partial'});
+  assert.notEqual(result.status,0);
+  assert.match(result.stderr,/smoke/i);
+  const calls = readLines(join(f.state,'calls.log'));
+  const backend = 'private-owner/patron@' + backendDigest;
+  const frontend = 'private-owner/patron@' + frontendDigest;
+  for (const ref of [backend,frontend]) assert.ok(calls.includes('docker pull --quiet ' + ref));
+  assert.ok(calls.includes('smoke ' + backend + ' ' + frontend));
+  assert.deepEqual(readLines(join(f.state,'pushed.log')),['private-owner/patron:frontend-' + tag]);
+  assert.equal(readFileSync(f.githubOutput,'utf8'),'');
 });

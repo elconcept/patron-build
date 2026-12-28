@@ -61,3 +61,15 @@ test('approval checked before sync, version checked before promotion, no release
   assert.match(job('inspect'), /bash tools\/publish.sh --check/);
   assert.doesNotMatch(workflow, /upload-artifact|docker compose up|SUPABASE_SECRET_KEY|workflow_call/);
 });
+
+test('PRs must pass the same external approval check before repository code executes', () => {
+  const verify = job('verify');
+  const hash = "git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1";
+  assert.ok(job('sync').includes(hash));
+  assert.ok(verify.includes(hash));
+  assert.ok(verify.includes('vars.PATRON_APPROVED_RECIPE'));
+  assert.ok(verify.indexOf(hash) < verify.indexOf('npm run verify'));
+  assert.ok(verify.indexOf(hash) < verify.indexOf('git submodule update'));
+  assert.ok(verify.includes('[[ "$actual" == "$APPROVED" ]]'));
+  assert.ok(!workflow.includes('pull_request_target'));
+});

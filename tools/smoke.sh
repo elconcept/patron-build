@@ -9,12 +9,13 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-isolated=(docker run --network none --cap-drop=ALL --security-opt=no-new-privileges)
+isolated=(docker run --pull never --network none --cap-drop=ALL --security-opt=no-new-privileges)
 server=(-e PATRON_HOST=0.0.0.0 -e PATRON_DB_BACKEND=supabase -e SUPABASE_URL=http://127.0.0.1:8000
   -e SUPABASE_SECRET_KEY=synthetic-admin -e PATRON_STORAGE=r2 -e R2_ENDPOINT_URL=http://127.0.0.1:8000
   -e R2_BUCKET_NAME=patron -e R2_ACCESS_KEY_ID=synthetic-access -e R2_SECRET_ACCESS_KEY=synthetic-secret)
-backend=patron-backend:latest
-frontend=patron-frontend:latest
+[[ $# == 0 || $# == 2 ]] || exit 1
+backend=${1:-patron-backend:latest}
+frontend=${2:-patron-frontend:latest}
 catalog=gpt-ci,claude-ci,gemini-ci,openrouter/vendor/ci
 
 wait_for_http() {

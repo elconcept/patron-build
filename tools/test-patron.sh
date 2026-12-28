@@ -19,3 +19,13 @@ for app in backend frontend; do
     node ../scripts/ci/assert-vitest-count.mjs vitest-results.json --min 1
   ' sh "$app"
 done
+
+# Project-owned integration test, mounted separately after the unmodified
+# upstream suites. It never enters the submodule or Docker build contexts.
+test ! -e "$work/patron/frontend/src/patron-build-catalog.test.tsx"
+"${isolated[@]}" --network none \
+  --mount "type=bind,src=$PWD/tests/frontend/catalog.test.tsx,dst=/project/frontend/src/patron-build-catalog.test.tsx,readonly" \
+  "$image" sh -ec '
+    npm test -- src/patron-build-catalog.test.tsx --reporter=default --reporter=json --outputFile=catalog-results.json
+    node ../scripts/ci/assert-vitest-count.mjs catalog-results.json --min 1
+  '

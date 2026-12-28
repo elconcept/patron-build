@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { checkInputs, prepare, verifyChanges, recipe } from '../tools/guard.mjs';
 
@@ -88,5 +88,13 @@ test('external approval fingerprint distinguishes build logic from moving inputs
   appendFileSync(join(dir,'policy/contract.json'),'\n');
   commit();
   assert.notEqual(first, fingerprint());
+  for (const name of ['package.json','.github/workflows/patron.yml','tools/publish.sh']) {
+    const before = fingerprint();
+    const file = join(dir,name);
+    mkdirSync(dirname(file), {recursive:true});
+    writeFileSync(file, 'changed');
+    commit();
+    assert.notEqual(before,fingerprint(),name);
+  }
   assert.match(recipe(), /^[a-f0-9]{64}$/);
 });

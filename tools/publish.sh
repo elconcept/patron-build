@@ -146,6 +146,17 @@ else
   [[ -z "$frontend_digest" || "$frontend_digest" == "$published_frontend" ]] || fail 'frontend version changed'
   backend_digest=$published_backend
   frontend_digest=$published_frontend
+  # A resumed pair can contain layers produced by two different runs.
+  # Test exactly the manifests to be promoted. No Docker login, token or
+  # workflow command files are passed to the test process or its containers.
+  docker pull --quiet "$repo@$backend_digest" >/dev/null
+  docker pull --quiet "$repo@$frontend_digest" >/dev/null
+  mkdir "$workdir/empty"
+  env -i PATH="$PATH" HOME="$workdir/empty" bash tools/smoke.sh \
+    "$repo@$backend_digest" "$repo@$frontend_digest" >"$workdir/smoke.log" 2>&1 ||
+    fail 'remote image pair did not pass the smoke tests'
+  [[ $(lookup "$backend_version") == "$backend_digest" ]] || fail 'backend version changed during smoke tests'
+  [[ $(lookup "$frontend_version") == "$frontend_digest" ]] || fail 'frontend version changed during smoke tests'
   if [[ -n ${EXPECTED_MAIN:-} ]]; then
     remote=$(git ls-remote --exit-code origin refs/heads/main)
     [[ "${remote%%[[:space:]]*}" == "$EXPECTED_MAIN" ]] || fail 'main moved before promotion'
