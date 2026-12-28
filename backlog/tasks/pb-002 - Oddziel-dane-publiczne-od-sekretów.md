@@ -1,12 +1,15 @@
 ---
 id: PB-002
 title: Oddziel dane publiczne od sekretów
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@deepseek-free'
 created_date: '2026-12-28T21:59:35Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:06:18Z'
 field_updated_at:
   content: '2026-12-28T22:01:54.731Z'
+  status: '2026-12-28T22:06:18.914Z'
+  assignee: '2026-12-28T22:06:18.914Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -19,6 +22,9 @@ ordinal: 2000
 workflow_history:
   - at: '2026-12-28T21:59:35Z'
     status: To Do
+  - at: '2026-12-28T22:06:18Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

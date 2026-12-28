@@ -1,12 +1,15 @@
 ---
 id: PB-008
 title: Odtwórz niezbędne kroki Dockerfile
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@coordinator'
 created_date: '2026-12-28T21:59:36Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:06:19Z'
 field_updated_at:
-  content: '2026-12-28T22:01:54.814Z'
+  status: '2026-12-28T22:06:19.091Z'
+  assignee: '2026-12-28T22:06:19.091Z'
+  content: '2026-12-28T22:06:19.507Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -19,6 +22,9 @@ ordinal: 8000
 workflow_history:
   - at: '2026-12-28T21:59:36Z'
     status: To Do
+  - at: '2026-12-28T22:06:19Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -37,3 +43,17 @@ changes/ i tests/docker.test.mjs. Odtwórz błąd oryginału, zastosuj wyłączn
 <!-- DOD:BEGIN -->
 - [ ] #1 node --test tests/docker.test.mjs oraz dwa udane buildy Compose
 <!-- DOD:END -->
+
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2026-12-28T22:06:19Z
+
+> Czy dopuścić skopiowanie builtinWorkflows.ts do buildera po ustaleniu przyczyny TS2307?
+
+Answered 2026-12-28T22:06:19Z
+
+> Właściciel 2026-12-28 dopuścił po potwierdzeniu błędu upstream. Potwierdzono na czystym main 8516526, test z 4588598 poza kontekstem frontend, Dockerfile z 4cf6641.
+<!-- SECTION:QUESTIONS:END -->

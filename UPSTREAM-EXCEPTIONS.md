@@ -10,6 +10,7 @@ Instrukcje postępowania są w [AGENTS.md](AGENTS.md).
 | URL | 2026-12-28, zlecenie projektu | Odczytać w runtime z env bazy Anthropic, OpenAI, Gemini i OpenRouter, w tym wspólną bazę czatu i kredytów OpenRouter. | Wyłącznie baza URL. Zachowaj SDK, ścieżki, klucze, protokoły, obsługę narzędzi i upstreamowe wartości przy braku ustawień. |
 | MODELS | 2026-12-28, zlecenie projektu | Odczytać listę modeli z env w runtime i spójnie udostępnić ją selektorowi i backendowi. | Zachowaj klasyfikację dostawców, politykę egress, autoryzację, aliasy, obsługę Ollama, zasady wyboru modeli i cennik. Bez konfiguracji obowiązuje upstream. |
 | NODE | 2026-12-28, odpowiedź na błąd npm ci przy 8516526 | W dwóch etapach backendu zastąpić node:20-bookworm-slim przez node:22-bookworm-slim. Użytkownik dopuścił python3, make i g++ wyłącznie na czas instalacji, jeżeli okażą się konieczne. | Tylko backend. Sam Node 22 wystarczył dla obu npm ci, więc narzędzia nie są dodawane. Bez zmiany zależności ani lockfile. |
+| WORKFLOWS | 2026-12-28, zgoda po potwierdzeniu błędu upstreamu | Wyłącznie dla importu w teście parytetu skopiować niezmieniony backend/src/lib/builtinWorkflows.ts do tymczasowego kontekstu i pod /backend/src/lib/builtinWorkflows.ts w etapie builder frontendu. | Potwierdzono TS2307 na czystym main 8516526. Test z 4588598 czyta poza kontekstem frontend/. Bez zmiany testów, tsconfig, Node 20 lub plików obrazu końcowego. |
 
 Zgoda dotyczy celu i granic wpisu. Nie wolno samodzielnie rozszerzać
 wpisów na poprawki błędów aplikacji. Jeśli upstream przejmie rozwiązanie,
