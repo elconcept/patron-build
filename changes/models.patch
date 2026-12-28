@@ -1,26 +1,34 @@
 diff --git a/backend/src/lib/llm/models.ts b/backend/src/lib/llm/models.ts
-index b1c2d85..0bcdf90 100644
+index b1c2d85..270058e 100644
 --- a/backend/src/lib/llm/models.ts
 +++ b/backend/src/lib/llm/models.ts
-@@ -1,4 +1,8 @@
+@@ -1,4 +1,9 @@
  import type { Provider } from "./types";
-+import { parseCatalog } from "./catalog";
++import { parseCatalog, parseChatDefault } from "./catalog";
 +
 +// Only the model IDs are public. Keep saved IDs and all native helper tiers valid.
 +export const RUNTIME_MODELS = parseCatalog(process.env.PATRON_MODELS);
++export const CHAT_DEFAULT = parseChatDefault(process.env.PATRON_DEFAULT_MODEL);
  
  // ---------------------------------------------------------------------------
  // Canonical model IDs
-@@ -36,6 +40,7 @@ export const DEFAULT_TITLE_MODEL = "openrouter/google/gemini-3-flash-preview";
+@@ -31,11 +36,13 @@ export const OPENAI_LOW_MODELS = ["gpt-5.4-nano"] as const;
+ // to modele Gemini-direct (wlasny klucz Google) - bez tego klucza tytuly i tabela
+ // cicho padaly, mimo ze czat na OpenRouterze dzialal ("wybieram model, a czesc
+ // rzeczy nie dziala"). OpenRouter Gemini Flash = tani i szybki do zadan pomocniczych.
+-export const DEFAULT_MAIN_MODEL = "openrouter/google/gemini-3-flash-preview";
++export const DEFAULT_MAIN_MODEL = CHAT_DEFAULT?.id ?? "openrouter/google/gemini-3-flash-preview";
+ export const DEFAULT_TITLE_MODEL = "openrouter/google/gemini-3-flash-preview";
  export const DEFAULT_TABULAR_MODEL = "openrouter/google/gemini-3-flash-preview";
  
  const ALL_MODELS = new Set<string>([
++    ...(CHAT_DEFAULT ? [CHAT_DEFAULT.id] : []),
 +    ...(RUNTIME_MODELS ?? []).map(({ id }) => id),
      ...CLAUDE_MAIN_MODELS,
      ...GEMINI_MAIN_MODELS,
      ...OPENAI_MAIN_MODELS,
 diff --git a/backend/src/routes/user.ts b/backend/src/routes/user.ts
-index fb6b529..110beac 100644
+index fb6b529..8555d9a 100644
 --- a/backend/src/routes/user.ts
 +++ b/backend/src/routes/user.ts
 @@ -1,7 +1,7 @@
@@ -28,14 +36,15 @@ index fb6b529..110beac 100644
  import { requireAuth } from "../middleware/auth";
  import { createServerSupabase } from "../lib/supabase";
 -import { DEFAULT_TABULAR_MODEL, resolveModel } from "../lib/llm";
-+import { DEFAULT_TABULAR_MODEL, resolveModel, RUNTIME_MODELS } from "../lib/llm";
++import { DEFAULT_TABULAR_MODEL, resolveModel, RUNTIME_MODELS, CHAT_DEFAULT } from "../lib/llm";
  import {
    type ApiKeyStatus,
    getUserApiKeyStatus,
-@@ -36,6 +36,7 @@ function serializeProfile(
+@@ -36,6 +36,8 @@ function serializeProfile(
      creditsRemaining: Math.max(MONTHLY_CREDIT_LIMIT - creditsUsed, 0),
      tier: row.tier || "Free",
      tabularModel: resolveModel(row.tabular_model, DEFAULT_TABULAR_MODEL),
++    ...(CHAT_DEFAULT ? { defaultChatModel: CHAT_DEFAULT.id } : {}),
 +    ...(RUNTIME_MODELS ? { modelCatalog: RUNTIME_MODELS.map(({ id }) => id).join(",") } : {}),
      ...(apiKeyStatus ? { apiKeyStatus } : {}),
    };
@@ -71,7 +80,7 @@ index ca69528..ccba223 100644
                      return (
                          <div key={group}>
 diff --git a/frontend/src/app/components/assistant/ModelToggle.tsx b/frontend/src/app/components/assistant/ModelToggle.tsx
-index bc7a9f3..a6b2a44 100644
+index bc7a9f3..fd28a4a 100644
 --- a/frontend/src/app/components/assistant/ModelToggle.tsx
 +++ b/frontend/src/app/components/assistant/ModelToggle.tsx
 @@ -1,6 +1,6 @@
@@ -86,16 +95,20 @@ index bc7a9f3..a6b2a44 100644
  import { isModelAvailable } from "@/app/lib/modelAvailability";
  import type { ApiKeyState } from "@/app/lib/patronApi";
  import { t } from "@/i18n";
-+import { parseCatalog } from "./catalog";
++import { parseCatalog, parseChatDefault } from "./catalog";
  
  export type ModelGroup =
      | "Lokalny"
-@@ -81,6 +82,40 @@ export const MODELS: ModelOption[] = [
+@@ -81,6 +82,51 @@ export const MODELS: ModelOption[] = [
  export const DEFAULT_MODEL_ID = "openrouter/google/gemini-3-flash-preview";
  
  export const ALLOWED_MODEL_IDS = new Set(MODELS.map((m) => m.id));
 +const upstreamModels = MODELS.slice();
 +let currentCatalog: string | undefined;
++let currentDefault = DEFAULT_MODEL_ID;
++export function defaultChatModel(): string {
++    return currentDefault;
++}
 +let optionsSnapshot = upstreamModels;
 +const listeners = new Set<() => void>();
 +
@@ -110,12 +123,18 @@ index bc7a9f3..a6b2a44 100644
 +
 +// Called only after an authenticated profile response. Keep references used by
 +// the account picker, draft labels and availability checks synchronized.
-+export function applyModelCatalog(raw?: string): void {
-+    if (typeof window === "undefined" || currentCatalog === raw) return;
++export function applyModelCatalog(raw?: string, chat?: string): void {
++    if (typeof window === "undefined") return;
++    const preferred = parseChatDefault(chat);
++    const fallback = preferred?.id ?? DEFAULT_MODEL_ID;
++    if (currentCatalog === raw && currentDefault === fallback) return;
 +    const parsed = parseCatalog(raw);
 +    const next = parsed ? parsed.map(m => upstreamModels.find(x => x.id === m.id) ?? m) : upstreamModels.slice();
++    if (preferred && !next.some(m => m.id === preferred.id)) {
++        next.push(upstreamModels.find(m => m.id === preferred.id) ?? preferred);
++    }
 +    for (const model of upstreamModels) {
-+        if ((model.group === "Lokalny" || model.id === DEFAULT_MODEL_ID) && !next.some(m => m.id === model.id)) {
++        if ((model.group === "Lokalny" || model.id === fallback) && !next.some(m => m.id === model.id)) {
 +            next.push(model);
 +        }
 +    }
@@ -125,13 +144,14 @@ index bc7a9f3..a6b2a44 100644
 +    MODELS.splice(0, MODELS.length, ...upstreamModels, ...next.filter(m => !upstreamModels.some(x => x.id === m.id)));
 +    ALLOWED_MODEL_IDS.clear();
 +    for (const model of MODELS) ALLOWED_MODEL_IDS.add(model.id);
++    currentDefault = fallback;
 +    currentCatalog = raw;
 +    for (const listener of listeners) listener();
 +}
  
  /**
   * Wycofane z listy id -> nastepca U TEGO SAMEGO dostawcy (2026-10-08). Bez tego
-@@ -120,6 +155,7 @@ interface Props {
+@@ -120,6 +166,7 @@ interface Props {
  
  export function ModelToggle({ value, onChange, apiKeys }: Props) {
      const [isOpen, setIsOpen] = useState(false);
@@ -139,7 +159,7 @@ index bc7a9f3..a6b2a44 100644
      const selected = MODELS.find((m) => m.id === value);
      const selectedLabel = selected?.label ?? t("chat.modelLabel");
      const selectedAvailable = apiKeys
-@@ -149,7 +185,7 @@ export function ModelToggle({ value, onChange, apiKeys }: Props) {
+@@ -149,7 +196,7 @@ export function ModelToggle({ value, onChange, apiKeys }: Props) {
              </DropdownMenuTrigger>
              <DropdownMenuContent className="w-56 z-50" side="top" align="start">
                  {GROUP_ORDER.map((group, gi) => {
@@ -149,7 +169,7 @@ index bc7a9f3..a6b2a44 100644
                      return (
                          <div key={group}>
 diff --git a/frontend/src/app/hooks/useSelectedModel.ts b/frontend/src/app/hooks/useSelectedModel.ts
-index 4818a77..18121c0 100644
+index 4818a77..63b9b39 100644
 --- a/frontend/src/app/hooks/useSelectedModel.ts
 +++ b/frontend/src/app/hooks/useSelectedModel.ts
 @@ -1,7 +1,7 @@
@@ -157,13 +177,21 @@ index 4818a77..18121c0 100644
  
  import { useCallback, useEffect, useState } from "react";
 -import { DEFAULT_MODEL_ID, dozwolonyModel } from "../components/assistant/ModelToggle";
-+import { DEFAULT_MODEL_ID, dozwolonyModel, useModelOptions } from "../components/assistant/ModelToggle";
++import { DEFAULT_MODEL_ID, defaultChatModel, dozwolonyModel, useModelOptions } from "../components/assistant/ModelToggle";
  
  const STORAGE_KEY = "patron.selectedModel";
  
-@@ -25,9 +25,10 @@ export function readSelectedModel(): string {
+@@ -19,18 +19,19 @@ export function readSelectedModel(): string {
+     } catch {
+         raw = null;
+     }
+-    return dozwolonyModel(raw) ?? DEFAULT_MODEL_ID;
++    return dozwolonyModel(raw) ?? defaultChatModel();
+ }
+ 
  export function useSelectedModel(): [string, (id: string) => void] {
-     const [model, setModelState] = useState<string>(DEFAULT_MODEL_ID);
+-    const [model, setModelState] = useState<string>(DEFAULT_MODEL_ID);
++    const [model, setModelState] = useState<string>(defaultChatModel);
  
 +    const options = useModelOptions();
      useEffect(() => {
@@ -172,21 +200,26 @@ index 4818a77..18121c0 100644
 +    }, [options]);
  
      const setModel = useCallback((id: string) => {
-         const next = dozwolonyModel(id) ?? DEFAULT_MODEL_ID;
+-        const next = dozwolonyModel(id) ?? DEFAULT_MODEL_ID;
++        const next = dozwolonyModel(id) ?? defaultChatModel();
+         setModelState(next);
+         if (typeof window !== "undefined") {
+             window.localStorage.setItem(STORAGE_KEY, next);
 diff --git a/frontend/src/app/lib/patronApi.ts b/frontend/src/app/lib/patronApi.ts
-index b560862..a66e6d2 100644
+index b560862..de7be53 100644
 --- a/frontend/src/app/lib/patronApi.ts
 +++ b/frontend/src/app/lib/patronApi.ts
-@@ -335,6 +335,7 @@ export async function rejectCard(
+@@ -335,6 +335,8 @@ export async function rejectCard(
  }
  
  export interface UserProfile {
 +    modelCatalog?: string;
++    defaultChatModel?: string;
      displayName: string | null;
      organisation: string | null;
      messageCreditsUsed: number;
 diff --git a/frontend/src/contexts/UserProfileContext.tsx b/frontend/src/contexts/UserProfileContext.tsx
-index e5599d7..bf0f2b8 100644
+index e5599d7..2739d9e 100644
 --- a/frontend/src/contexts/UserProfileContext.tsx
 +++ b/frontend/src/contexts/UserProfileContext.tsx
 @@ -9,6 +9,7 @@ import React, {
@@ -201,7 +234,7 @@ index e5599d7..bf0f2b8 100644
      const loadProfile = useCallback(async () => {
          try {
              const profileData = await getUserProfile();
-+            applyModelCatalog(profileData.modelCatalog);
++            applyModelCatalog(profileData.modelCatalog, profileData.defaultChatModel);
              setProfile(toProfile(profileData));
          } catch {
              // Calculate a default future reset date for fallback

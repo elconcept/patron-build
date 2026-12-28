@@ -90,8 +90,14 @@ Przykład znajduje się w szablonie. Sprawdź dostępność modeli u dostawcy.
 Duplikaty, puste elementy lub nierozpoznane ID blokują start. Brak lub
 pusta lista przywraca katalog upstreamu.
 
-Katalog steruje menu. Nadal dostępne są wbudowany model lokalny i domyślny
-`openrouter/google/gemini-3-flash-preview`. Zachowano oryginalne ID, aliasy,
+`PATRON_DEFAULT_MODEL` ustala domyślny model **czatu**. Podaj jedno poprawne
+ID. Działa też bez listy. Gdy na liście brakuje wybranego modelu, dołącza
+on do menu. Brak lub puste ustawienie zachowuje
+`openrouter/google/gemini-3-flash-preview`, niezależnie od kolejności CSV.
+Ważny zapisany wybór użytkownika ma pierwszeństwo. Wbudowany model lokalny
+pozostaje dostępny.
+
+Katalog steruje menu. Zachowano oryginalne ID, aliasy,
 ustawienia tabel i tytułów, reguły dostępu i cennik. Katalog nie ogranicza
 uprawnień API. Przed usunięciem własnego ID zmień zapisane wybory, bo
 nieznany model może wrócić do domyślnego. Zadbaj o klucz OpenRouter dla

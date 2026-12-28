@@ -46,6 +46,13 @@ async function main() {
     assert.equal(response.status,200);
     const profile = await response.json();
     assert.equal(profile.displayName,'Test');
+    const chat = process.env.PATRON_DEFAULT_MODEL || undefined;
+    const llm = require('./dist/lib/llm');
+    assert.equal(profile.defaultChatModel, chat);
+    assert.equal(Object.hasOwn(profile, 'defaultChatModel'), Boolean(chat));
+    assert.equal(llm.DEFAULT_MAIN_MODEL, chat ?? 'openrouter/google/gemini-3-flash-preview');
+    assert.equal(llm.DEFAULT_TITLE_MODEL,'openrouter/google/gemini-3-flash-preview');
+    assert.equal(llm.DEFAULT_TABULAR_MODEL,'openrouter/google/gemini-3-flash-preview');
     assert.equal(profile.tabularModel,'openrouter/google/gemini-3-flash-preview');
     assert.equal(profile.modelCatalog,process.env.PATRON_MODELS || undefined);
     assert.equal(Object.hasOwn(profile, 'modelCatalog'), Boolean(process.env.PATRON_MODELS));

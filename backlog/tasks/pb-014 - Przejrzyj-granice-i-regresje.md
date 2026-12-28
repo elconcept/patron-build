@@ -4,15 +4,16 @@ title: Przejrzyj granice i regresje
 status: To Do
 assignee: []
 created_date: '2026-12-28T21:59:37Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T23:16:18Z'
 field_updated_at:
-  content: '2026-12-28T22:01:54.893Z'
+  content: '2026-12-28T23:16:18.093Z'
 labels: []
 milestone: m-3
 dependencies:
   - PB-010
   - PB-011
   - PB-013
+  - PB-016
 references:
   - UPSTREAM-EXCEPTIONS.md
 documentation:

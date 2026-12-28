@@ -33,7 +33,7 @@ for service in "$backend" "$frontend"; do
   "${isolated[@]}" --rm --entrypoint node "$service" -e '
     const assert = require("node:assert/strict");
     assert.equal(process.getuid(),1100);
-    for (const name of ["SUPABASE_SECRET_KEY","R2_SECRET_ACCESS_KEY","DOCKERHUB_TOKEN","PATRON_MODELS"])
+    for (const name of ["SUPABASE_SECRET_KEY","R2_SECRET_ACCESS_KEY","DOCKERHUB_TOKEN","PATRON_MODELS","PATRON_DEFAULT_MODEL"])
       assert.equal(process.env[name],undefined);
     for (const path of ["/backend/src/lib/builtinWorkflows.ts","/app/.patron-workflows.input","/app/.env","/app/.env.docker"])
       assert.ok(!require("node:fs").existsSync(path));
@@ -47,7 +47,10 @@ wait_for_http "$front" 'fetch("http://127.0.0.1:3000/", {signal:AbortSignal.time
 echo 'Frontend HTTP and CSP OK'
 
 for models in '' "$catalog" 'gpt-second,ollama/local:7b'; do
-  back=$("${isolated[@]}" -d "${server[@]}" -e "PATRON_MODELS=$models" "$backend")
+  chat=''
+  if [[ "$models" == "$catalog" ]]; then chat=gemini-ci; fi
+  if [[ "$models" == gpt-second,* ]]; then chat=ollama/local:7b; fi
+  back=$("${isolated[@]}" -d "${server[@]}" -e "PATRON_MODELS=$models" -e "PATRON_DEFAULT_MODEL=$chat" "$backend")
   containers+=("$back")
   wait_for_http "$back" 'fetch("http://127.0.0.1:3001/health", {signal:AbortSignal.timeout(3000)})
     .then(r => r.json()).then(data => {if (data.ok !== true) process.exit(1)})'

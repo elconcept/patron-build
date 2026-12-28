@@ -2,6 +2,7 @@
 id: doc-001
 title: Plan budowy i wydawania
 created_date: '2026-12-28T21:59:35Z'
+updated_date: '2026-12-28T23:18:27Z'
 ---
 # Plan wydawania obrazów Patron
 
@@ -28,7 +29,7 @@ dołączamy instalacji baz, kodu wdrożeniowego, operatora ani updatera.
 
 1. **Granice kompilacji.** PB-001–004. Sprawdź manifest, wejścia, pochodzenie
    i granice zmian. Odegraj odmowę dla dodatkowego pliku i błędnego SHA.
-2. **Konfiguracja runtime.** PB-005–007. Przetestuj cztery adresy i tę samą
+2. **Konfiguracja runtime.** PB-005–007 i PB-016. Sprawdź osobne ustawienie domyślnego modelu czatu oraz pierwszeństwo wyboru użytkownika. Przetestuj cztery adresy i tę samą
    listę modeli w obu komponentach, w tym brak konfiguracji oraz próbę
    błędnej klasyfikacji. Zachowaj routing, autoryzację i dostęp lokalny.
 3. **Budowa i weryfikacja.** PB-008–011. Wymagaj kompletnego korpusu,

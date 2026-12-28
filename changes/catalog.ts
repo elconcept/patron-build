@@ -94,3 +94,15 @@ export function parseCatalog(raw: string | undefined): CatalogModel[] | null {
 
   return result;
 }
+
+// A chat fallback is a single explicit model, independent of list order.
+export function parseChatDefault(raw: string | undefined): CatalogModel | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  try {
+    const models = parseCatalog(raw);
+    if (models?.length === 1) return models[0];
+  } catch {
+    // Invalid input is intentionally omitted from the diagnostic.
+  }
+  throw new Error("PATRON_DEFAULT_MODEL: expected a single supported model ID");
+}

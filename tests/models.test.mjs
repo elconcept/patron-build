@@ -18,11 +18,12 @@ const patched = file => execFileSync('patch', ['-s', '-p1', '--batch', '-o', '-'
 const backend = load('', patched('backend/src/lib/llm/models.ts'));
 const picker = patched('frontend/src/app/components/assistant/ModelToggle.tsx');
 const frontend = load('', picker.slice(picker.indexOf('export type ModelGroup'), picker.indexOf('const GROUP_ORDER')));
-function pair(raw) {
-  const context = {process:{env:{PATRON_MODELS:raw}}};
+const selection = load('', patched('frontend/src/app/hooks/useSelectedModel.ts'));
+function pair(raw, chat, saved = null) {
+  const context = {process:{env:{PATRON_MODELS:raw,PATRON_DEFAULT_MODEL:chat}}};
   const b = vm.runInNewContext(parser + backend + '\n({resolveModel, providerForModel, DEFAULT_MAIN_MODEL, DEFAULT_TABULAR_MODEL, DEFAULT_TITLE_MODEL})', context);
-  const f = vm.runInNewContext(parser + frontend + '\napplyModelCatalog(raw);({MODELS,dozwolonyModel,DEFAULT_MODEL_ID,applyModelCatalog,useModelOptions,subscribe})',
-    {raw, window:{}, useSyncExternalStore: (_, get) => get()});
+  const f = vm.runInNewContext(parser + frontend + selection + '\napplyModelCatalog(raw,chat);({readSelectedModel,MODELS,dozwolonyModel,DEFAULT_MODEL_ID,applyModelCatalog,useModelOptions,subscribe})',
+    {raw,chat,window:{localStorage:{getItem: () => saved}}, useSyncExternalStore: (_, get) => get()});
   return {b,f};
 }
 
@@ -86,5 +87,32 @@ test('both React menus observe an immutable snapshot, refreshed outside state up
   assert.match(account, /useModelOptions\(\)/);
   assert.match(picker, /const options = useModelOptions\(\)/);
   const profile = patched('frontend/src/contexts/UserProfileContext.tsx');
-  assert.match(profile, /await getUserProfile\(\);\s+applyModelCatalog\(profileData\.modelCatalog\)/);
+  assert.match(profile, /await getUserProfile\(\);\s+applyModelCatalog\(profileData\.modelCatalog, profileData\.defaultChatModel\)/);
+});
+
+test('chat default is explicit, never the first ID, and never overrides a saved choice or helper tiers', () => {
+  const csv = 'gpt-first,gemini-second';
+  const native = pair();
+  for (const chat of ['', ' ', undefined]) {
+    const {b, f} = pair(csv,chat);
+    assert.equal(b.DEFAULT_MAIN_MODEL,native.b.DEFAULT_MAIN_MODEL);
+    assert.equal(f.readSelectedModel(),native.f.DEFAULT_MODEL_ID);
+  }
+  for (const chat of ['gemini-second','ollama/local:7b','claude-explicit','openrouter/vendor/model']) {
+    for (const raw of [undefined, csv]) {
+      const {b, f} = pair(raw,chat);
+      assert.equal(b.DEFAULT_MAIN_MODEL,chat);
+      assert.equal(b.resolveModel(chat,'fallback'),chat);
+      assert.equal(f.readSelectedModel(),chat);
+      assert.ok(f.useModelOptions().some(m => m.id === chat));
+      assert.equal(pair(raw, chat, 'gpt-5.5').f.readSelectedModel(),'gpt-5.5');
+      assert.equal(b.DEFAULT_TITLE_MODEL,native.b.DEFAULT_TITLE_MODEL);
+      assert.equal(b.DEFAULT_TABULAR_MODEL,native.b.DEFAULT_TABULAR_MODEL);
+      f.applyModelCatalog(raw);
+      assert.equal(f.readSelectedModel(),native.f.DEFAULT_MODEL_ID);
+    }
+  }
+  for (const value of ['invalid','gpt-ok,gpt-other','gemini-error?key=private']) {
+    assert.throws(() => pair(csv,value), /PATRON_DEFAULT_MODEL/);
+  }
 });
