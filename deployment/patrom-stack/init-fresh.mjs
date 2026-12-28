@@ -217,7 +217,7 @@ def convert_pdf(source, pdf_path, result_dir, client):
     // conf) that postgresql.conf includes; copy them from the pinned image
     // itself, the same content a fresh named volume would be seeded with.
     await execute('docker', ['run', '--rm', '-v', path.join(root, 'supabase/db-config') + ':/out',
-      '--entrypoint', 'sh', dbImage, '-c', 'cp -a /etc/postgresql-custom/. /out/']);
+      '--entrypoint', 'sh', dbImage, '-c', `cp -a /etc/postgresql-custom/. /out/ && rm -f /out/pgsodium_root.key && chown -R ${process.getuid()}:${process.getgid()} /out && chmod -R a+rX /out`]);
   }
   if (!(await exists(path.join(root, 'supabase/db-config/pgsodium_root.key')))) {
     await write(root, 'supabase/db-config/pgsodium_root.key', hex(32) + '\n', 0o644);
