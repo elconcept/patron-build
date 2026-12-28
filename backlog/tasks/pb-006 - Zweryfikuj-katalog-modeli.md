@@ -1,12 +1,15 @@
 ---
 id: PB-006
 title: Zweryfikuj katalog modeli
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@deepseek-free'
 created_date: '2026-12-28T21:59:36Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:09:26Z'
 field_updated_at:
   content: '2026-12-28T22:01:54.790Z'
+  status: '2026-12-28T22:09:26.201Z'
+  assignee: '2026-12-28T22:09:26.202Z'
 labels: []
 milestone: m-1
 dependencies: []
@@ -19,6 +22,9 @@ ordinal: 6000
 workflow_history:
   - at: '2026-12-28T21:59:36Z'
     status: To Do
+  - at: '2026-12-28T22:09:26Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

@@ -1,12 +1,15 @@
 ---
 id: PB-003
 title: Ustal źródła z bieżących gałęzi
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@coordinator'
 created_date: '2026-12-28T21:59:35Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:09:26Z'
 field_updated_at:
   content: '2026-12-28T22:01:54.744Z'
+  status: '2026-12-28T22:09:26.373Z'
+  assignee: '2026-12-28T22:09:26.373Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -19,6 +22,9 @@ ordinal: 3000
 workflow_history:
   - at: '2026-12-28T21:59:35Z'
     status: To Do
+  - at: '2026-12-28T22:09:26Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
