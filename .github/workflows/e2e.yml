@@ -78,7 +78,8 @@ jobs:
         run: |
           node deployment/patrom-stack/init-fresh.mjs init \
             --root "$E2E_ROOT" --keys-file "$RUNNER_TEMP/keys.json" \
-            --origin http://127.0.0.1:3000 --edge-network patron-e2e-edge --ocr-bind 127.0.0.1
+            --origin http://127.0.0.1:3000 --edge-network patron-e2e-edge --ocr-bind 127.0.0.1 \
+            --db-image "$(jq -r .services.db.image deployment/patrom-stack/images.lock.json)"
           # CI-only writable bind dirs for service UIDs (1100/1000/postgres).
           chmod 777 "$E2E_ROOT/patron/data" "$E2E_ROOT/patron/model-cache" \
             "$E2E_ROOT/patron/mcp-state" "$E2E_ROOT/supabase/volumes/storage" \

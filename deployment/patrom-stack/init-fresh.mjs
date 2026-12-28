@@ -9,6 +9,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHmac, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const execute = promisify(execFile);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
@@ -49,7 +52,7 @@ async function copySeed(root) {
   await walk(seedRoot, '');
 }
 
-async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, adminEmail }) {
+async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, adminEmail, dbImage }) {
   if (!path.isAbsolute(root) || path.basename(root) !== 'patrom-stack') throw new Error('Root must be an absolute path named patrom-stack');
   // Refuse existing deployments: any private input or data path present
   // means this is not a fresh root. Render outputs (compose.yaml,
@@ -209,8 +212,16 @@ def convert_pdf(source, pdf_path, result_dir, client):
   // pgsodium root key and conf.d the Postgres 17 image expects, otherwise
   // postgresql.conf fails on a fresh root.
   await fs.mkdir(path.join(root, 'supabase/db-config/conf.d'), { recursive: true, mode: 0o755 });
-  await write(root, 'supabase/db-config/postgresql.conf', '# Fresh-install custom Postgres config (intentionally empty).\n', 0o644);
-  await write(root, 'supabase/db-config/pgsodium_root.key', hex(32) + '\n', 0o644);
+  if (dbImage) {
+    // The bind shadows image config files (supautils/logging/read-replica
+    // conf) that postgresql.conf includes; copy them from the pinned image
+    // itself, the same content a fresh named volume would be seeded with.
+    await execute('docker', ['run', '--rm', '-v', path.join(root, 'supabase/db-config') + ':/out',
+      '--entrypoint', 'sh', dbImage, '-c', 'cp -a /etc/postgresql-custom/. /out/']);
+  }
+  if (!(await exists(path.join(root, 'supabase/db-config/pgsodium_root.key')))) {
+    await write(root, 'supabase/db-config/pgsodium_root.key', hex(32) + '\n', 0o644);
+  }
   await copySeed(root);
   return { status: 'initialized', root, origin };
 }
@@ -237,7 +248,7 @@ async function main(args) {
       ocrBind: opts['ocr-bind'] || '127.0.0.1',
       keys,
       geminiKey: process.env.PATRON_INIT_GEMINI_API_KEY || '',
-      adminEmail: opts['admin-email'] || '',
+      adminEmail: opts['admin-email'] || '', dbImage: opts['db-image'] || '',
     });
     console.log(JSON.stringify(result));
     return;
