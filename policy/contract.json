@@ -1,0 +1,50 @@
+{
+  "instructions": {
+    ".gitattributes": "c6cac0bdbcff4be7b4c5b2cb48f090de9c8f63ec86704bef6c2b68a50c3c8669",
+    ".env.docker.example": "42a0f0d2beed38a37c65d378c72276981d4c96c6462cf425e66fe11ef6731a09",
+    "deploy/README.md": "5bc1a725db1d58e28c11bb068abcca85abc00d151880fa92b15480088e2b6beb",
+    "docker-compose.yml": "a52a5245f5a3ebfb50d902f10ab731c6e092a1943f12d57edfa9d2a6acd223e5",
+    "scripts/bundle-mcp.cjs": "9620702a04ce3352793d785c638d0cca81bfe334a38e5532099effd8e8ce0d0e",
+    "backend/Dockerfile": "32f38a3a15fdb30a3062259ca16c8c7e07080333891dc19bbb103e680c0ebc4f",
+    "backend/.dockerignore": "66f63be8433aa7b4d38eca08d522e4dede03589406eade4223fd39b24d628ada",
+    "frontend/Dockerfile": "63dc0759c500934a5748e56ef2cc910ba18127dab97cf76b2ca29e3a4bca23d6",
+    "frontend/.dockerignore": "1cafee9945c66d5445472cb6df6018cbaedac0a6e3befcb44d2b275e16886a0e",
+    "frontend/tsconfig.json": "abb0deec53d5105b9288404ab595fdafcb92fdeb7cbe140888cb84fd92439609",
+    "frontend/src/app/components/workflows/builtinWorkflows-parity.test.ts": "f9eab254a0ce2ec690958fb1e574e5e7ebe55e27a62ec84d5bcf9c15d282c781",
+    "README.md#Production deployment": "914b76cc70e7bb321d02d66661ba1c7ab4059e4ca6e43a86e0822aaca7b63cfe",
+    "AGENTS.md#Build and test": "878ee08debc3be29ec181584642aba6d6042369e2c33819c69e96ba8b94390be"
+  },
+  "changes": {
+    "catalog.ts": "64f46292a37af104ae8da89e50fe12b99af9b1d263d245280503e79ee2153585",
+    "docker.patch": "65b13cba5ad0cc35348410a036e61aaf86a81f510d345d42e693cf6bf76c7ae6",
+    "models.patch": "2c87d17d774bc3a1bdf6125ea0a3c04b98724a4650a74083604a467856a6e7b0",
+    "url.patch": "8242e53572e157b878261fec1d7bffba19249b8a9f863677f451413ac091e587"
+  },
+  "scope": {
+    "URL": [
+      "M backend/src/lib/llm/claude.ts",
+      "M backend/src/lib/llm/gemini.ts",
+      "M backend/src/lib/llm/openai.ts",
+      "M backend/src/lib/llm/openrouter.ts",
+      "A backend/src/lib/llm/provider-base.ts"
+    ],
+    "MODELS": [
+      "M backend/src/lib/llm/models.ts",
+      "M backend/src/routes/user.ts",
+      "M frontend/src/app/(pages)/account/models/page.tsx",
+      "M frontend/src/app/components/assistant/ModelToggle.tsx",
+      "M frontend/src/app/hooks/useSelectedModel.ts",
+      "M frontend/src/app/lib/patronApi.ts",
+      "M frontend/src/contexts/UserProfileContext.tsx",
+      "A backend/src/lib/llm/catalog.ts",
+      "A frontend/src/app/components/assistant/catalog.ts"
+    ],
+    "NODE": [
+      "M backend/Dockerfile"
+    ],
+    "WORKFLOWS": [
+      "M frontend/Dockerfile",
+      "A frontend/.patron-workflows.input"
+    ]
+  }
+}
