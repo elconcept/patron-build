@@ -120,9 +120,15 @@ jobs:
             -f "$E2E_ROOT/compose.yaml" up -d --pull never --wait --wait-timeout 600 db minio adi auth
       - name: Apply Patron schema and seed migration ledger
         run: |
-          upstream="$(jq -r .upstreamRevision "$RUNNER_TEMP/ci-pair.json")"
-          curl -fsSL "https://raw.githubusercontent.com/matematicsolutions/patron/$upstream/backend/schema.sql" \
-            -o "$RUNNER_TEMP/schema.sql"
+          # Apply the release migration bundle (nightly HEAD order), not
+          # schema.sql: at current upstream HEAD schema.sql references
+          # public.chats before creating it.
+          python3 - <<'PYEOF' > "$RUNNER_TEMP/schema.sql"
+          import json, os
+          pair = json.load(open(os.environ['RUNNER_TEMP'] + '/ci-pair.json'))
+          for m in pair['postgres']['bundle']['migrations']:
+              print(m['up'])
+          PYEOF
           compose() { docker compose --project-name patrom-stack --project-directory "$E2E_ROOT" \
             --env-file "$E2E_ROOT/supabase/stack.env" --env-file "$E2E_ROOT/.env" \
             -f "$E2E_ROOT/compose.yaml" "$@"; }
