@@ -94,7 +94,13 @@ e2e_chat() {
     grep -qi '^content-type: text/event-stream' "$n.headers" && grep -q '^data:' "$n.sse" || return 1
     # Blad generowania tez przychodzi jako SSE (HTTP 200) - to nie jest odpowiedz.
     if sed -n 's/^data: //p' "$n.sse" | jq -Rne '[inputs | fromjson? | select(type=="object" and .type=="error")] | length > 0' >/dev/null; then
-        echo "chat: $(sed -n 's/^data: //p' "$n.sse" | jq -Rr 'fromjson? | select(type=="object" and .type=="error") | .message' | head -n1)" >&2
+        local msg; msg="$(sed -n 's/^data: //p' "$n.sse" | jq -Rr 'fromjson? | select(type=="object" and .type=="error") | .message' | head -n1)"
+        # Gemini free-tier per-minute quota (429) is transient in CI: retry.
+        if [[ "$msg" == *"429"* && "${E2E_CHAT_ATTEMPT:-1}" -lt 4 ]]; then
+            echo "chat: 429 quota, retry $E2E_CHAT_ATTEMPT/3 po 65s" >&2; sleep 65
+            E2E_CHAT_ATTEMPT=$(( ${E2E_CHAT_ATTEMPT:-1} + 1 )) e2e_chat "$@"; return $?
+        fi
+        echo "chat: $msg" >&2
         return 1
     fi
     echo "$n.sse"
