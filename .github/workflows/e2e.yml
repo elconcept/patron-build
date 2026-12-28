@@ -131,6 +131,17 @@ jobs:
           # second fills referencing tables) and the second is strict.
           compose exec -T db psql -U supabase_admin -d postgres < "$RUNNER_TEMP/schema.sql" >/dev/null 2>&1 || true
           compose exec -T db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/schema.sql" >/dev/null
+          # Tables created by supabase_admin are not automatically usable by
+          # PostgREST roles; grant service_role (backend) explicitly.
+          compose exec -T db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          grant usage on schema public to anon, authenticated, service_role;
+          grant all on all tables in schema public to service_role;
+          grant all on all sequences in schema public to service_role;
+          grant all on all functions in schema public to service_role;
+          alter default privileges in schema public grant all on tables to service_role;
+          alter default privileges in schema public grant all on sequences to service_role;
+          notify pgrst, 'reload schema';
+          SQL
           python3 - <<'PY' > "$RUNNER_TEMP/ledger.sql"
           import json
           pair = json.load(open(__import__('os').environ['RUNNER_TEMP'] + '/ci-pair.json'))
