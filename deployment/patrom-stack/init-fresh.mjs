@@ -141,11 +141,21 @@ async function init({ root, origin, edgeNetwork, ocrBind, keys, geminiKey, admin
 			flush_interval -1
 		}
 	}
-	handle /auth/v1/* { reverse_proxy api-gw:8000 }
-	handle /rest/v1/* { reverse_proxy api-gw:8000 }
-	handle /storage/v1/* { reverse_proxy api-gw:8000 }
-	handle /realtime/v1/* { reverse_proxy api-gw:8000 }
-	handle /functions/v1/* { reverse_proxy api-gw:8000 }
+	handle /auth/v1/* {
+		reverse_proxy api-gw:8000
+	}
+	handle /rest/v1/* {
+		reverse_proxy api-gw:8000
+	}
+	handle /storage/v1/* {
+		reverse_proxy api-gw:8000
+	}
+	handle /realtime/v1/* {
+		reverse_proxy api-gw:8000
+	}
+	handle /functions/v1/* {
+		reverse_proxy api-gw:8000
+	}
 	handle /patron/* {
 		reverse_proxy minio:9000 {
 			header_up Host {host}

@@ -872,7 +872,13 @@
         }
       },
       "pull_policy": "never",
-      "platform": "linux/amd64"
+      "platform": "linux/amd64",
+      "ulimits": {
+        "nofile": {
+          "soft": 100000,
+          "hard": 100000
+        }
+      }
     },
     "minio": {
       "restart": "unless-stopped",
