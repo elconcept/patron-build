@@ -174,7 +174,7 @@ jobs:
           PY
           E2E_CONFIG_FILE="$RUNNER_TEMP/e2e.env" \
           E2E_GEMINI_KEY_FILE="$RUNNER_TEMP/gemini_api_key" \
-            e2e/bin/e2e.sh http://127.0.0.1:3000
+            bash e2e/bin/e2e.sh http://127.0.0.1:3000
       - name: Restart preserves state
         run: |
           compose() { docker compose --project-name patrom-stack --project-directory "$E2E_ROOT" \
