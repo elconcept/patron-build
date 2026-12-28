@@ -1,0 +1,119 @@
+# Uruchomienie Patrona z Docker Hub
+
+Potrzebujesz dostępu do prywatnego repozytorium obrazów, istniejącego
+Supabase z Auth i schematem odpowiednim dla wersji Patron oraz zewnętrznego
+MinIO z gotowym bucketem. Użyj hosta Linux amd64 z Dockerem. Nie trzeba
+klonować kodu. Budowa nie instaluje usług, nie migruje bazy i nie łączy się
+z danymi użytkowników.
+
+## Pobieranie pary
+
+Weź wspólny identyfikator wydania i oba digesty z podsumowania tego samego
+uruchomienia Actions. W przykładzie zastąp przykładowe wartości. Zaloguj się
+kontem z prawem pobierania.
+
+```bash
+docker login docker.io
+NAMESPACE=twoj-namespace
+VERSION=sha-0123456789abcdef01234567
+BACKEND_IMAGE="$NAMESPACE/patron:backend-$VERSION"
+FRONTEND_IMAGE="$NAMESPACE/patron:frontend-$VERSION"
+docker pull "$BACKEND_IMAGE"
+docker pull "$FRONTEND_IMAGE"
+docker image inspect --format '{{json .RepoDigests}}' "$BACKEND_IMAGE" "$FRONTEND_IMAGE"
+```
+
+Dla ścisłego przypięcia przypisz obu zmiennym pełne odwołania w formie
+`namespace/patron@sha256:<64 cyfry szesnastkowe>` i pobierz je przez
+`docker pull`. Tagi `backend-latest` i `frontend-latest` są ruchome. Rejestr
+aktualizuje je kolejno. Do wycofania użyj obu digestów poprzedniej pary
+i zgodnej konfiguracji. Oddzielnie sprawdź zgodność schematu.
+
+## Konfiguracja
+
+Skopiuj treść [szablonu](../.env.example) do prywatnego pliku `.env`,
+ustaw `chmod 600 .env` i wypełnij wartości. Stosuj po jednym wpisie
+`NAZWA=wartość` w wierszu, bez cudzysłowów i interpolacji powłoki.
+Zachowaj stały sekret szyfrowania kluczy użytkownika. Jego wymiana bez
+migracji uniemożliwi odczyt wcześniej zaszyfrowanych danych.
+
+- Backend wymaga `PATRON_DB_BACKEND=supabase`, `PATRON_HOST=0.0.0.0`
+  i adresu `SUPABASE_URL` dostępnego z kontenera. Ustaw `FRONTEND_URL`
+  na rzeczywisty origin interfejsu dla CORS. Domyślne ustawienia samego
+  obrazu backendu odpowiadają trybowi desktopowemu.
+- Dla MinIO ustaw `PATRON_STORAGE=r2` i wszystkie cztery `R2_*`.
+  Patron używa API S3 w trybie path-style. Ten sam `R2_ENDPOINT_URL`
+  trafia do podpisanych linków, więc musi być osiągalny również z przeglądarki.
+- Next wbudowuje `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`
+  oraz `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` przy budowie.
+  Zmiana wymaga nowego obrazu frontendu. CSP ma
+  `connect-src 'self' <origin API>`. Wystaw publiczny Supabase pod originem
+  frontendu lub API. Przy bazie API ze ścieżką, np. `https://services.example.org/patron`,
+  skieruj ten prefiks do backendu i usuń go przy przekazywaniu żądań.
+  Publiczna baza API nie powinna kończyć się ukośnikiem.
+- Zgodnie z [Compose Patron](../patron/docker-compose.yml) proces serwerowy
+  frontendu otrzymuje w runtime jedynie `SUPABASE_SECRET_KEY` spośród
+  sekretów. Nigdy nie używaj klucza service role w `NEXT_PUBLIC_*`.
+
+## Start i sprawdzenie
+
+Przykład dla powłoki Bash i reverse proxy na tym samym hoście wiąże porty
+wyłącznie z loopbackiem. Uzupełnij `.env` przed startem. Nazwany wolumen
+przechowuje stan bramy MCP poza kontenerem, z prawem zapisu dla UID 1100.
+
+```bash
+docker run -d --name patron-backend --restart unless-stopped \
+  -p 127.0.0.1:3001:3001 --env-file .env \
+  --mount type=volume,source=patron-home,target=/home/patron "$BACKEND_IMAGE"
+docker run -d --name patron-frontend --restart unless-stopped \
+  -p 127.0.0.1:3000:3000 --env-file <(grep '^SUPABASE_SECRET_KEY=' .env) "$FRONTEND_IMAGE"
+docker inspect --format '{{.Name}} {{.State.Health.Status}}' patron-backend patron-frontend
+curl --fail http://127.0.0.1:3001/health
+```
+
+Po starcie sprawdź logowanie przez Supabase, odczyt własnego profilu,
+zapis i odczyt dokumentu testowego w MinIO oraz widoczność modeli.
+Sam status HTTP nie weryfikuje zewnętrznych usług. Nie publikuj pliku
+`.env`, wyników pełnego `docker inspect` ani podpisanych linków.
+
+## Zmiana modeli bez przebudowy
+
+Edytuj `.env`. Zatrzymaj i odtwórz backend z tym samym obrazem i wolumenem,
+np. `docker stop patron-backend && docker rm patron-backend`, po czym powtórz
+powyższe polecenie startu backendu. Sam restart nie odczytuje pliku ponownie.
+Po odświeżeniu strony zalogowany klient pobiera identyfikatory przez
+`GET /user/profile`. Przy zmianie sekretu Supabase odtwórz obie usługi.
+
+`PATRON_MODELS` to rozdzielone przecinkami ID z prefiksami `claude-`,
+`gemini-`, `gpt-`, `openrouter/vendor/model` lub `ollama/[namespace/]model[:tag]`.
+Przykład znajduje się w szablonie. Sprawdź dostępność modeli u dostawcy.
+Duplikaty, puste elementy lub nierozpoznane ID blokują start. Brak lub
+pusta lista przywraca katalog upstreamu.
+
+Katalog steruje menu. Nadal dostępne są wbudowany model lokalny i domyślny
+`openrouter/google/gemini-3-flash-preview`. Zachowano oryginalne ID, aliasy,
+ustawienia tabel i tytułów, reguły dostępu i cennik. Katalog nie ogranicza
+uprawnień API. Przed usunięciem własnego ID zmień zapisane wybory, bo
+nieznany model może wrócić do domyślnego. Zadbaj o klucz OpenRouter dla
+domyślnych zadań pomocniczych, jeśli mają z niego korzystać.
+
+| Zmienna backendu | Przykład bazy | Ścieżka dodawana przez adapter lub SDK |
+|---|---|---|
+| `ANTHROPIC_BASE_URL` | `https://gateway.example.org/anthropic` | `/v1/messages` |
+| `GOOGLE_GEMINI_BASE_URL` | `https://gateway.example.org/google` | `/v1beta/models/…` |
+| `OPENAI_BASE_URL` | `https://gateway.example.org/openai/v1` | `/responses` |
+| `OPENROUTER_BASE_URL` | `https://gateway.example.org/router/api/v1` | `/chat/completions`, `/credits` |
+
+Wskazuj tylko zaufane cele HTTP(S) bez poświadczeń, parametrów i fragmentu.
+Końcowe ukośniki są usuwane. Pominięcie zmiennych zachowuje adresy upstreamu.
+Do wskazanej usługi trafią żądania i klucze dostawcy. Operator odpowiada za
+zgodność adresu z regułami przetwarzania danych.
+
+## Decyzja operatora dla MCP
+
+Na wersji `8516526` wszystkie siedem serwerów startuje. Brama Patron blokuje
+`eu-sparql` jako `human_review`, ponieważ opis `search_gdprhub` wspomina
+`license` poza schematem wejścia. Pozostałe sześć zarejestrowało 22 narzędzia.
+Operator może zbadać definicję i zdecydować w panelu „Konektory prawa”.
+Budowa nie nadaje zgód ani nie wyłącza skanera. Decyzja `denied` blokuje
+publikację. Nakładka i baza odniesienia znajdują się w `/home/patron/.patron`.

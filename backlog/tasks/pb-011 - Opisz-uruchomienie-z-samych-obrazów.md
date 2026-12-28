@@ -1,12 +1,15 @@
 ---
 id: PB-011
 title: Opisz uruchomienie z samych obrazów
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@deepseek-free'
 created_date: '2026-12-28T21:59:37Z'
-updated_date: '2026-12-28T22:01:54Z'
+updated_date: '2026-12-28T22:59:43Z'
 field_updated_at:
-  content: '2026-12-28T22:01:54.858Z'
+  status: '2026-12-28T22:59:43.321Z'
+  assignee: '2026-12-28T22:47:11.862Z'
+  content: '2026-12-28T22:59:43.321Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -21,6 +24,13 @@ ordinal: 11000
 workflow_history:
   - at: '2026-12-28T21:59:37Z'
     status: To Do
+  - at: '2026-12-28T22:47:11Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-28T22:59:43Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2], dod: [1]}
 ---
 
 ## Description
@@ -31,11 +41,17 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Instrukcja pozwala zmienić listę bez przebudowy i rozróżnia build od runtime.
-- [ ] #2 Brak sekretów i wymogu checkoutu przy uruchamianiu obrazów.
+- [x] #1 Instrukcja pozwala zmienić listę bez przebudowy i rozróżnia build od runtime.
+- [x] #2 Brak sekretów i wymogu checkoutu przy uruchamianiu obrazów.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Porównaj z patron/.env.docker.example i docker-compose.yml
+- [x] #1 Porównaj z patron/.env.docker.example i docker-compose.yml
 <!-- DOD:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+DeepSeek free przygotował szablon i instrukcję. Zweryfikowano nazwy w Compose i źródłach, CSV, zgodność CSP, przekazanie samego SUPABASE_SECRET_KEY do frontendu i wymagania dla wolumenu bramy.
+<!-- SECTION:FINAL_SUMMARY:END -->
