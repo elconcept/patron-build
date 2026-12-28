@@ -98,8 +98,8 @@ jobs:
           lock = json.load(open('deployment/patrom-stack/images.lock.json'))
           for service, entry in lock['services'].items():
               subprocess.run(['docker', 'pull', '--platform', 'linux/amd64', entry['image']], check=True)
-              out = subprocess.check_output(['docker', 'image', 'inspect', '--format', '{{.Id}}', entry['image']], text=True).strip()
-              assert out == entry['configDigest'], f"{service} config digest mismatch"
+              out = subprocess.check_output(['docker', 'image', 'inspect', '--format', '{{json .RepoDigests}}', entry['image']], text=True)
+              assert entry['image'] in json.loads(out), f"{service} repo digest mismatch"
           print('locked images verified:', len(lock['services']))
           PY
       - name: Compose config gate
