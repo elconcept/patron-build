@@ -1,0 +1,132 @@
+# Budowanie i publikacja
+
+## Ustawienia GitHub Actions
+
+W `Settings → Secrets and variables → Actions` ustaw wartości poniżej.
+Włącz Actions i pozwól zadaniu synchronizacji zapisać gitlink i plik SHA
+na `main`. Workflow korzysta z wbudowanego `GITHUB_TOKEN` do tego jednego
+push. Prywatne źródła i dodatkowy PAT nie są potrzebne.
+
+| Nazwa | Typ | Przeznaczenie |
+|---|---|---|
+| `DOCKERHUB_USERNAME` | Variable | Właściciel istniejącego, prywatnego repozytorium `patron` |
+| `DOCKERHUB_TOKEN` | Secret | Token Docker Hub z prawem odczytu i zapisu obrazów, bez usuwania |
+| `PUBLISH_IMAGES` | Variable | Dokładnie `true` włącza weryfikację rejestru i wysyłanie. Pozostałe wartości oznaczają budowę testową |
+| `NEXT_PUBLIC_API_BASE_URL` | Variable | Publiczny adres API Patron dla przeglądarki |
+| `NEXT_PUBLIC_SUPABASE_URL` | Variable | Publiczny adres Supabase osiągalny przy CSP frontendu |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` | Secret | Klucz publikowalny `sb_publishable_…` lub dawny JWT z rolą `anon`, jawny w aplikacji klienta |
+| `PATRON_APPROVED_RECIPE` | Variable | SHA-256 sprawdzonej wersji receptury poza repozytorium |
+
+Nigdy nie przekazuj do CI klucza service role, danych MinIO, kluczy
+dostawców, prywatnego `.env` ani danych użytkowników. Trzy wartości
+`NEXT_PUBLIC_*` są informacją publiczną, nawet jeśli GitHub maskuje klucz
+w logach. Walidator odrzuca m.in. JWT z rolą `service_role`. Sprawdza
+format i rolę, nie weryfikuje podpisu. Po zmianie wartości w ustawieniach
+uruchom **Actions → Patron images → Run workflow → main** albo poczekaj
+na harmonogram.
+
+## Przebieg
+
+1. **sync** sprawdza poza skryptami projektu sumę chronionych plików
+   oraz aktualność `main`. Czyta `refs/heads/main` Patron i `HEAD` każdego
+   repozytorium MCP. Tylko przy zmianie zapisuje nowy gitlink `patron`
+   i [plik SHA](../sources.lock.json). Push bez wymuszania. Następne
+   zadania pobierają dokładnie zapisany commit, także gdy blokada budowy
+   wymaga później analizy nowej instrukcji.
+2. **inspect** porównuje kontrakt i odtwarza zmiany w kopii. Wersja pary
+   zawiera pierwsze 24 znaki SHA-256 z ośmiu SHA, receptury i publicznych
+   ustawień frontendu. Przy włączonej publikacji sprawdza prywatność
+   repozytorium oraz zgodność digestów obu wersji z oboma aliasami.
+   Błąd dostępu zatrzymuje przebieg.
+3. **verify** wykonuje testy projektu i kontrolę zmian. Dla nowych wejść
+   wykonuje TypeScript, Vitest i frontendowy ESLint na odrębnej kopii
+   bez sekretów. PR uruchamia tylko to zadanie. Testy korzystają z
+   osobnych kontenerów. Puste wyniki nie przechodzą bramki Patron.
+4. **images** pobiera siedem źródeł według SHA. Każdy konektor przechodzi
+   `npm install` i `npm run build` w swoim kontenerze. Dla
+   `eu-compliance` wykonywane jest też `npm run fetch-corpus`.
+   [Bundler Patron](../patron/scripts/bundle-mcp.cjs) jest rozstrzygający
+   dla listy serwerów Docker. Starsze komentarze Compose i runbooka podają
+   mniejsze liczby. Obie fazy bundlera, manifest i korpus muszą przejść
+   weryfikację. Compose buduje oba oryginalne cele.
+5. Testy działają bez publikowania portów, z wyłączoną siecią zewnętrzną,
+   na loopbacku z danymi syntetycznymi. Sprawdzają konta użytkowników
+   systemowych, HTTP, CSP, profile Supabase i S3, wybór modeli, cztery
+   adaptery, saldo OpenRouter, SQLite, siedem procesów MCP i decyzje bramy.
+   Wymagana decyzja dla `eu-sparql` pozostaje w gestii operatora.
+6. Po ponownej kontroli źródeł i gałęzi zadanie loguje się do prywatnego
+   Docker Hub z tymczasową konfiguracją. Wysyła brakujące tagi wersji,
+   weryfikuje oba digesty, ponownie sprawdza `main`, przesuwa aliasy
+   po kolei i porównuje digesty z wersjami. Nie ma transakcji obejmującej
+   dwa tagi. Po błędzie sprawdź stan obu i ponów workflow. Nie buduj
+   wdrożenia na odczytaniu dwóch ruchomych aliasów w trakcie publikacji.
+
+GitHub wywołuje harmonogram o 23. minucie każdej godziny UTC. Przebieg może
+się opóźnić. GitHub [wyłącza harmonogram po 60 dniach bez aktywności](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/disabling-and-enabling-a-workflow)
+w publicznym repozytorium. W razie potrzeby włącz go ponownie w Actions.
+
+## Zasady przy zmianie upstreamu
+
+- Dokumentacja, której używa ten projekt, to [instrukcje Patron](../patron/AGENTS.md),
+  [konstytucja](../patron/governance/CONSTITUTION.md), [opis](../patron/README.md),
+  [runbook](../patron/deploy/README.md) i pliki Docker danego SHA.
+- [Kontrakt](../policy/contract.json) przypina Dockerfile, konteksty
+  wykluczeń, Compose, bundler, wzór env, import testu, konfigurację TS,
+  wskazane sekcje instrukcji, poprawki oraz zamknięty wykaz ścieżek.
+  [Kontrola](../tools/guard.mjs) porównuje wynik aplikacji poprawek z drugim
+  indeksem Git. Każdy dodatkowy plik, także ignorowany, zatrzymuje etap
+  przygotowania. Po weryfikacji dochodzą wyłącznie wyniki bundlera i pusty
+  plik env wymagany przez Compose.
+- Po zatrzymaniu przejrzyj rzeczywisty diff Patron, tekst instrukcji i
+  [rejestr](../UPSTREAM-EXCEPTIONS.md). Nowe odstępstwo lub szerszy
+  zakres zawsze wymaga wcześniejszej decyzji użytkownika. Przy usunięciu
+  przyczyny przez upstream wycofaj zbędną transformację po weryfikacji.
+  Nie nadpisuj sum automatycznie.
+- Po niezależnym przeglądzie porównaj `node tools/guard.mjs --recipe`
+  dla docelowego commita z wynikiem poniższego polecenia. Właściciel
+  utrzymuje zatwierdzoną wartość w `PATRON_APPROVED_RECIPE`. Nie należy
+  dawać modelom uprawnień do zmiany zmiennych i reguł repozytorium.
+  Przeliczenie sumy nie jest zgodą na odstępstwo.
+
+```bash
+git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum
+```
+
+Wskaźnik submodułu i blokada ośmiu SHA zmieniają się automatycznie poza
+tą sumą. Kontrola chroni przed niezamierzonymi edycjami. Nie zastępuje
+kontroli dostępu do GitHub. Administrator i osoba mogąca dowolnie zmieniać
+workflow lub sekrety mają techniczną możliwość obejścia kontroli.
+`CODEOWNERS` samodzielnie nie wymusza recenzji. Przy dalszym rozwoju
+ograniczaj prawo zapisu do zaufanych osób i chroń pliki workflow.
+
+## Odtworzenie lokalne
+
+W czystym klonie na Linuksie lub WSL z Bash, Git, GNU patch, Node 22.13+,
+npm, jq i lokalnym Dockerem z Compose i Buildx wykonaj poniższe polecenia.
+[Konfiguracja agentów](workspace.md) jest opcjonalna do samej budowy.
+Zapewnij wolne miejsce na zależności, warstwy Dockera i kopie robocze.
+Przy małym `/tmp` ustaw `TMPDIR` na własny katalog na dysku.
+
+```bash
+git submodule update --init --checkout patron
+npm run verify
+bash tools/test-patron.sh
+NEXT_PUBLIC_API_BASE_URL=http://localhost:3001 \
+NEXT_PUBLIC_SUPABASE_URL=http://localhost:8000 \
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=sb_publishable_smoke_test \
+  bash tools/build.sh
+```
+
+Przykład zawiera wyłącznie dane syntetyczne. Budowa aktualizuje lokalne
+tagi `patron-backend:latest` i `patron-frontend:latest`. Nie wysyła ich
+do rejestru. Sam test gotowych obrazów uruchomisz przez `bash tools/smoke.sh`.
+Aby zbadać drzewo zmian, wykonaj `node tools/guard.mjs /ścieżka/do/nowej-kopii`
+i sprawdź `git diff --cached` w kopii. Bez argumentów kopia jest usuwana
+po sprawdzeniu. Polecenie `node tools/sources.mjs --update` celowo
+aktualizuje submoduł i indeks projektu. Do odczytu stanu pomiń `--update`.
+
+Przypięte są rewizje Git. Upstream używa ruchomych obrazów bazowych,
+`npm install` dla MCP oraz korpusu pobieranego z bieżącego HEAD zewnętrznego
+repozytorium. Samo odtworzenie budowy z tych samych SHA nie gwarantuje
+identycznych bajtów. Wersję identyfikuje ostatecznie digest Docker Hub.
+Zmiana samych zewnętrznych warstw lub korpusu nie wyzwala nowej pary.

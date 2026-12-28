@@ -1,17 +1,55 @@
 # Patron build
 
-Publiczny projekt budujący parę obrazów serwerowych z bieżącego `main`
-[Patrona](https://github.com/matematicsolutions/patron). Backend zawiera
-konektory Node wskazane przez bundler Patron. Supabase i MinIO działają
-osobno. Repozytorium służy wyłącznie do wytworzenia i weryfikacji obrazów
-Docker Hub. Nie zarządza instalacją użytkownika.
+[![Patron images](https://github.com/elconcept/patron-build/actions/workflows/patron.yml/badge.svg)](https://github.com/elconcept/patron-build/actions/workflows/patron.yml)
 
-**Obowiązuje [rejestr odstępstw](UPSTREAM-EXCEPTIONS.md).** Przed pracą
-przeczytaj [AGENTS.md](AGENTS.md). Odtwórz zapisany stan źródeł poleceniem
-`git submodule update --init --checkout patron`. Poprzednie eksperymenty
-pozostają w historii Git. Nie są instrukcją wdrożenia.
+Publiczny projekt buduje dwa obrazy serwerowe Linux amd64 z bieżącego
+[`main` Patrona](https://github.com/matematicsolutions/patron/tree/main).
+Gotowe obrazy trafiają do prywatnego repozytorium `<namespace>/patron`
+na Docker Hub. Supabase i MinIO działają osobno. Projekt nie wdraża
+usług i nie zmienia bazy danych.
+
+- **Uruchomienie z samych obrazów** opisuje [instrukcja runtime](docs/runtime.md).
+  Przygotuj prywatny plik `.env` według [szablonu](.env.example). Bazy
+  API czterech dostawców, `PATRON_MODELS` i domyślny model czatu
+  `PATRON_DEFAULT_MODEL` ustawisz bez przebudowy.
+- **Budowę, sekrety, obsługę blokad i testy** opisuje
+  [instrukcja wydawania](docs/publishing.md).
+- **Pracę w repo** zacznij od [AGENTS.md](AGENTS.md),
+  [rejestru zgód](UPSTREAM-EXCEPTIONS.md) i [konfiguracji agentów](docs/workspace.md).
+  [Plan](backlog/docs/Plan-budowy-i-wydawania.md), [kamienie milowe](backlog/milestones)
+  i [zadania](backlog/tasks) prowadzi Backlog.md.
+
+## Od commita do obrazu
+
+[GitHub Actions](.github/workflows/patron.yml) co godzinę, ręcznie i po
+zmianie wejść na `main` sprawdza aktualny commit [submodułu](patron) oraz
+siedmiu konektorów. Zapisuje [osiem SHA](sources.lock.json) bez czekania
+na wydanie Patron. Dla nowego zestawu przeprowadza testy, uruchamia
+oryginalny bundler i Compose w jednorazowej kopii, sprawdza oba kontenery
+i potwierdza digesty w Docker Hub. Sprawdzoną parę z identycznymi
+wejściami pomija.
+
+| Obraz | Tag wersji | Ruchomy tag |
+|---|---|---|
+| Backend Express i MCP | `backend-sha-<24hex>` | `backend-latest` |
+| Frontend Next.js | `frontend-sha-<24hex>` | `frontend-latest` |
+
+Wspólny identyfikator pary obejmuje źródła, recepturę i publiczne
+parametry Next. Oba digesty znajdziesz w podsumowaniu
+[udanego przebiegu](https://github.com/elconcept/patron-build/actions/workflows/patron.yml).
+Konektory to `saos`, `nsa`, `isap`, `krs`, `eu-sparql`, `eu-compliance`
+z korpusem UE i `eureka`. Brama Patron wymaga odrębnej decyzji operatora
+dla `eu-sparql` na SHA `8516526`.
+
+**HARDGATE** obejmuje zmiany w kodzie, instrukcjach i obrazie. Dopuszczone
+są wyłącznie wyjątki zapisane po zgodzie użytkownika. Zmiana chronionego
+wejścia zatrzymuje publikację. Dawne eksperymenty są dostępne w historii Git
+i nie stanowią instrukcji ani zgody.
+
+## Autorstwo
 
 Patron jest dziełem MateMatic Solutions na licencji
 [AGPL-3.0-only](https://github.com/matematicsolutions/patron/blob/main/LICENSE).
-Zachowaj [NOTICE](https://github.com/matematicsolutions/patron/blob/main/NOTICE),
-licencje konektorów i atrybucję korpusu UE.
+Przy udostępnianiu zachowaj [NOTICE](patron/NOTICE), licencje konektorów
+i atrybucję korpusu UE. Udostępnij wymagane źródła odpowiadające wydaniu
+wraz z właściwym commitem tego projektu i jego poprawkami.
