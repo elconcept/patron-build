@@ -26,7 +26,10 @@ hdr="$(_curl -o "$E2E_OUT/download.body" -D - "$url")"; echo "download: $(head -
 STEP="5b czat czyta PDF (pdf.js)"; PDF="$(e2e_upload "$FIX/umowa.pdf")"
 f="$(e2e_chat "Ile wynosi miesieczny czynsz wedlug zalaczonej umowy? Podaj sama kwote." "" "$PDF" umowa.pdf)"
 echo "pdf chat: $(e2e_sse_text "$f" | head -c 200)"; ! grep -q "could not be read" "$f" || false; e2e_sse_text "$f" | tr -dc '0-9' | grep -q "4200"; pass
-STEP="6 przeglad tabelaryczny 1x1"; RID="$(e2e_tabular "$DOC" '[{"index":0,"name":"Strony","prompt":"Wymien strony umowy."}]')"
-[ "$(jq -r '.cells[0].status' "$E2E_OUT/review-$RID.json")" = done ]; pass
+STEP="6 przeglad tabelaryczny 1x1"
+sleep 65 # Gemini free-tier per-minute quota spacing
+RID="$(e2e_tabular "$DOC" '[{"index":0,"name":"Strony","prompt":"Wymien strony umowy."}]')" || { sleep 65; RID="$(e2e_tabular "$DOC" '[{"index":0,"name":"Strony","prompt":"Wymien strony umowy."}]')"; }
+[ "$(jq -r '.cells[0].status' "$E2E_OUT/review-$RID.json")" = done ] || { sleep 65; RID="$(e2e_tabular "$DOC" '[{"index":0,"name":"Strony","prompt":"Wymien strony umowy."}]')"; [ "$(jq -r '.cells[0].status' "$E2E_OUT/review-$RID.json")" = done ]; }
+pass
 STEP="7 sprzatanie"; e2e_cleanup; pass
 ok=1; echo "E2E OK"
