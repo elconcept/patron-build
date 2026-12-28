@@ -9,7 +9,10 @@ E2E_EMAIL="e2e@xlap.invalid"
 E2E_OUT="${E2E_OUT:-$HOME/docker/stack/e2e/out/$(date +%Y%m%d-%H%M%S)}"
 mkdir -p "$E2E_OUT"
 
-_envval() { sed -n "s/^$1=//p" "$HOME/docker/patron/.env.docker" | head -n1; }
+# Jawny plik konfiguracji testowej (E2E_CONFIG_FILE) ma pierwszenstwo;
+# stara sciezka NAS zostaje tylko jako fallback dla recznych uruchomien.
+E2E_CONFIG_FILE="${E2E_CONFIG_FILE:-$HOME/docker/patron/.env.docker}"
+_envval() { sed -n "s/^$1=//p" "$E2E_CONFIG_FILE" | head -n1; }
 # Klucz Gemini dla konta testowego, gdy backend nie ma GEMINI_API_KEY z env (plik 600).
 E2E_GEMINI_KEY_FILE="${E2E_GEMINI_KEY_FILE:-$HOME/docker/stack/secrets/gemini_api_key}"
 ANON_KEY="$(_envval NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY)"
