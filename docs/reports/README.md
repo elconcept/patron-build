@@ -26,6 +26,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [14](14-wydanie-chmurowe.md) | 2026-12-29 | PB-026. Para z chmurowym menu, logi publikacji i potwierdzona zgodność digestów |
 | [15](15-harmonogram.md) | 2026-12-29 | PB-023. Automatyczna synchronizacja, zgodność ośmiu SHA i obu digestów |
 | [16](16-plan.md) | 2026-12-29 | PB-027. CLI na hoście, plan Compose i E2E oraz rejestr zgód |
+| [17](17-obraz.md) | 2026-12-29 | PB-028. Wykonanie embeddera, indeksu i kontrola dostępności OCR |
 
 ## Jak sprawdzić historię
 
