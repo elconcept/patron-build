@@ -46,6 +46,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [34](34-czat-i-akta.md) | 2026-12-29 | PB-039 · OpenRouter, czat ogólny i zweryfikowany cytat z akt |
 | [35](35-docx.md) | 2026-12-29 | PB-042 · Generowanie, rewizja DOCX i akceptacja w Patronie |
 | [36](36-skille.md) | 2026-12-29 | PB-055 · Recenzent, adwokat i redakcja w jednym wywołaniu |
+| [37](37-tabele.md) | 2026-12-29 | PB-056 · Dwie umowy najmu, osiem wartości oraz tabela na skanie |
 
 ## Jak sprawdzić historię
 
