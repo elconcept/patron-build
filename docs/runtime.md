@@ -265,15 +265,25 @@ Końcowe ukośniki są usuwane. Pominięcie zmiennych zachowuje adresy upstreamu
 Do wskazanej usługi trafią żądania i klucze dostawcy. Operator odpowiada za
 zgodność adresu z regułami przetwarzania danych.
 
-## Decyzja operatora dla MCP
+## Obsługa decyzji operatora dla MCP
 
-Na wersji `8516526` wszystkie siedem serwerów startuje. Brama Patron blokuje
-`eu-sparql` jako `human_review`, ponieważ opis `search_gdprhub` wspomina
-`license` poza schematem wejścia. Pozostałe sześć zarejestrowało 22 narzędzia.
-Operator może zbadać definicję i zdecydować w panelu „Konektory prawa”.
-Budowa nie nadaje zgód ani nie wyłącza skanera. Decyzja `denied` blokuje
-publikację. Po świadomej akceptacji operatora Patron zapisuje
-`gatewayApproval` w `/home/patron/.patron/mcp-servers.operator.json`.
-Zmiana definicji lub pochodzenia konektora może wymagać ponownego
-przeglądu. Plik `/home/patron/.patron/mcp-drift-baseline.json` służy
-wykrywaniu zmian. Zachowaj oba pliki na wolumenie `patron-home`.
+Na 8516526 sześć serwerów rejestruje 22 narzędzia bez udziału operatora.
+W samodzielnym Compose [konfigurator](../runtime/connectors.mjs) włącza
+Repertorium w czacie przez API edycji PL. Patron pobiera klucz instalacji.
+Przy ponownym starcie aktywne ustawienie pozostaje bez zmian. Do czatu
+wchodzą wyłącznie search_law, get_document, get_citations i trace_history.
+
+Po skanie oba konektory wymagają human_review. eu-sparql zgłasza pole
+license w opisie search_gdprhub. Repertorium pochodzi spoza wbudowanej
+listy i ma sześć opisów narzędzi z polami spoza schematów wejścia.
+Konfigurator porównuje oba skróty definicji, źródła i rozpoznane
+ostrzeżenia przed zatwierdzeniem przez API operatora. Brak skanu,
+decyzja denied lub zmiana definicji zatrzymuje start. Sprawdź aktualne
+definicje i uzyskaj zgodę właściciela na nowy zakres.
+
+Patron zapisuje decyzję w audycie, a następnie gatewayApproval w pliku
+`/home/patron/.patron/mcp-servers.operator.json`. Ten plik zawiera też
+adres z kluczem instalacji. Chroń wolumen patron-home razem z zapisanym
+tam mcp-drift-baseline.json. Akceptacja wchodzi w życie po restarcie
+backendu i podlega ponownemu sprawdzeniu. Budowa obrazu i próby bez
+sieci nie zapisują takich decyzji.

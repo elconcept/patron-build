@@ -32,6 +32,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [20](20-schemat.md) | 2026-12-29 | Instalacja schematu Supabase |
 | [21](21-konfiguracja.md) | 2026-12-29 | Prywatna konfiguracja stosu |
 | [22](22-model-e5.md) | 2026-12-29 | Embedder E5 w obrazie backendu |
+| [23](23-zgody-mcp.md) | 2026-12-29 | Kontrola automatycznych zgód na konektory |
 
 ## Jak sprawdzić historię
 
