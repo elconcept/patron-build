@@ -56,7 +56,8 @@ test('a fresh checkout contains only the approved edits and an exact workflow co
 test('drift in build instructions or the cross-context import blocks preparation', t => {
   const copy = join(scratch(t), 'upstream');
   cpSync('patron', copy, {recursive: true, filter: path => !path.endsWith('/.git')});
-  for (const name of ['deploy/README.md','docker-compose.yml','scripts/bundle-mcp.cjs',
+  for (const name of ['backend/schema.sql','backend/migrations/011_installed_skills.sql',
+    'deploy/README.md','docker-compose.yml','scripts/bundle-mcp.cjs',
     'frontend/src/app/components/workflows/builtinWorkflows-parity.test.ts', 'frontend/tsconfig.json']) {
     const file = join(copy,name);
     const original = readFileSync(file);

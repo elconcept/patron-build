@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { readSources } from './sources.mjs';
 
 const contract = JSON.parse(readFileSync('policy/contract.json', 'utf8'));
-const patches = ['docker.patch', 'url.patch', 'models.patch'].map(p => resolve('changes', p));
+const patches = ['docker.patch', 'url.patch', 'models.patch', 'schema.patch'].map(p => resolve('changes', p));
 const copies = new Map([
   ['backend/src/lib/llm/catalog.ts', 'changes/catalog.ts'],
   ['frontend/src/app/components/assistant/catalog.ts', 'changes/catalog.ts'],
@@ -45,7 +45,7 @@ function readInput(dir, name) {
 }
 
 export function checkInputs(upstream, changes = 'changes') {
-  assert.deepEqual(Object.keys(contract.scope).sort(), ['MODELS','NODE','URL','WORKFLOWS']);
+  assert.deepEqual(Object.keys(contract.scope).sort(), ['MODELS','NODE','SCHEMA','SKILLS','URL','WORKFLOWS']);
   assert.ok(lstatSync(changes).isDirectory(), 'Expected changes directory');
   assert.deepEqual(readdirSync(changes).sort(), Object.keys(contract.changes).sort(), 'Unexpected changes directory contents');
   for (const [dir, files] of [[upstream, contract.instructions], [changes, contract.changes]]) {
@@ -76,7 +76,7 @@ export function verifyChanges(dir) {
   assert.equal(git(dir, ['rev-parse','HEAD']).trim(), readSources().patron);
   const status = git(dir, ['diff','--cached','--name-status','--no-renames','HEAD']);
   assert.deepEqual(status.trimEnd().split('\n').map(s => s.replace('\t', ' ')).sort(),
-    Object.values(contract.scope).flat().sort(), 'Unexpected change scope');
+    [...new Set(Object.values(contract.scope).flat())].sort(), 'Unexpected change scope');
   assert.equal(git(dir, ['diff','--name-only']), '', 'Unexpected unstaged edits');
   assert.equal(git(dir, ['ls-files','--others','-z']), '', 'Unexpected files (including ignored files)');
   const temp = mkdtempSync(join(tmpdir(), 'patron-index-'));
@@ -127,7 +127,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const temp = arg ? null : mkdtempSync(join(tmpdir(), 'patron-guard-'));
     try {
       prepare(arg || join(temp, 'patron'));
-      console.log('HARDGATE OK — verified URL, MODELS, NODE, WORKFLOWS and clean submodule.');
+      console.log('HARDGATE OK — verified URL, MODELS, NODE, WORKFLOWS, SCHEMA, SKILLS and clean submodule.');
     } finally {
       if (temp) rmSync(temp, {recursive:true, force:true});
     }

@@ -12,13 +12,16 @@
     "frontend/tsconfig.json": "abb0deec53d5105b9288404ab595fdafcb92fdeb7cbe140888cb84fd92439609",
     "frontend/src/app/components/workflows/builtinWorkflows-parity.test.ts": "f9eab254a0ce2ec690958fb1e574e5e7ebe55e27a62ec84d5bcf9c15d282c781",
     "README.md#Production deployment": "914b76cc70e7bb321d02d66661ba1c7ab4059e4ca6e43a86e0822aaca7b63cfe",
-    "AGENTS.md#Build and test": "878ee08debc3be29ec181584642aba6d6042369e2c33819c69e96ba8b94390be"
+    "AGENTS.md#Build and test": "878ee08debc3be29ec181584642aba6d6042369e2c33819c69e96ba8b94390be",
+    "backend/schema.sql": "b17765fadcd272f5bdd885f258bbcd89eb3c7885b617d10feef5329b1f8381ec",
+    "backend/migrations/011_installed_skills.sql": "ff9eecddb6e03bfa3cebb20df94db30b24841983b1e6fd016e42e9b95d062eb4"
   },
   "changes": {
     "catalog.ts": "3d8ecf72a0e6484f67206d82459837ff8aa15e4bea78624d14625787b1724676",
     "docker.patch": "65b13cba5ad0cc35348410a036e61aaf86a81f510d345d42e693cf6bf76c7ae6",
     "models.patch": "4c48ebab92d5ccec053dd947444b8ae82ef184493293232ead54f20e5d91327c",
-    "url.patch": "8242e53572e157b878261fec1d7bffba19249b8a9f863677f451413ac091e587"
+    "url.patch": "8242e53572e157b878261fec1d7bffba19249b8a9f863677f451413ac091e587",
+    "schema.patch": "7e4f92aebfc923871e33d5932b34546f3ab06e2646c83fbb45948a192df135c5"
   },
   "scope": {
     "URL": [
@@ -45,6 +48,12 @@
     "WORKFLOWS": [
       "M frontend/Dockerfile",
       "A frontend/.patron-workflows.input"
+    ],
+    "SCHEMA": [
+      "M backend/schema.sql"
+    ],
+    "SKILLS": [
+      "M backend/schema.sql"
     ]
   }
 }

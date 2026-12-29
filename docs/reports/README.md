@@ -29,6 +29,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [17](17-obraz.md) | 2026-12-29 | PB-028. Wykonanie embeddera, indeksu i kontrola dostępności OCR |
 | [18](18-katalog.md) | 2026-12-29 | PB-029. Funkcje dostępne w trybie serwerowym |
 | [19](19-openrouter.md) | 2026-12-29 | PB-038. Rzeczywista odpowiedź openrouter/free i aktualizacja planu |
+| [20](20-schemat.md) | 2026-12-29 | Instalacja schematu Supabase |
 
 ## Jak sprawdzić historię
 
