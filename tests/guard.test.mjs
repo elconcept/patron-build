@@ -82,13 +82,21 @@ test('external approval fingerprint distinguishes build logic from moving inputs
   const first = fingerprint();
   assert.match(first, /^[a-f0-9]{64}$/);
   writeFileSync(join(dir,'sources.lock.json'),'{}');
-  writeFileSync(join(dir,'patron'),'moving');
-  commit();
+  writeFileSync(join(dir,'release.json'),'{}');
+  git('add','sources.lock.json','release.json');
+  git('update-index','--add','--cacheinfo','160000','a'.repeat(40),'patron');
+  const save = () => git('-c','user.name=Test','-c','user.email=test@example.invalid',
+    '-c','core.hooksPath=/dev/null','commit','-qm','source pointers');
+  save();
+  assert.equal(first, fingerprint());
+  git('update-index','--cacheinfo','160000','b'.repeat(40),'patron');
+  save();
   assert.equal(first, fingerprint());
   appendFileSync(join(dir,'policy/contract.json'),'\n');
   commit();
   assert.notEqual(first, fingerprint());
-  for (const name of ['package.json','.github/workflows/patron.yml','tools/publish.sh']) {
+  for (const name of ['package.json','.github/workflows/patron.yml','tools/publish.sh',
+    'tools/build.sh','tools/guard.mjs','changes/models.patch','UPSTREAM-EXCEPTIONS.md']) {
     const before = fingerprint();
     const file = join(dir,name);
     mkdirSync(dirname(file), {recursive:true});

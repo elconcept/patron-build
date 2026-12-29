@@ -19,4 +19,7 @@ bash tools/bundle.sh "$work/patron"
     SUPABASE_SECRET_KEY= docker compose -p patron-build -f docker-compose.yml \
       --env-file .env.docker --progress plain build backend frontend
 )
+# The build contexts are large and no longer needed by the image tests.
+rm -rf -- "$work"
+trap - EXIT
 bash tools/smoke.sh

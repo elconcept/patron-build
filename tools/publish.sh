@@ -19,6 +19,12 @@ done
   fail "invalid DOCKERHUB_USERNAME"
 [[ "$IMAGE_TAG" =~ ^sha-[0-9a-f]{24}$ ]] ||
   fail "IMAGE_TAG must be sha- followed by 24 lowercase hex characters"
+recorded_backend=${EXPECTED_BACKEND_DIGEST:-}
+recorded_frontend=${EXPECTED_FRONTEND_DIGEST:-}
+if [[ -n "$recorded_backend" || -n "$recorded_frontend" ]]; then
+  [[ "$recorded_backend" =~ ^sha256:[0-9a-f]{64}$ && "$recorded_frontend" =~ ^sha256:[0-9a-f]{64}$
+    && "$recorded_backend" != "$recorded_frontend" ]] || fail 'invalid recorded image pair'
+fi
 case "$DOCKERHUB_TOKEN" in
   *$'\n'*|*$'\r'*) fail "DOCKERHUB_TOKEN must be a single line" ;;
 esac
@@ -122,8 +128,12 @@ frontend_latest="$repo:frontend-latest"
 
 backend_digest=$(lookup "$backend_version")
 frontend_digest=$(lookup "$frontend_version")
+if [[ -n "$recorded_backend" ]]; then
+  [[ "$backend_digest" == "$recorded_backend" && "$frontend_digest" == "$recorded_frontend" ]] ||
+    fail 'version tags differ from the recorded pair'
+fi
 if [[ "$mode" == --check ]]; then
-  if [[ -z "$backend_digest" || -z "$frontend_digest" ]]; then
+  if [[ -z "$recorded_backend" ]]; then
     output current false
     exit 0
   fi
@@ -142,6 +152,7 @@ else
   published_backend=$(lookup "$backend_version")
   published_frontend=$(lookup "$frontend_version")
   [[ -n "$published_backend" && -n "$published_frontend" ]] || fail 'version digest missing'
+  [[ "$published_backend" != "$published_frontend" ]] || fail 'identical backend and frontend digests'
   [[ -z "$backend_digest" || "$backend_digest" == "$published_backend" ]] || fail 'backend version changed'
   [[ -z "$frontend_digest" || "$frontend_digest" == "$published_frontend" ]] || fail 'frontend version changed'
   backend_digest=$published_backend
@@ -155,6 +166,7 @@ else
   env -i PATH="$PATH" HOME="$workdir/empty" bash tools/smoke.sh \
     "$repo@$backend_digest" "$repo@$frontend_digest" >"$workdir/smoke.log" 2>&1 ||
     fail 'remote image pair did not pass the smoke tests'
+  echo 'Verified both pulled image digests together without external networking' >&2
   [[ $(lookup "$backend_version") == "$backend_digest" ]] || fail 'backend version changed during smoke tests'
   [[ $(lookup "$frontend_version") == "$frontend_digest" ]] || fail 'frontend version changed during smoke tests'
   if [[ -n ${EXPECTED_MAIN:-} ]]; then

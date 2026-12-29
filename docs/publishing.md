@@ -3,9 +3,10 @@
 ## Ustawienia GitHub Actions
 
 W `Settings → Secrets and variables → Actions` ustaw wartości poniżej.
-Włącz Actions i pozwól zadaniu synchronizacji zapisać gitlink i plik SHA
-na `main`. Workflow korzysta z wbudowanego `GITHUB_TOKEN` do tego jednego
-push. Prywatne źródła i dodatkowy PAT nie są potrzebne.
+Włącz Actions. Dwa zadania używają `GITHUB_TOKEN` z prawem zapisu na
+`main`. Zadanie `sync` zapisuje gitlink i plik SHA, a `record` zapisuje
+wyłącznie `release.json`. Oba wykonują push bez wymuszania i działają bez
+sekretów Docker Hub. Prywatne źródła i dodatkowy PAT nie są potrzebne.
 
 | Nazwa | Typ | Przeznaczenie |
 |---|---|---|
@@ -36,8 +37,10 @@ na harmonogram.
 2. **inspect** porównuje kontrakt i odtwarza zmiany w kopii. Wersja pary
    zawiera pierwsze 24 znaki SHA-256 z ośmiu SHA, receptury i publicznych
    ustawień frontendu. Przy włączonej publikacji sprawdza prywatność
-   repozytorium oraz zgodność digestów obu wersji z oboma aliasami.
-   Błąd dostępu zatrzymuje przebieg.
+   repozytorium oraz zgodność digestów obu wersji z oboma aliasami i
+   [manifestem](../release.json). Tylko przy pełnej zgodności kończy
+   przebieg po tym kroku. Błąd dostępu lub rozbieżność utrwalonych
+   digestów wersji zatrzymuje przebieg.
 3. **verify** wykonuje testy projektu i kontrolę zmian. Dla nowych wejść
    wykonuje TypeScript, Vitest i frontendowy ESLint na odrębnej kopii
    bez sekretów. PR uruchamia tylko to zadanie, z niezależnym sprawdzeniem
@@ -65,6 +68,28 @@ na harmonogram.
    po kolei i porównuje digesty z wersjami. Nie ma transakcji obejmującej
    dwa tagi. Po błędzie sprawdź stan obu i ponów workflow. Nie buduj
    wdrożenia na odczytaniu dwóch ruchomych aliasów w trakcie publikacji.
+7. **record** na oddzielnym runnerze sprawdza aktualność commita budowy
+   i zapisuje w Git identyfikator pary, oba digesty, osiem SHA źródeł,
+   sumę receptury, commit oraz odnośnik do konkretnej próby w Actions.
+   Manifest nie zawiera adresów usług, nazwy konta, kluczy ani parametrów
+   Next. Powstaje poza kontekstami Docker i nie wyzwala kolejnej budowy.
+
+Do audytu porównaj oba digesty ze wskazanym podsumowaniem Actions. W drzewie
+`build_commit` porównaj `sources.lock.json` z polem `sources` i uruchom
+`node tools/guard.mjs --recipe`. Ostatnia potwierdzona para pozostaje
+w manifeście, nawet gdy synchronizacja źródeł już zapisała nowszy gitlink.
+Zapis Git wymaga zaufania do osób z prawem modyfikacji gałęzi.
+
+| Stan rejestru i manifestu | Następny przebieg |
+|---|---|
+| Nowa wersja lub brak potwierdzenia po przerwaniu publikacji | Budowa i testy. Do rejestru trafiają tylko brakujące tagi wersji. Obie wersje są pobierane i testowane razem przed promocją. |
+| Zgodne wersje i manifest, uszkodzony alias | Powtórzenie kontroli pary i odtworzenie aliasów po testach. |
+| Brak lub podmiana odnotowanej wersji | Odmowa zapisu. Sprawdź historię rejestru i odzyskaj oryginalny digest. |
+| Potwierdzona zgodna para wraz z aliasami | `Verified unchanged` w Actions. Pominięcie zadań `verify`, `images` i `record`. |
+
+Testy i budowa korzystają z oddzielnych runnerów. W logach sprawdź
+`df -h` przed testami oraz przed budową i po jej zakończeniu.
+Po Compose usuwana jest tylko jednorazowa kopia robocza.
 
 GitHub wywołuje harmonogram o 23. minucie każdej godziny UTC. Przebieg może
 się opóźnić. GitHub [wyłącza harmonogram po 60 dniach bez aktywności](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/disabling-and-enabling-a-workflow)
@@ -97,8 +122,8 @@ w publicznym repozytorium. W razie potrzeby włącz go ponownie w Actions.
 git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum
 ```
 
-Wskaźnik submodułu i blokada ośmiu SHA zmieniają się automatycznie poza
-tą sumą. Kontrola chroni przed niezamierzonymi edycjami. Nie zastępuje
+Wskaźnik submodułu, plik ośmiu SHA i manifest wydania zmieniają się
+automatycznie poza tą sumą. Kontrola chroni przed niezamierzonymi edycjami. Nie zastępuje
 kontroli dostępu do GitHub. Administrator i osoba mogąca dowolnie zmieniać
 workflow lub sekrety mają techniczną możliwość obejścia kontroli.
 `CODEOWNERS` samodzielnie nie wymusza recenzji. Przy dalszym rozwoju

@@ -28,10 +28,12 @@ test('the pair ID changes with inputs but never with runtime secrets', () => {
 test('PRs can only run read-only checks without release credentials', () => {
   assert.match(workflow, /\n  pull_request:/);
   assert.doesNotMatch(workflow, /pull_request_target|workflow_run|secrets: inherit/);
-  assert.equal(workflow.match(/contents: write/g)?.length,1);
-  assert.match(job('sync'), /contents: write/);
-  assert.match(job('sync'), /github.event_name != 'pull_request' && github.ref == 'refs\/heads\/main'/);
-  assert.doesNotMatch(job('sync'), /secrets\.|npm (ci|install|run|test)|docker /);
+  assert.equal(workflow.match(/contents: write/g)?.length,2);
+  for (const name of ['sync','record']) {
+    assert.match(job(name), /contents: write/);
+    assert.match(job(name), /github.event_name != 'pull_request' && github.ref == 'refs\/heads\/main'/);
+    assert.doesNotMatch(job(name), /secrets\.|npm (ci|install|run|test)|docker |--force|always\(|continue-on-error/);
+  }
   assert.doesNotMatch(job('verify'), /secrets\.|contents: write|push |publish\.sh/);
   assert.match(job('verify'), /github.event_name == 'pull_request'/);
   assert.match(job('inspect'), /needs: sync/);
@@ -39,6 +41,27 @@ test('PRs can only run read-only checks without release credentials', () => {
   assert.doesNotMatch(job('images'), /always\(|continue-on-error/);
   for (const [,action] of workflow.matchAll(/uses:\s*(\S+)/g)) assert.match(action,/^actions\/(checkout|setup-node)@[0-9a-f]{40}$/);
   assert.equal(workflow.match(/uses: actions\/checkout@/g).length, workflow.match(/persist-credentials: false/g).length);
+});
+
+test('only a published, verified pair can write the single release file', () => {
+  const record = job('record');
+  assert.match(record,/needs: \[sync, inspect, images\]/);
+  assert.match(record,/vars.PUBLISH_IMAGES == 'true'/);
+  assert.match(record,/needs.images.result == 'success'/);
+  assert.match(record,/ref: \$\{\{ needs.sync.outputs.commit \}\}/);
+  assert.match(record,/git ls-remote --exit-code origin refs\/heads\/main/);
+  assert.match(record,/git diff --cached --name-only[\s\S]+== release.json/);
+  assert.match(record,/commit .* -- release.json/);
+  assert.ok(record.indexOf('node tools/receipt.mjs') < record.indexOf('git push origin'));
+  assert.doesNotMatch(workflow.split('permissions:')[0],/release\.json/);
+  assert.match(job('inspect'),/node tools\/receipt.mjs --check/);
+  assert.match(job('verify'),/needs.inspect.outputs.current != 'true'/);
+  for (const component of ['backend','frontend']) {
+    const digest = component + '_digest';
+    assert.ok(job('images').includes('steps.pair.outputs.' + digest));
+    assert.ok(record.includes('needs.images.outputs.' + digest));
+    for (const name of ['inspect','images']) assert.ok(job(name).includes('EXPECTED_' + digest.toUpperCase()));
+  }
 });
 
 test('approval checked before sync, version checked before promotion, no release event needed', () => {

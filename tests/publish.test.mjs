@@ -308,18 +308,50 @@ test('invalid tag is rejected before preflight or network', t => {
   assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
 });
 
-test('read-only check requires both versions and both matching aliases', t => {
-  for (const [mode, mismatch, current] of [['present', false, true], ['empty', false, false],
-    ['partial', false, false], ['present', true, false]]) {
+const confirmed = {EXPECTED_BACKEND_DIGEST:backendDigest, EXPECTED_FRONTEND_DIGEST:frontendDigest};
+
+test('only two recorded versions and two matching aliases qualify as unchanged', t => {
+  for (const [mode, mismatch, receipt, current] of [
+    ['present',false,confirmed,true], ['present',false,{},false],
+    ['empty',false,{},false], ['partial',false,{},false], ['present',true,confirmed,false],
+  ]) {
     const f = fixture({backend:false, frontend:false, mismatch});
     t.after(() => rmSync(f.root, {recursive:true, force:true}));
-    const result = runPublish(f, {TEST_REGISTRY:mode}, ['--check']);
+    const result = runPublish(f, {TEST_REGISTRY:mode,...receipt}, ['--check']);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(readLines(join(f.state,'pushed.log')), []);
     assert.ok(readLines(f.githubOutput).includes('current=' + current));
     assert.equal(readLines(f.githubOutput).includes('backend_digest=' + backendDigest), current);
     assert.ok(!result.stderr.includes(token));
   }
+});
+
+test('missing or replaced recorded versions block checks and writes even if aliases match', t => {
+  for (const args of [[],['--check']]) {
+    for (const scenario of [
+      {TEST_REGISTRY:'partial'}, {TEST_REGISTRY:'empty'}, {TEST_BACKEND_DIGEST:mismatchDigest},
+      {TEST_FRONTEND_DIGEST:mismatchDigest}, {EXPECTED_BACKEND_DIGEST:''}, {EXPECTED_FRONTEND_DIGEST:'malformed'},
+    ]) {
+      const f = fixture();
+      t.after(() => rmSync(f.root, {recursive:true,force:true}));
+      const result = runPublish(f, {TEST_REGISTRY:'present', ...confirmed,...scenario}, args);
+      assert.notEqual(result.status, 0, JSON.stringify(scenario));
+      assert.match(result.stderr, /recorded/);
+      assert.deepEqual(readLines(join(f.state,'pushed.log')), []);
+      assert.equal(readFileSync(f.githubOutput,'utf8'),'');
+    }
+  }
+});
+
+test('complete versions without a receipt are pulled and tested before restoring evidence', t => {
+  const f = fixture();
+  t.after(() => rmSync(f.root, {recursive:true,force:true}));
+  const result = runPublish(f, {TEST_REGISTRY:'present'});
+  assert.equal(result.status,0,result.stderr);
+  const log = readLines(join(f.state,'calls.log'));
+  const smoke = log.indexOf('smoke private-owner/patron@' + backendDigest + ' private-owner/patron@' + frontendDigest);
+  assert.ok(smoke >= 0 && smoke < log.findIndex(s => s.startsWith('docker buildx imagetools create')));
+  assert.ok(!log.some(s => s.startsWith('docker push ')));
 });
 
 test('retry never overwrites an existing version and promotes the verified digest', t => {

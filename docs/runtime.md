@@ -8,25 +8,28 @@ z danymi użytkowników.
 
 ## Pobieranie pary
 
-Weź wspólny identyfikator wydania i oba digesty z podsumowania tego samego
-uruchomienia Actions. W przykładzie zastąp przykładowe wartości. Zaloguj się
-kontem z prawem pobierania.
+Pobierz jeden [manifest wydania](../release.json). Sprawdź podany w nim
+przebieg Actions i oba digesty w podsumowaniu. Poniższe polecenia wymagają
+Bash, curl, jq i konta z prawem pobierania obrazów. Zastąp przykładową nazwę
+właściciela repozytorium i wykonaj je w prywatnym katalogu.
 
 ```bash
-docker login docker.io
+set -euo pipefail
 NAMESPACE=twoj-namespace
-VERSION=sha-0123456789abcdef01234567
-BACKEND_IMAGE="$NAMESPACE/patron:backend-$VERSION"
-FRONTEND_IMAGE="$NAMESPACE/patron:frontend-$VERSION"
+curl -fsSL https://raw.githubusercontent.com/elconcept/patron-build/main/release.json -o release.json
+jq -e '.run, .build_commit, .tag, .backend_digest, .frontend_digest' release.json
+BACKEND_IMAGE="$NAMESPACE/patron@$(jq -er '.backend_digest | select(test("^sha256:[0-9a-f]{64}$"))' release.json)"
+FRONTEND_IMAGE="$NAMESPACE/patron@$(jq -er '.frontend_digest | select(test("^sha256:[0-9a-f]{64}$"))' release.json)"
+[[ "$BACKEND_IMAGE" != "$FRONTEND_IMAGE" ]]
+docker login docker.io
 docker pull "$BACKEND_IMAGE"
 docker pull "$FRONTEND_IMAGE"
 docker image inspect --format '{{json .RepoDigests}}' "$BACKEND_IMAGE" "$FRONTEND_IMAGE"
 ```
 
-Dla ścisłego przypięcia przypisz obu zmiennym pełne odwołania w formie
-`namespace/patron@sha256:<64 cyfry szesnastkowe>` i pobierz je przez
-`docker pull`. Tagi `backend-latest` i `frontend-latest` są ruchome. Rejestr
+Tagi `backend-latest` i `frontend-latest` są ruchome. Rejestr
 aktualizuje je kolejno. Do wycofania użyj obu digestów poprzedniej pary
+z [historii manifestu](https://github.com/elconcept/patron-build/commits/main/release.json)
 i zgodnej konfiguracji. Oddzielnie sprawdź zgodność schematu.
 
 ## Konfiguracja
@@ -102,12 +105,20 @@ i cennik. Katalog nie ogranicza uprawnień API. Przed usunięciem własnego
 ID zmień zapisane wybory. Jeśli Patron przestanie rozpoznawać zapisane ID,
 może użyć modelu domyślnego, także od innego dostawcy.
 
-Na `8516526` domyślne generowanie tytułów i przegląd tabelaryczny wciąż
-korzystają z `openrouter/google/gemini-3-flash-preview`. Dotyczy to także
-instalacji z lokalnym domyślnym czatem i listą bez OpenRouter. Zachowano
-osobny wybór modelu tabel w profilu. Do użycia tych ustawień domyślnych
-potrzeba klucza OpenRouter i dostępu do tego modelu. Sam lokalny wybór
-czatu nie gwarantuje lokalności zadań pomocniczych.
+Na `8516526` wartości domyślne dla tytułów i tabel to nadal
+`openrouter/google/gemini-3-flash-preview`. Dotyczy to także instalacji
+z lokalnym czatem i listą bez OpenRouter. Do użycia tych wartości potrzeba
+klucza OpenRouter i dostępu do tego modelu. Sam lokalny wybór czatu nie
+gwarantuje lokalności zadań pomocniczych.
+
+Zachowano [reguły wyboru Patrona](../patron/backend/src/lib/userSettings.ts).
+Zapisany model tabel z profilu ma pierwszeństwo, o ile Patron go rozpoznaje.
+Przy generowaniu tytułów kod kolejno sprawdza **klucze użytkownika**.
+Przy kluczu Gemini wybiera domyślny model przez OpenRouter,
+w następnej kolejności przy kluczu OpenAI wybiera `gpt-5.4-nano`,
+a przy kluczu Claude wybiera `claude-haiku-5-5`. Gdy tych kluczy nie ma,
+wraca do domyślnego modelu tytułów. `PATRON_DEFAULT_MODEL` nie zmienia
+żadnej z tych reguł.
 
 Przy własnym proxy pozostaw prefiksy w obu zmiennych modeli. Patron dobiera
 adapter i klucz na podstawie ID. Do Anthropic i OpenAI trafia pełne ID,

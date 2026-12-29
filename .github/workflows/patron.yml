@@ -35,11 +35,12 @@ defaults:
 
 jobs:
   sync:
+    name: Synchronize sources
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: write # Fast-forward only the Patron gitlink and sources.lock.json.
     outputs:
       commit: ${{ steps.source.outputs.commit }}
       upstream: ${{ steps.source.outputs.upstream }}
@@ -86,12 +87,15 @@ jobs:
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git push origin HEAD:refs/heads/main
 
   inspect:
+    name: Check recipe and registry
     needs: sync
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       current: ${{ steps.remote.outputs.current }}
+      recorded_backend: ${{ steps.receipt.outputs.backend_digest }}
+      recorded_frontend: ${{ steps.receipt.outputs.frontend_digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,11 +117,19 @@ jobs:
         run: |
           tag=$(node tools/edition.mjs)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Check release evidence against the current sources and recipe
+        id: receipt
+        if: vars.PUBLISH_IMAGES == 'true'
+        env:
+          IMAGE_TAG: ${{ steps.version.outputs.tag }}
+        run: node tools/receipt.mjs --check >> "$GITHUB_OUTPUT"
       - name: Compare both version tags and latest aliases
         id: remote
         if: vars.PUBLISH_IMAGES == 'true'
         env:
           IMAGE_TAG: ${{ steps.version.outputs.tag }}
+          EXPECTED_BACKEND_DIGEST: ${{ steps.receipt.outputs.backend_digest }}
+          EXPECTED_FRONTEND_DIGEST: ${{ steps.receipt.outputs.frontend_digest }}
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: bash tools/publish.sh --check
@@ -134,11 +146,13 @@ jobs:
           echo "Verified unchanged $TAG, backend $BACKEND, frontend $FRONTEND"
 
   verify:
+    name: Run repository and Patron tests
     needs: [sync, inspect]
     if: >-
       always() && !cancelled() &&
       (github.event_name == 'pull_request' ||
-       (needs.sync.result == 'success' && needs.inspect.result == 'success'))
+       (needs.sync.result == 'success' && needs.inspect.result == 'success' &&
+        needs.inspect.outputs.current != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -162,18 +176,22 @@ jobs:
           git submodule update --init --checkout --depth=1 -- patron
           npm run verify
       - name: Compile and run Patron tests in disposable containers
-        if: needs.inspect.outputs.current != 'true'
         run: |
+          df -h / /tmp
           marker=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$marker"
           trap 'echo "::$marker::"' EXIT
           bash tools/test-patron.sh
 
   images:
+    name: Build and verify the image pair
     needs: [sync, inspect, verify]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.inspect.outputs.current != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    outputs:
+      backend_digest: ${{ steps.pair.outputs.backend_digest }}
+      frontend_digest: ${{ steps.pair.outputs.frontend_digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -192,9 +210,10 @@ jobs:
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
         run: |
           [[ "$(node tools/edition.mjs)" == "$IMAGE_TAG" ]]
+          df -h / /tmp
           marker=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$marker"
-          trap 'echo "::$marker::"' EXIT
+          trap 'echo "::$marker::"; df -h / /tmp' EXIT
           bash tools/build.sh
       - name: Reject stale source pointers before Docker Hub login
         env:
@@ -213,6 +232,8 @@ jobs:
         env:
           EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
           IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
+          EXPECTED_BACKEND_DIGEST: ${{ needs.inspect.outputs.recorded_backend }}
+          EXPECTED_FRONTEND_DIGEST: ${{ needs.inspect.outputs.recorded_frontend }}
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: bash tools/publish.sh
@@ -227,3 +248,48 @@ jobs:
           printf '### Published %s\n\nPatron %s\n\n* backend-%s — %s\n* frontend-%s — %s\n' \
             "$TAG" "$PATRON_SHA" "$TAG" "$BACKEND" "$TAG" "$FRONTEND" >> "$GITHUB_STEP_SUMMARY"
           echo "Published $TAG, backend $BACKEND, frontend $FRONTEND"
+
+  record:
+    name: Record the verified release
+    needs: [sync, inspect, images]
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      vars.PUBLISH_IMAGES == 'true' && needs.images.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # Fast-forward release.json after both registry checks.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.commit }}
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Record only the verified pair for this build commit
+        env:
+          EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
+          IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
+          BACKEND_DIGEST: ${{ needs.images.outputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ needs.images.outputs.frontend_digest }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_MAIN" ]]
+          [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
+          node tools/receipt.mjs --write
+          git add -- release.json
+          [[ "$(git diff --cached --name-only)" == release.json ]]
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Record verified Patron pair $IMAGE_TAG" -- release.json
+      - name: Fast-forward the verified release manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git push origin HEAD:refs/heads/main
+          echo "[release.json](https://github.com/elconcept/patron-build/blob/$(git rev-parse HEAD)/release.json)" >> "$GITHUB_STEP_SUMMARY"

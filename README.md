@@ -37,8 +37,9 @@ wejściami pomija.
 | Frontend Next.js | `frontend-sha-<24hex>` | `frontend-latest` |
 
 Wspólny identyfikator pary obejmuje źródła, recepturę i publiczne
-parametry Next. Oba digesty znajdziesz w podsumowaniu
-[udanego przebiegu](https://github.com/elconcept/patron-build/actions/workflows/patron.yml).
+parametry Next. Po pomyślnej publikacji [release.json](release.json)
+łączy oba digesty z recepturą, ośmioma SHA i przebiegiem Actions.
+Do pobrania obrazów użyj obu digestów z jednej wersji pliku.
 Konektory to `saos`, `nsa`, `isap`, `krs`, `eu-sparql`, `eu-compliance`
 z korpusem UE i `eureka`. Brama Patron wymaga odrębnej decyzji operatora
 dla `eu-sparql` na SHA `8516526`.
