@@ -22,6 +22,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [10](10-supabase.md) | 2026-12-29 | PB-021. Testy Auth, profili i blokady schematu Supabase |
 | [11](11-pierwsza-wiadomosc.md) | 2026-12-29 | PB-022. Pierwsza wiadomość przed odczytem profilu i po nim |
 | [12](12-chmura.md) | 2026-12-29 | PB-024. CLIProxyAPI, dwie flagi chmury i 18 prób czatu przez HTTP |
+| [13](13-menu-chmurowe.md) | 2026-12-29 | PB-025. Chmurowa lista bez automatycznego Bielika i testy zgodności wyboru |
 
 ## Jak sprawdzić historię
 

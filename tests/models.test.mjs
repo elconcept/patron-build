@@ -36,6 +36,33 @@ test('no env means native aliases, defaults, old selector, and unknown model fal
   assert.equal(f.dozwolonyModel('claude-opus-4-8'), b.resolveModel('claude-opus-4-8','fallback'));
 });
 
+test('a cloud catalog hides only the automatic local option and preserves saved choices', () => {
+  const bielik = 'ollama/SpeakLeash/bielik-11b-v2.3-instruct:Q4_K_M';
+  const csv = 'gpt-one,claude-two,gemini-three,openrouter/vendor/model';
+  const ids = f => Array.from(f.useModelOptions(), m => m.id);
+  const {b, f} = pair(csv, 'gpt-one', bielik);
+  assert.deepEqual(ids(f), csv.split(','));
+  assert.equal(f.readSelectedModel(), bielik);
+  assert.equal(b.resolveModel(bielik, 'fallback'), bielik);
+  assert.equal(f.dozwolonyModel('claude-opus-4-8'), b.resolveModel('claude-opus-4-8', 'fallback'));
+  f.applyModelCatalog(csv);
+  assert.deepEqual(ids(f), [...csv.split(','), f.DEFAULT_MODEL_ID]);
+  for (const raw of [undefined, '', '  ']) {
+    f.applyModelCatalog(raw);
+    assert.deepEqual(ids(f), ids(pair().f));
+    assert.ok(ids(f).includes(bielik));
+  }
+  f.applyModelCatalog(csv, 'ollama/local:7b');
+  assert.deepEqual(ids(f), [...csv.split(','), 'ollama/local:7b']);
+  f.applyModelCatalog(csv, bielik);
+  assert.deepEqual(ids(f), [...csv.split(','), bielik]);
+  f.applyModelCatalog(csv + ',' + bielik, 'gpt-one');
+  assert.deepEqual(ids(f), [...csv.split(','), bielik]);
+  f.applyModelCatalog(csv, 'gpt-one');
+  assert.deepEqual(ids(f), csv.split(','));
+  assert.equal(f.readSelectedModel(), bielik);
+});
+
 test('same catalog in browser and backend, without changing provider decisions', () => {
   const ids = ['gpt-dev','ollama/test:4b','gemini-dev','claude-dev','openrouter/vendor/model'];
   const {b, f} = pair(ids.join(','));

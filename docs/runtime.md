@@ -175,14 +175,20 @@ Po odświeżeniu strony zalogowany klient pobiera identyfikatory przez
 `gemini-`, `gpt-`, `openrouter/vendor/model` lub `ollama/[namespace/]model[:tag]`.
 Przykład znajduje się w szablonie. Sprawdź dostępność modeli u dostawcy.
 Duplikaty, puste elementy lub nierozpoznane ID blokują start. Brak lub
-pusta lista przywraca katalog upstreamu.
+pusta lista przywraca katalog upstreamu z Bielikiem. Po poprawnym odczycie
+profilu lista złożona wyłącznie z modeli chmurowych nie dostaje automatycznej
+pozycji Bielika w menu czatu. Do tego czasu może być widoczny
+katalog wbudowany. Lista z wpisem `ollama/…` zachowuje grupę lokalną.
 
 `PATRON_DEFAULT_MODEL` ustala domyślny model **czatu**. Podaj jedno poprawne
 ID. Działa też bez listy. Gdy na liście brakuje wybranego modelu, dołącza
 on do menu. Brak lub puste ustawienie zachowuje
 `openrouter/google/gemini-3-flash-preview`, niezależnie od kolejności CSV.
-Ważny zapisany wybór użytkownika ma pierwszeństwo. Wbudowany model lokalny
-pozostaje dostępny.
+Ważny zapisany wybór użytkownika ma pierwszeństwo. Jawnie ustawiony
+domyślny model lokalny pozostanie w menu. Wcześniej zapisany Bielik może
+pozostać wybrany nawet po ukryciu go na liście. Na hoście bez Ollamy
+wybierz wtedy dostępny model chmurowy. Ukrycie opcji nie uruchamia
+automatycznej zmiany dostawcy.
 
 ### Pierwsza wiadomość
 
@@ -215,6 +221,7 @@ Sam lokalny wybór czatu nie gwarantuje lokalności tych zadań.
   kod używa `openrouter/google/gemini-3-flash-preview`. Porównaj dokładne
   ID z katalogiem proxy. Jeśli brakuje `gemini-3-flash-preview`, w ustawieniach
   konta wybierz dla tabel dostępny model i potwierdź zapis w profilu.
+  Menu tabel w tej wersji pokazuje grupy Anthropic, Google i OpenAI.
   `gemini-3-flash` oraz `openrouter/google/gemini-3-flash-preview` to inne ID.
 - **Tytuły.** Gdy [obsługa tytułu czatu](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/src/routes/chat.ts#L406-L447)
   rozpozna rozmowę Ollama albo brama zablokuje wyjście, tytuł powstaje

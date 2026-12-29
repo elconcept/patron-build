@@ -17,7 +17,7 @@
   "changes": {
     "catalog.ts": "3d8ecf72a0e6484f67206d82459837ff8aa15e4bea78624d14625787b1724676",
     "docker.patch": "65b13cba5ad0cc35348410a036e61aaf86a81f510d345d42e693cf6bf76c7ae6",
-    "models.patch": "2772f777564dc4911e0a4be736262a1dbe8812faad7fcf0230f7733560411aca",
+    "models.patch": "4c48ebab92d5ccec053dd947444b8ae82ef184493293232ead54f20e5d91327c",
     "url.patch": "8242e53572e157b878261fec1d7bffba19249b8a9f863677f451413ac091e587"
   },
   "scope": {

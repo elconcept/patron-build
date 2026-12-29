@@ -21,19 +21,41 @@ function Chat() {
   </>;
 }
 
+async function checkCloudMenu() {
+  const trigger = await screen.findByRole('button', {name:'gemini-two'});
+  expect(screen.getByRole('status').textContent).toBe('gpt-one,gemini-two');
+  fireEvent.keyDown(trigger, {key:'Enter'});
+  const menu = await screen.findByRole('menu');
+  expect(menu.textContent).toContain('gpt-one');
+  expect(menu.textContent).not.toContain('Bielik');
+  expect(menu.textContent).not.toContain('Lokalny');
+  expect(screen.getAllByRole('separator')).toHaveLength(1);
+  fireEvent.keyDown(menu, {key:'Escape'});
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+}
+
 test('profile arrival and reload update the chat without overriding a saved choice', async () => {
   render(<UserProfileProvider><Chat/></UserProfileProvider>);
-  await screen.findByText('gemini-two');
-  expect(screen.getByRole('status').textContent).toContain('gpt-one,gemini-two');
+  await checkCloudMenu();
   await act(async () => { fireEvent.click(screen.getByText('Use GPT')); });
   expect(window.localStorage.getItem('patron.selectedModel')).toBe('gpt-one');
   profile.defaultChatModel = 'ollama/local:7b';
   profile.modelCatalog = 'gpt-one,ollama/local:7b';
   await act(async () => { fireEvent.click(screen.getByText('Reload')); });
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain('gpt-one,ollama/local:7b'));
-  expect(screen.getByText('gpt-one')).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('button', {name:'gpt-one'}), {key:'Enter'});
+  const mixed = await screen.findByRole('menu');
+  expect(mixed.textContent).toContain('Bielik');
+  expect(mixed.textContent).toContain('ollama/local:7b');
+  expect(screen.getAllByRole('separator')).toHaveLength(1);
+  fireEvent.keyDown(mixed, {key:'Escape'});
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   window.localStorage.clear();
   profile.modelCatalog = 'ollama/other:7b';
   await act(async () => { fireEvent.click(screen.getByText('Reload')); });
   await screen.findByText('ollama/local:7b');
+  profile.modelCatalog = 'gpt-one,gemini-two';
+  profile.defaultChatModel = 'gemini-two';
+  await act(async () => { fireEvent.click(screen.getByText('Reload')); });
+  await checkCloudMenu();
 });

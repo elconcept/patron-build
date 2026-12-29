@@ -80,7 +80,7 @@ index ca69528..ccba223 100644
                      return (
                          <div key={group}>
 diff --git a/frontend/src/app/components/assistant/ModelToggle.tsx b/frontend/src/app/components/assistant/ModelToggle.tsx
-index bc7a9f3..fd28a4a 100644
+index bc7a9f3..8d5ed3c 100644
 --- a/frontend/src/app/components/assistant/ModelToggle.tsx
 +++ b/frontend/src/app/components/assistant/ModelToggle.tsx
 @@ -1,6 +1,6 @@
@@ -99,7 +99,7 @@ index bc7a9f3..fd28a4a 100644
  
  export type ModelGroup =
      | "Lokalny"
-@@ -81,6 +82,51 @@ export const MODELS: ModelOption[] = [
+@@ -81,6 +82,53 @@ export const MODELS: ModelOption[] = [
  export const DEFAULT_MODEL_ID = "openrouter/google/gemini-3-flash-preview";
  
  export const ALLOWED_MODEL_IDS = new Set(MODELS.map((m) => m.id));
@@ -133,8 +133,10 @@ index bc7a9f3..fd28a4a 100644
 +    if (preferred && !next.some(m => m.id === preferred.id)) {
 +        next.push(upstreamModels.find(m => m.id === preferred.id) ?? preferred);
 +    }
++    const includeLocal = !parsed || parsed.some(m => m.group === "Lokalny");
 +    for (const model of upstreamModels) {
-+        if ((model.group === "Lokalny" || model.id === fallback) && !next.some(m => m.id === model.id)) {
++        const include = model.id === fallback || (includeLocal && model.group === "Lokalny");
++        if (include && !next.some(m => m.id === model.id)) {
 +            next.push(model);
 +        }
 +    }
@@ -151,23 +153,27 @@ index bc7a9f3..fd28a4a 100644
  
  /**
   * Wycofane z listy id -> nastepca U TEGO SAMEGO dostawcy (2026-10-08). Bez tego
-@@ -120,6 +166,7 @@ interface Props {
+@@ -120,6 +168,8 @@ interface Props {
  
  export function ModelToggle({ value, onChange, apiKeys }: Props) {
      const [isOpen, setIsOpen] = useState(false);
 +    const options = useModelOptions();
++    const groups = GROUP_ORDER.filter(group => options.some(m => m.group === group));
      const selected = MODELS.find((m) => m.id === value);
      const selectedLabel = selected?.label ?? t("chat.modelLabel");
      const selectedAvailable = apiKeys
-@@ -149,7 +196,7 @@ export function ModelToggle({ value, onChange, apiKeys }: Props) {
+@@ -148,9 +198,8 @@ export function ModelToggle({ value, onChange, apiKeys }: Props) {
+                 </button>
              </DropdownMenuTrigger>
              <DropdownMenuContent className="w-56 z-50" side="top" align="start">
-                 {GROUP_ORDER.map((group, gi) => {
+-                {GROUP_ORDER.map((group, gi) => {
 -                    const items = MODELS.filter((m) => m.group === group);
+-                    if (items.length === 0) return null;
++                {groups.map((group, gi) => {
 +                    const items = options.filter((m) => m.group === group);
-                     if (items.length === 0) return null;
                      return (
                          <div key={group}>
+                             {gi > 0 && <DropdownMenuSeparator />}
 diff --git a/frontend/src/app/hooks/useSelectedModel.ts b/frontend/src/app/hooks/useSelectedModel.ts
 index 4818a77..63b9b39 100644
 --- a/frontend/src/app/hooks/useSelectedModel.ts
