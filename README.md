@@ -8,6 +8,12 @@ Gotowe obrazy trafiają do prywatnego repozytorium `<namespace>/patron`
 na Docker Hub. Supabase i MinIO działają osobno. Projekt nie wdraża
 usług i nie zmienia bazy danych.
 
+> **Uwaga dla wersji Patron `8516526`.** Test świeżej instalacji Supabase
+> wykrył brak tabeli zatwierdzeń, brak uprawnień serwera w nowej konfiguracji
+> i odrzucenie zapisu osobistego klucza OpenRouter. Przed uruchomieniem
+> sprawdź [warunki po stronie bazy](docs/runtime.md#kontrola-supabase)
+> oraz [wyniki dwóch prób](docs/reports/10-supabase.md).
+
 - **Uruchomienie z samych obrazów** opisuje [instrukcja runtime](docs/runtime.md).
   Przygotuj prywatny plik `.env` według [szablonu](.env.example). Bazy
   API czterech dostawców, `PATRON_MODELS` i domyślny model czatu

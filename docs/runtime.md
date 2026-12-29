@@ -6,6 +6,48 @@ MinIO z gotowym bucketem. Użyj hosta Linux amd64 z Dockerem. Nie trzeba
 klonować kodu. Budowa nie instaluje usług, nie migruje bazy i nie łączy się
 z danymi użytkowników.
 
+## Kontrola Supabase
+
+**Wstrzymaj uruchomienie na pustej bazie z samym `schema.sql` wersji
+`8516526`.** Oryginalny skrypt odwołuje się do `public.chats` przed jej
+utworzeniem. Zwykłe `psql -f` może zakończyć się kodem 0 i pozostawić
+niekompletną bazę bez tabeli zatwierdzeń `mutation_approvals`. Dodatkowo
+testowana konfiguracja Supabase z grudnia 2026 dla własnego serwera
+nie przyznaje automatycznie roli serwera praw do nowych tabel.
+Logowanie może działać przy błędzie
+HTTP 500 na `GET /user/profile`. Szczegóły zawiera
+[raport z próby na PostgreSQL 17](reports/10-supabase.md).
+
+Na **istniejącej** instalacji operator może wykonać poniższe zapytania
+odczytujące wyłącznie metadane. Nie wykonuj ponownie skryptu dla pustej
+bazy na istniejących danych.
+
+```sql
+begin read only;
+select t.name, to_regclass(t.name) is not null as present,
+       has_table_privilege('service_role', to_regclass(t.name), 'select') as backend_read,
+       has_table_privilege('service_role', to_regclass(t.name), 'insert') as backend_insert,
+       has_table_privilege('service_role', to_regclass(t.name), 'update') as backend_update,
+       has_table_privilege('anon', to_regclass(t.name), 'select') as anonymous_read,
+       has_table_privilege('authenticated', to_regclass(t.name), 'select') as browser_read
+from (values ('public.user_profiles'), ('public.user_api_keys'),
+             ('public.chats'), ('public.mutation_approvals')) as t(name);
+select pg_get_constraintdef(oid) as provider_constraint
+from pg_constraint
+where conrelid = to_regclass('public.user_api_keys') and contype = 'c';
+rollback;
+```
+
+Oczekuj czterech wierszy z `present = true`. Wartość `false` oznacza
+brak tabeli, a puste pola uprawnień przy niej nie potwierdzają dostępu.
+Sprawdź, czy rola serwera ma prawa potrzebne do odczytu, dodawania
+i zmiany danych. Role przeglądarki nie powinny mieć bezpośredniego
+odczytu tych tabel. W drugim wyniku sprawdź, czy ograniczenie dostawców
+dopuszcza `openrouter`, jeśli użytkownicy mają zapisywać własne klucze.
+Rozbieżności wymagają przeglądu przed startem. Kontrola metadanych nie
+potwierdza zgodności całego schematu ani polityk RLS. Wydanie obrazu nie
+wprowadza poprawek do bazy ani nie nadaje uprawnień.
+
 ## Pobieranie pary
 
 Pobierz jeden [manifest wydania](../release.json). Sprawdź podany w nim
@@ -105,20 +147,27 @@ i cennik. Katalog nie ogranicza uprawnień API. Przed usunięciem własnego
 ID zmień zapisane wybory. Jeśli Patron przestanie rozpoznawać zapisane ID,
 może użyć modelu domyślnego, także od innego dostawcy.
 
-Na `8516526` wartości domyślne dla tytułów i tabel to nadal
-`openrouter/google/gemini-3-flash-preview`. Dotyczy to także instalacji
-z lokalnym czatem i listą bez OpenRouter. Do użycia tych wartości potrzeba
-klucza OpenRouter i dostępu do tego modelu. Sam lokalny wybór czatu nie
-gwarantuje lokalności zadań pomocniczych.
+### Tabele, tytuły i klucze
 
-Zachowano [reguły wyboru Patrona](../patron/backend/src/lib/userSettings.ts).
-Zapisany model tabel z profilu ma pierwszeństwo, o ile Patron go rozpoznaje.
-Przy generowaniu tytułów kod kolejno sprawdza **klucze użytkownika**.
-Przy kluczu Gemini wybiera domyślny model przez OpenRouter,
-w następnej kolejności przy kluczu OpenAI wybiera `gpt-5.4-nano`,
-a przy kluczu Claude wybiera `claude-haiku-5-5`. Gdy tych kluczy nie ma,
-wraca do domyślnego modelu tytułów. `PATRON_DEFAULT_MODEL` nie zmienia
-żadnej z tych reguł.
+`PATRON_DEFAULT_MODEL` nie zmienia [reguł dla zadań pomocniczych](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/src/lib/userSettings.ts).
+Sam lokalny wybór czatu nie gwarantuje lokalności tych zadań.
+
+- **Tabele.** Dla nowego profilu [schemat PostgreSQL](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/schema.sql#L21)
+  zapisuje `gemini-3-flash-preview`, czyli bezpośrednie Gemini. Rozpoznawany
+  zapis w profilu ma pierwszeństwo. Przy jego braku lub nieznanym modelu
+  kod używa `openrouter/google/gemini-3-flash-preview`.
+- **Tytuły.** Na `8516526` obecność klucza Gemini powoduje wybór
+  `openrouter/google/gemini-3-flash-preview`, wymagającego klucza OpenRouter.
+  Bez klucza Gemini kod sprawdza kolejno OpenAI (`gpt-5.4-nano`) i Claude
+  (`claude-haiku-5-5`). Bez tych trzech kluczy wraca do modelu OpenRouter.
+- **Klucze.** Dla danego dostawcy wartość z env operatora ma pierwszeństwo
+  przed kluczem użytkownika. Przy ustawionym `OPENROUTER_API_KEY` próba
+  zmiany go w interfejsie daje HTTP 409. Bez niego zapis osobistego
+  klucza OpenRouter do bazy z oryginalnym ograniczeniem `user_api_keys`
+  zwraca HTTP 500, ponieważ lista dozwolonych dostawców w SQL pomija
+  `openrouter`. Konfiguracja adresu proxy nie zmienia tego ograniczenia.
+
+### Adresy czterech adapterów
 
 Przy własnym proxy pozostaw prefiksy w obu zmiennych modeli. Patron dobiera
 adapter i klucz na podstawie ID. Do Anthropic i OpenAI trafia pełne ID,
