@@ -100,7 +100,7 @@ diff --git a/backend/schema.sql b/backend/schema.sql
  -- Tabular reviews
  -- ---------------------------------------------------------------------------
  
-@@ -598,3 +598,30 @@
+@@ -598,3 +598,106 @@
  
  alter table public.schema_migrations enable row level security;
  revoke all on public.schema_migrations from anon, authenticated;
@@ -131,3 +131,79 @@ diff --git a/backend/schema.sql b/backend/schema.sql
 +  to service_role;
 +grant select, insert on public.audit_log, public.audit_merkle_roots to service_role;
 +grant usage on sequence public.audit_log_id_seq, public.audit_merkle_roots_id_seq to service_role;
++
++-- PG-INDEX
++-- One durable copy. The process reconstructs only the ranking structures in memory.
++create extension if not exists vector with schema extensions;
++
++create table public.doc_search_state (
++  document_id uuid primary key references public.documents(id) on delete cascade,
++  revision uuid not null default gen_random_uuid(),
++  ranking jsonb not null
++);
++
++create table public.doc_chunks (
++  id bigint generated always as identity primary key,
++  document_id uuid not null references public.documents(id) on delete cascade,
++  chunk_index integer not null check (chunk_index >= 0),
++  content text not null,
++  embedding_model text,
++  embedding extensions.vector(384),
++  page_no integer,
++  source_offset_start integer,
++  source_offset_end integer,
++  created_at timestamptz not null,
++  check ((embedding is null) = (embedding_model is null)),
++  unique (document_id, chunk_index)
++);
++
++alter table public.doc_search_state enable row level security;
++alter table public.doc_chunks enable row level security;
++grant select, insert, delete on public.doc_chunks, public.doc_search_state to service_role;
++
++-- These invoker functions run with the caller's existing permissions.
++create function public.patron_replace_index(doc uuid, pieces jsonb, metadata jsonb)
++returns void language plpgsql security invoker set search_path = '' as $$
++begin
++  if current_user <> 'service_role' then raise insufficient_privilege; end if;
++  perform 1 from public.documents where id = doc for update;
++  if not found then raise exception 'Missing document'; end if;
++  delete from public.doc_chunks where document_id = doc;
++  delete from public.doc_search_state where document_id = doc;
++  insert into public.doc_search_state(document_id, ranking) values (doc, metadata);
++  insert into public.doc_chunks(document_id, chunk_index, content, embedding_model,
++      embedding, page_no, source_offset_start, source_offset_end, created_at)
++  select doc, x.chunk_index, x.content, x.embedding_model, x.embedding::extensions.vector(384),
++      x.page_no, x.source_offset_start, x.source_offset_end, x.created_at
++    from jsonb_to_recordset(pieces) as x(
++      chunk_index integer, content text, embedding_model text, embedding text,
++      page_no integer, source_offset_start integer, source_offset_end integer,
++      created_at timestamptz)
++    order by x.chunk_index;
++end;
++$$;
++
++-- Single snapshot for the corpus-wide FTS5 statistics and citation graph.
++-- Send only changed documents to each backend process, including removals.
++create function public.patron_index_delta(known jsonb)
++returns jsonb language sql stable security invoker set search_path = '' as $$
++  select jsonb_build_object(
++    'removed', coalesce((
++      select jsonb_agg(k.id) from jsonb_object_keys(known) k(id)
++        where not exists (select 1 from public.doc_search_state s where s.document_id = k.id::uuid)
++    ), '[]'::jsonb),
++    'changed', coalesce((
++      select jsonb_agg(jsonb_build_object(
++        'document_id', s.document_id, 'revision', s.revision, 'ranking', s.ranking,
++        'pieces', coalesce((
++          select jsonb_agg(to_jsonb(c) order by c.chunk_index)
++            from public.doc_chunks c where c.document_id = s.document_id
++        ), '[]'::jsonb)
++      ) order by s.document_id)
++      from public.doc_search_state s
++      where (known ->> s.document_id::text) is distinct from s.revision::text
++    ), '[]'::jsonb)
++  ) where current_user = 'service_role';
++$$;
++grant execute on function public.patron_replace_index(uuid, jsonb, jsonb),
++  public.patron_index_delta(jsonb) to service_role;

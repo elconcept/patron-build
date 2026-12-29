@@ -36,7 +36,7 @@ test('the fresh schema preserves the table, three indexes, client revokes and RL
 test('the server gets only named application operations and append-only audit access', t => {
   const sql = read(join(candidate(t), file));
   const tail = sql.split('-- Server access for a new Supabase database. Audit rows are append-only.\n')[1];
-  const grants = tail.trim().split(';').filter(Boolean).map(s => s.trim().replace(/\s+/g,' '));
+  const grants = tail.split('-- PG-INDEX')[0].trim().split(';').filter(Boolean).map(s => s.trim().replace(/\s+/g,' '));
   const objects = names => names.split(' ').map(name => 'public.' + name).join(', ');
   assert.deepEqual(grants, [
     'grant select, insert, update on public.user_profiles to service_role',

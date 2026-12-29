@@ -1,0 +1,134 @@
+diff --git a/backend/src/lib/db/sqlite-connection.ts b/backend/src/lib/db/sqlite-connection.ts
+--- a/backend/src/lib/db/sqlite-connection.ts
++++ b/backend/src/lib/db/sqlite-connection.ts
+@@ -11,6 +11,7 @@
+ //   PATRON_LOCAL_USER_EMAIL (default 'local@patron')
+ //   PATRON_LOCAL_USER_NAME  (default 'Mecenasie' - wolacz, greeting "Witaj, Mecenasie")
+ 
++import { AsyncLocalStorage } from "node:async_hooks";
+ import Database from "better-sqlite3";
+ import * as sqliteVec from "sqlite-vec";
+ import crypto from "crypto";
+@@ -59,9 +60,25 @@
+ let db: Database.Database | undefined;
+ let vecEnabled = false;
+ 
++// Only the server search engine uses this context. Never open a file or seed a user.
++type SearchIndex = { conn: Database.Database; vec: boolean };
++export const searchIndex = new AsyncLocalStorage<SearchIndex>();
++export function newMemoryIndex(): SearchIndex {
++  const conn = new Database(":memory:");
++  try {
++    conn.pragma("temp_store = MEMORY");
++    conn.pragma("foreign_keys = ON");
++    conn.exec(SQLITE_SCHEMA);
++    return { conn, vec: setupRetrievalTables(conn) };
++  } catch (error) {
++    conn.close();
++    throw error;
++  }
++}
++
+ /** Czy warstwa wektorowa (sqlite-vec vec0) jest dostepna w tej instancji. */
+ export function isVecEnabled(): boolean {
+-  return vecEnabled;
++  return searchIndex.getStore()?.vec ?? vecEnabled;
+ }
+ 
+ /**
+@@ -71,6 +88,8 @@
+  * lokalnego usera.
+  */
+ export function getDb(): Database.Database {
++  const index = searchIndex.getStore();
++  if (index) return index.conn;
+   if (db) return db;
+   const file = dbFilePath();
+   fs.mkdirSync(path.dirname(file), { recursive: true });
+@@ -98,7 +117,7 @@
+   // ktorych ALTER nie obsluguje (rebuild tabeli pod zmiane CHECK/FK). Po
+   // ensureSchemaUpgrades (proste ADD COLUMN), przed warstwa retrievalu.
+   runSqliteMigrations(db);
+-  setupRetrievalTables(db);
++  vecEnabled = setupRetrievalTables(db);
+   seedLocalUser(db);
+   return db;
+ }
+@@ -278,16 +297,16 @@
+  * wektorowy jest wylaczony (isVecEnabled() === false), ale aplikacja dziala
+  * (BM25 + graf nadal aktywne).
+  */
+-function setupRetrievalTables(conn: Database.Database): void {
++function setupRetrievalTables(conn: Database.Database): boolean {
++  let enabled = false;
+   // PATRON_DISABLE_VEC: wylacza warstwe wektorowa (sqlite-vec + embeddingi).
+   // Uzywane gdy sqlite-vec/model niedostepny oraz w testach offline -
+   // BM25 + graf nadal dzialaja (Faza 1 wg ADR-0007).
+   if (process.env.PATRON_DISABLE_VEC) {
+-    vecEnabled = false;
+     conn.exec(
+       `create virtual table if not exists doc_chunks_fts using fts5(content, tokenize='unicode61 remove_diacritics 2')`,
+     );
+-    return;
++    return false;
+   }
+   try {
+     sqliteVec.load(conn);
+@@ -298,18 +317,18 @@
+     conn.exec(
+       `create virtual table if not exists vec_chunks using vec0(embedding float[${EMBED_DIM}])`,
+     );
+-    vecEnabled = true;
++    enabled = true;
+   } catch (e) {
+     console.warn(
+       "[sqlite] sqlite-vec niedostepny - retrieval wektorowy wylaczony:",
+       e instanceof Error ? e.message : String(e),
+     );
+-    vecEnabled = false;
+   }
+   // FTS5 jest wbudowane w better-sqlite3 (BM25 nie zalezy od sqlite-vec).
+   conn.exec(
+     `create virtual table if not exists doc_chunks_fts using fts5(content, tokenize='unicode61 remove_diacritics 2')`,
+   );
++  return enabled;
+ }
+ 
+ function seedLocalUser(conn: Database.Database): void {
+diff --git a/backend/src/lib/retrieval/indexer.ts b/backend/src/lib/retrieval/indexer.ts
+--- a/backend/src/lib/retrieval/indexer.ts
++++ b/backend/src/lib/retrieval/indexer.ts
+@@ -187,6 +187,14 @@
+   docId: string,
+   text: string,
+ ): Promise<IndexResult> {
++  if (process.env.PATRON_DB_BACKEND?.toLowerCase() === "supabase") {
++    const { persistIndex } = await import("./server-index");
++    return persistIndex(docId, () => buildIndex(docId, text));
++  }
++  return buildIndex(docId, text);
++}
++
++async function buildIndex(docId: string, text: string): Promise<IndexResult> {
+   const start = Date.now();
+   const db = getDb();
+   clearDocumentIndex(docId);
+diff --git a/backend/src/lib/retrieval/retrieval.ts b/backend/src/lib/retrieval/retrieval.ts
+--- a/backend/src/lib/retrieval/retrieval.ts
++++ b/backend/src/lib/retrieval/retrieval.ts
+@@ -386,6 +386,15 @@
+   k = 8,
+   opts: RetrieveOptions = {},
+ ): Promise<RetrievedChunk[]> {
++  if (process.env.PATRON_DB_BACKEND?.toLowerCase() === "supabase") {
++    if (opts.documentIds?.length === 0) return [];
++    const { searchPostgres } = await import("./server-index");
++    return searchPostgres(() => rank(query, k, opts));
++  }
++  return rank(query, k, opts);
++}
++
++async function rank(query: string, k: number, opts: RetrieveOptions): Promise<RetrievedChunk[]> {
+   const useVec = opts.vec !== false && isVecEnabled();
+   const useBm25 = opts.bm25 !== false;
+   const useGraph = opts.graph !== false;

@@ -17,9 +17,12 @@ const { isOcrConfigured, runOcr } = app('convert/ocrRunner');
 
 async function probe() {
   assert.equal(process.env.PATRON_DB_BACKEND, 'supabase');
+  // The offline engine check has no PostgREST. The server path is exercised
+  // separately in tests/image/server-index.cjs against a fresh database.
+  process.env.PATRON_DB_BACKEND = 'sqlite';
   const db = getDb();
   const status = {
-    model: EMBED_MODEL, sqliteVec: isVecEnabled(), dimensions: 0, ocr: isOcrConfigured(),
+    index: 'offline-sqlite', model: EMBED_MODEL, sqliteVec: isVecEnabled(), dimensions: 0, ocr: isOcrConfigured(),
     tesseract: spawnSync('tesseract', ['--version']).status === 0,
     raster: false, recognized: false, chunks: 0, vectors: 0, semanticHit: false,
   };

@@ -14,15 +14,20 @@
     "README.md#Production deployment": "914b76cc70e7bb321d02d66661ba1c7ab4059e4ca6e43a86e0822aaca7b63cfe",
     "AGENTS.md#Build and test": "878ee08debc3be29ec181584642aba6d6042369e2c33819c69e96ba8b94390be",
     "backend/schema.sql": "b17765fadcd272f5bdd885f258bbcd89eb3c7885b617d10feef5329b1f8381ec",
-    "backend/migrations/011_installed_skills.sql": "ff9eecddb6e03bfa3cebb20df94db30b24841983b1e6fd016e42e9b95d062eb4"
+    "backend/migrations/011_installed_skills.sql": "ff9eecddb6e03bfa3cebb20df94db30b24841983b1e6fd016e42e9b95d062eb4",
+    "backend/src/lib/db/sqlite-connection.ts": "c7427b86281400c00e44013830bba30b4579cc3683ed02ef77c4254eefa02215",
+    "backend/src/lib/retrieval/indexer.ts": "a1dbf5c14a01184966d05a3c0ad550d3352a987d36a13637692a469fac30fa07",
+    "backend/src/lib/retrieval/retrieval.ts": "a1896f4ba732611b99ba36f1d135d76031966cdc9e93468bea28e60b3e9cca17"
   },
   "changes": {
     "catalog.ts": "3d8ecf72a0e6484f67206d82459837ff8aa15e4bea78624d14625787b1724676",
     "docker.patch": "0faacfa976c07eb6065a91fd005302000b93f3372d5eff5639088c2238273bad",
     "models.patch": "4c48ebab92d5ccec053dd947444b8ae82ef184493293232ead54f20e5d91327c",
     "url.patch": "8242e53572e157b878261fec1d7bffba19249b8a9f863677f451413ac091e587",
-    "schema.patch": "7e4f92aebfc923871e33d5932b34546f3ab06e2646c83fbb45948a192df135c5",
-    "ocr.cjs": "540151380fc26656badb8b2fa5625f15d2df1379eefb58778c3514ced31734df"
+    "schema.patch": "d5615c7a4032883ee5a6318196eff65a7e8a96b267c66097cb10576f760a272b",
+    "ocr.cjs": "540151380fc26656badb8b2fa5625f15d2df1379eefb58778c3514ced31734df",
+    "index.patch": "c6ae747d18cb17b24af3052769493ff32c321a3987d144af07121472acc00c39",
+    "server-index.ts": "3351f857d62aa731b409aaf018f92d802d8bcd976ba9fbb3369d09ffadee6031"
   },
   "scope": {
     "URL": [
@@ -62,6 +67,13 @@
     "OCR": [
       "M backend/Dockerfile",
       "A backend/ocr.cjs"
+    ],
+    "PG-INDEX": [
+      "M backend/schema.sql",
+      "M backend/src/lib/db/sqlite-connection.ts",
+      "M backend/src/lib/retrieval/indexer.ts",
+      "M backend/src/lib/retrieval/retrieval.ts",
+      "A backend/src/lib/retrieval/server-index.ts"
     ]
   }
 }

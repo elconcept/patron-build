@@ -36,6 +36,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [24](24-ocr.md) | 2026-12-29 | Azure OCR i Tesseract w obrazie |
 | [25](25-docker-hub.md) | 2026-12-29 | Pomiar OCR i E5 w opublikowanych obrazach |
 | [26](26-dysk.md) | 2026-12-29 | PB-052. Kontrola dysku i selektywne czyszczenie BuildKit |
+| [27](27-indeks-postgresql.md) | 2026-12-29 | PB-050. PostgreSQL, wektory i wyszukiwanie po restarcie |
 
 ## Jak sprawdzić historię
 
