@@ -45,7 +45,7 @@ function readInput(dir, name) {
 }
 
 export function checkInputs(upstream, changes = 'changes') {
-  assert.deepEqual(Object.keys(contract.scope).sort(), ['MODELS','NODE','SCHEMA','SKILLS','URL','WORKFLOWS']);
+  assert.deepEqual(Object.keys(contract.scope).sort(), ['EMBED','MODELS','NODE','SCHEMA','SKILLS','URL','WORKFLOWS']);
   assert.ok(lstatSync(changes).isDirectory(), 'Expected changes directory');
   assert.deepEqual(readdirSync(changes).sort(), Object.keys(contract.changes).sort(), 'Unexpected changes directory contents');
   for (const [dir, files] of [[upstream, contract.instructions], [changes, contract.changes]]) {
@@ -127,7 +127,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const temp = arg ? null : mkdtempSync(join(tmpdir(), 'patron-guard-'));
     try {
       prepare(arg || join(temp, 'patron'));
-      console.log('HARDGATE OK — verified URL, MODELS, NODE, WORKFLOWS, SCHEMA, SKILLS and clean submodule.');
+      console.log('HARDGATE OK — verified URL, MODELS, NODE, WORKFLOWS, SCHEMA, SKILLS, EMBED and clean submodule.');
     } finally {
       if (temp) rmSync(temp, {recursive:true, force:true});
     }

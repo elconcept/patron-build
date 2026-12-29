@@ -59,6 +59,8 @@ async function probe() {
   console.log(JSON.stringify(status));
   if (process.argv.includes('--require-ready')) {
     assert.ok(status.ocr && status.recognized && status.raster && status.tesseract);
+  }
+  if (process.argv.includes('--require-ready') || process.argv.includes('--require-embed')) {
     assert.ok(status.dimensions === 384 && status.vectors > 0 && status.semanticHit);
   }
   db.close();

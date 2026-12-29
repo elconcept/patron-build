@@ -66,3 +66,5 @@ timeout 90s "${isolated[@]}" --rm --init -i -e "PATRON_MODELS=$catalog" \
   --entrypoint node "$backend" - < tests/image/providers.cjs
 timeout 90s "${isolated[@]}" --rm --init -i "${server[@]}" \
   --entrypoint node "$backend" - < tests/image/mcp.cjs
+timeout 150s "${isolated[@]}" --rm --init -i "${server[@]}" \
+  --entrypoint node "$backend" - --require-embed < runtime/probe.cjs
