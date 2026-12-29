@@ -56,6 +56,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [44](44-https.md) | 2026-12-29 | PB-060 · HTTPS w Chromium na lokalnej bramie i sprzątanie po budowie |
 | [45](45-sondy-compose.md) | 2026-12-29 | Sondy backendu i bramy po pełnym oknie limitu, osobne 429 Repertorium |
 | [46](46-plan-odbioru.md) | 2026-12-29 | Podział prac nad odbiorem, dowodem i izolacją w Backlog.md |
+| [47](47-szesc-odczytow.md) | 2026-12-29 | Sześć udanych zapytań MCP na danych publicznych |
 
 ## Jak sprawdzić historię
 
