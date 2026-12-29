@@ -12,14 +12,6 @@ function requireSafe(value) {
   if (!value) throw new Error('Rejected E2E routing input');
 }
 
-export function assertFreeCatalog(catalog) {
-  const match = catalog?.data?.filter(model => model.id === FREE);
-  requireSafe(match?.length === 1);
-  const prices = match[0].pricing;
-  requireSafe(prices?.prompt === '0' && prices.completion === '0'
-    && Object.values(prices).every(value => value === '0'));
-}
-
 export function freeRequest(body) {
   requireSafe(body && Object.keys(body).every(key => allowed.has(key)));
   // Includes the native lightweight title request. Only the free ID leaves this service.
@@ -43,10 +35,6 @@ export function freeRequest(body) {
 export async function freeRouter({ key, token, request = fetch }) {
   requireSafe(typeof key === 'string' && /^sk-or-[A-Za-z0-9_-]+$/.test(key));
   requireSafe(typeof token === 'string' && /^[a-f0-9]{64}$/.test(token));
-  const models = await request(API + '/models', { redirect: 'error', signal: AbortSignal.timeout(20000) });
-  requireSafe(models.ok);
-  assertFreeCatalog(await models.json());
-
   return createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return res.writeHead(204).end();
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') return res.writeHead(404).end();

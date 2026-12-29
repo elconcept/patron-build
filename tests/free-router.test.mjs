@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertFreeCatalog, freeRequest } from '../runtime/free-router.mjs';
+import { freeRequest } from '../runtime/free-router.mjs';
 
-const FREE = { id: 'openrouter/free', pricing: { prompt: '0', completion: '0' } };
+const FREE = 'openrouter/free';
 const ZERO_PRICE = { max_price: { prompt: 0, completion: 0 } };
 const TOOL = { type: 'function', function: { name: 'lookup', description: 'Syntetyczne narzedzie', parameters: { type: 'object', properties: { q: { type: 'string' } }, required: ['q'] } } };
 const MESSAGES = [
@@ -12,20 +12,6 @@ const MESSAGES = [
   { role: 'tool', tool_call_id: 'call_1', content: '{"ok":true}' },
 ];
 const body = (overrides = {}) => ({ model: 'openrouter/free', messages: MESSAGES, tools: [TOOL], stream: true, max_tokens: 8192, usage: { include: true }, ...overrides });
-
-test('assertFreeCatalog akceptuje openrouter/free i odrzuca brak, duplikat, brak stawki, nieznana lub dodatnia cene', () => {
-  assert.doesNotThrow(() => assertFreeCatalog({ data: [FREE] }));
-  const bad = [
-    undefined, {}, { data: [] }, { data: [{ id: 'inny/model', pricing: { prompt: '0', completion: '0' } }] },
-    { data: [FREE, FREE] }, { data: [{ id: 'openrouter/free' }] },
-    { data: [{ ...FREE, pricing: { prompt: '0' } }] },
-    { data: [{ ...FREE, pricing: { prompt: 'free', completion: '0' } }] },
-    { data: [{ ...FREE, pricing: { prompt: 'NaN', completion: '0' } }] },
-    { data: [{ ...FREE, pricing: { prompt: '0.000001', completion: '0' } }] },
-    { data: [{ ...FREE, pricing: { prompt: '0', completion: '0.000001' } }] },
-  ];
-  for (const catalog of bad) assert.throws(() => assertFreeCatalog(catalog));
-});
 
 test('freeRequest zachowuje ksztalt buildChatBody, wymusza openrouter/free i zerowy max_price', () => {
   const input = body();
@@ -96,8 +82,7 @@ test('only authenticated E2E calls reach the fixed API without redirects or call
   const token = 'a'.repeat(64);
   const request = async (url, options) => {
     calls.push({url, options});
-    if (url.endsWith('/models')) return Response.json({data: [FREE]});
-    if (calls.length === 2) return Response.redirect('https://unrelated.invalid');
+    if (calls.length === 1) return Response.redirect('https://unrelated.invalid');
     return new Response('data: [DONE]\n\n');
   };
   await assert.rejects(freeRouter({ token, request }));
@@ -114,18 +99,16 @@ test('only authenticated E2E calls reach the fixed API without redirects or call
   assert.equal((await post(body(), undefined, 'other')).status, 401);
   assert.equal((await post(body(), '/v1/credits')).status, 404);
   assert.equal((await post(body({ plugins: [{ id:'web' }] }))).status, 400);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/models');
-  assert.equal(calls[0].options.headers, undefined);
+  assert.equal(calls.length, 0);
   const redirected = await post(body());
   assert.equal(redirected.status, 502);
   assert.equal(redirected.headers.has('location'), false);
   assert.equal(await (await post(body())).text(), 'data: [DONE]\n\n');
-  assert.equal(calls.length, 3);
-  for (const {url,options} of calls.slice(1)) {
+  assert.equal(calls.length, 2);
+  for (const {url,options} of calls) {
     assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(options.redirect, 'error');
     assert.deepEqual(options.headers, {authorization:'Bearer ' + key, 'content-type':'application/json'});
-    assert.equal(JSON.parse(options.body).model, FREE.id);
+    assert.equal(JSON.parse(options.body).model, FREE);
   }
 });
