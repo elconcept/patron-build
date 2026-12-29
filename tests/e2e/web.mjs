@@ -1,10 +1,29 @@
 import { chromium } from 'playwright-core';
 import { randomBytes } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { accounts, loopback } from '../../runtime/accounts.mjs';
 import { verifyCase } from './cases.mjs';
 
-export async function createCase(config) {
+// Opening the template picker also fetches the details of every existing case.
+// Check the browser's own gateway before opening a form. Never retry a write.
+export async function waitForCapacity(config,token,minimum,request=fetch,sleep=delay) {
+  const url = loopback(config.SUPABASE_PORT || '8800') + '/backend/user/profile';
+  for (let attempt=0;attempt<2;attempt++) {
+    const response = await request(url,{redirect:'error',headers:{authorization:'Bearer ' + token},
+      signal:AbortSignal.timeout(15000)});
+    await response.body?.cancel();
+    const remaining = response.headers.get('ratelimit-remaining');
+    assert.ok(/^\d+$/.test(remaining ?? '') && [200,429].includes(response.status),'Unknown rate limit');
+    if (response.status === 200 && Number(remaining) >= minimum) return;
+    const reset = response.headers.get('ratelimit-reset');
+    assert.ok(!attempt && /^\d+$/.test(reset ?? '') && Number(reset) <= 900,'Insufficient request budget');
+    console.log('Waiting for Patron browser request limit to reset in ' + reset + ' s');
+    await sleep((Number(reset)+1)*1000);
+  }
+}
+
+export async function createCase(config,checkPage) {
   const ui = loopback(config.FRONTEND_PORT || '3100');
   const services = loopback(config.SUPABASE_PORT || '8800');
   if (config.FRONTEND_URL !== ui || config.NEXT_PUBLIC_SUPABASE_URL !== services ||
@@ -35,7 +54,12 @@ export async function createCase(config) {
     assert.ok(session.access_token && session.user?.email === config.PATRON_ADMIN_EMAIL);
     await page.waitForURL(ui + '/assistant');
     console.log('Browser signed in via Supabase');
+    if (checkPage) {
+      stage = 'checking built-in tabular templates';
+      await checkPage(page,config,session.access_token);
+    }
     stage = 'case form';
+    await waitForCapacity(config,session.access_token,30);
     await page.goto(ui + '/projects?new=1');
     const suffix = randomBytes(5).toString('hex');
     const name = 'Próba najmu ' + suffix;
