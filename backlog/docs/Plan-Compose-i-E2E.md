@@ -2,7 +2,7 @@
 id: doc-002
 title: Plan Compose i E2E
 created_date: '2026-12-29T14:57:51Z'
-updated_date: '2026-12-29T22:00:29Z'
+updated_date: '2026-12-29T23:30:07Z'
 ---
 # Uruchomienie Patron z obrazów i sprawdzenie funkcji
 
@@ -58,6 +58,18 @@ decyzje o wyjątkach i zapis w Git pozostają poza zakresem subagentów.
    w jednym izolowanym projekcie. PB-043 potwierdza pełny przebieg
    i dowód z GitHub Actions dla dokładnej pary z Docker Hub. Brak dowodu
    zatrzymuje promocję i zapis manifestu.
+
+   **Implementacja i odbiór** mają osobne kryteria. PB-066 potwierdza
+   akceptację i odczyt eu-sparql bez ponawiania rejestracji Repertorium.
+   PB-064 sprawdza osiem odpowiedzi, PB-065 wiąże komplet prób z parą
+   i konkretnym uruchomieniem Actions. PB-067 kontroluje oba profile
+   na tych samych obrazach i nowych wolumenach. PB-068 łączy scenariusze
+   oraz weryfikuje zachowanie przy przerwaniu. PB-069 dostarcza właścicielowi
+   sprawdzoną sumę do niezależnego zatwierdzenia. Przed promocją wymagaj
+   rzeczywistych wyników wszystkich usług. Zewnętrzny limit, brak odpowiedzi
+   ani pozytywny test samego mechanizmu nie zamykają odbiorów PB-035,
+   PB-040, PB-062 lub PB-043. Przy błędach zachowaj termin Retry-After.
+
 4. **Dostęp do modeli.** PB-044–047. Porównaj źródła benchmarków prawnych
    z rzeczywistym katalogiem i kontekstem. Dopiero po pełnym sukcesie PB-043
    włącz jednorazowy dostęp Tailscale, odrębną tożsamość klienta i reguły

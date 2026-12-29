@@ -4,6 +4,9 @@ title: Połącz próby na jednej odizolowanej parze
 status: To Do
 assignee: []
 created_date: '2026-12-29T22:00:27Z'
+updated_date: '2026-12-29T23:29:44Z'
+field_updated_at:
+  content: '2026-12-29T23:29:44.516Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -13,6 +16,7 @@ dependencies:
   - PB-039
   - PB-042
   - PB-060
+  - PB-068
 references:
   - UPSTREAM-EXCEPTIONS.md
 documentation:

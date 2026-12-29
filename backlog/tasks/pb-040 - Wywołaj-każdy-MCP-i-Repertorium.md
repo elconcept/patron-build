@@ -4,15 +4,17 @@ title: Wywołaj każdy MCP i Repertorium
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:13Z'
-updated_date: '2026-12-29T22:00:28Z'
+updated_date: '2026-12-29T23:29:44Z'
 field_updated_at:
-  content: '2026-12-29T22:00:28.571Z'
+  content: '2026-12-29T23:29:44.279Z'
 labels: []
 milestone: m-6
 dependencies:
   - PB-035
   - PB-038
   - PB-063
+  - PB-064
+  - PB-066
 references:
   - UPSTREAM-EXCEPTIONS.md
 documentation:

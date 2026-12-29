@@ -55,6 +55,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [43](43-receptura-compose.md) | 2026-12-29 | PB-059 · Ochrona Compose i skryptów runtime w Actions |
 | [44](44-https.md) | 2026-12-29 | PB-060 · HTTPS w Chromium na lokalnej bramie i sprzątanie po budowie |
 | [45](45-sondy-compose.md) | 2026-12-29 | Sondy backendu i bramy po pełnym oknie limitu, osobne 429 Repertorium |
+| [46](46-plan-odbioru.md) | 2026-12-29 | Podział prac nad odbiorem, dowodem i izolacją w Backlog.md |
 
 ## Jak sprawdzić historię
 

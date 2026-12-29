@@ -4,9 +4,9 @@ title: Odbierz pełne E2E na parze z Docker Hub
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:13Z'
-updated_date: '2026-12-29T22:00:28Z'
+updated_date: '2026-12-29T23:29:44Z'
 field_updated_at:
-  content: '2026-12-29T22:00:28.840Z'
+  content: '2026-12-29T23:29:44.781Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -17,6 +17,7 @@ dependencies:
   - PB-035
   - PB-061
   - PB-062
+  - PB-069
 references:
   - UPSTREAM-EXCEPTIONS.md
 documentation:
