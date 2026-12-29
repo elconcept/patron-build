@@ -43,6 +43,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [31](31-brama-www.md) | 2026-12-29 | PB-054 i PB-035. Wspólny adres dla Auth i API, oczekiwanie na Repertorium |
 | [32](32-sesja-sprawa.md) | 2026-12-29 | PB-036. Chromium, logowanie i zgodność nowej sprawy z API |
 | [33](33-skan-i-wektor.md) | 2026-12-29 | PB-037 · PDF bez tekstu, OCR Azure i wyszukanie parafrazy po restarcie |
+| [34](34-czat-i-akta.md) | 2026-12-29 | PB-039 · OpenRouter, czat ogólny i zweryfikowany cytat z akt |
 
 ## Jak sprawdzić historię
 
