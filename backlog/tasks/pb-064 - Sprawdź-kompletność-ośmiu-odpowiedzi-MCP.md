@@ -1,9 +1,15 @@
 ---
 id: PB-064
 title: Sprawdź kompletność ośmiu odpowiedzi MCP
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@coordinator'
 created_date: '2026-12-29T23:29:42Z'
+updated_date: '2026-12-29T23:50:49Z'
+field_updated_at:
+  status: '2026-12-29T23:50:49.155Z'
+  assignee: '2026-12-29T23:42:48.832Z'
+  content: '2026-12-29T23:50:49.155Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -17,6 +23,13 @@ ordinal: 64000
 workflow_history:
   - at: '2026-12-29T23:29:42Z'
     status: To Do
+  - at: '2026-12-29T23:42:48Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-29T23:50:49Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2], dod: [1]}
 ---
 
 ## Description
@@ -27,11 +40,17 @@ tests/e2e/{mcp.mjs,reads.cjs}, tests/{mcp,reads}.test.mjs, docs/reports. Wymagaj
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Każda z ośmiu odpowiedzi wymaga merytorycznego potwierdzenia właściwej operacji.
-- [ ] #2 Puste, fałszywe, brakujące, obce i zduplikowane wyniki nie spełniają warunku.
+- [x] #1 Każda z ośmiu odpowiedzi wymaga merytorycznego potwierdzenia właściwej operacji.
+- [x] #2 Puste, fałszywe, brakujące, obce i zduplikowane wyniki nie spełniają warunku.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Próby dodatnie i ujemne kontraktu. Pełny odbiór usług na żywo następuje w PB-040.
+- [x] #1 Próby dodatnie i ujemne kontraktu. Pełny odbiór usług na żywo następuje w PB-040.
 <!-- DOD:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+22 testy kontraktu oraz odrzucony rzeczywisty wynik 7/8 bez ponowienia rejestracji. Pełny odbiór w PB-040. Raport 51.
+<!-- SECTION:FINAL_SUMMARY:END -->

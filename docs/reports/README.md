@@ -60,6 +60,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [48](48-polaczenia-konfiguratora.md) | 2026-12-29 | Odczyt po restarcie i potwierdzenie jednokrotnego zapisu |
 | [49](49-eu-sparql.md) | 2026-12-29 | Zatwierdzenie eu-sparql, audyt Operatora i siedem poprawnych odpowiedzi MCP |
 | [50](50-dowod-e2e.md) | 2026-12-29 | Tożsamość pary i wymagane kroki odbioru |
+| [51](51-kontrola-osmiu-mcp.md) | 2026-12-29 | Osiem wymaganych odpowiedzi MCP i odrzucenie wyniku 7/8 |
 
 ## Jak sprawdzić historię
 

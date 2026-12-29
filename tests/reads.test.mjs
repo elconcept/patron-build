@@ -147,3 +147,20 @@ test('eu-sparql requires the CELEX, date and document type from EUR-Lex', () => 
   assert.throws(() => check(text,{...card,url:'https://example.invalid/'}));
   assert.throws(() => check('CELEX: 32016R0679',card));
 });
+
+test('Repertorium requires the Supreme Court judgment and date, a query echo cannot pass', () => {
+  const name = 'repertorium__search_law';
+  const query = 'I CSK 1049/14';
+  const answer = {document_id:'saos:244282',title:query,date:'2016-01-22',court:'Sąd Najwyższy'};
+  const ok = {text:JSON.stringify({results:[answer]}),citations:[]};
+  reads.verifyRead(name,ok);
+  for (const invalid of [
+    {...ok,text:query},
+    {...ok,text:'No results',structured:{error:'No match'}},
+    {...ok,text:ok.text.replace('2016-01-22','2016-01-23')},
+    {...ok,text:ok.text.replace(query,'I CSK 1048/14')},
+    {...ok,text:ok.text.replace('saos:244282','saos:1').replace('Sąd Najwyższy','inny sąd')},
+    {...ok,isError:true},
+    {...ok,text:JSON.stringify({error:'upstream_error',query:answer})},
+  ]) assert.throws(() => reads.verifyRead(name,invalid));
+});

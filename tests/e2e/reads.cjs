@@ -10,6 +10,7 @@ const operations = {
   'eu-compliance__eu_article': {regulation:'GDPR',article_number:'33'},
   eureka__get_interpretation: {id:726860},
   'eu-sparql__search_by_celex': {celex:'32016R0679',lang:'PL'},
+  repertorium__search_law: {query:'I CSK 1049/14',jurisdiction:'pl',limit:1},
 };
 
 function verifyRead(name, result) {
@@ -18,6 +19,15 @@ function verifyRead(name, result) {
   assert.ok(typeof text === 'string' && text.trim() && Array.isArray(citations));
   assert.ok(!structured?.error && !structured?.error_code);
   const [server,tool] = name.split('__');
+  if (server === 'repertorium') {
+    // The query contains neither the date nor the source identifier. Check
+    // independent facts from SAOS, including for a text-only MCP response.
+    const body = text + '\n' + JSON.stringify(structured ?? {});
+    assert.ok(!/"(?:error|error_code)"\s*:\s*["{]/i.test(body));
+    assert.ok(/\bI CSK 1049\/14\b/.test(body) && /\b2016-01-22\b/.test(body)
+      && /\b(?:saos:244282|Sąd Najwyższy)\b/u.test(body));
+    return;
+  }
   if (server === 'eu-compliance') {
     // This server supplies eur_lex_url instead of a normalized MCP card.
     const [article] = structured.citations;
@@ -77,9 +87,12 @@ async function probe(mcp) {
 }
 
 module.exports = {operations,probe,verifyRead};
-if (process.argv[1] === '-' && process.argv[2] === '--reads') {
+if (process.argv[1] === '-' && ['--reads','--report'].includes(process.argv[2])) {
   for (const key of ['log','warn','info','debug','error']) console[key] = () => {};
   probe(require('./dist/lib/mcp')).then(status => {
-    process.stdout.write(JSON.stringify(status)+'\n', () => process.exit(Object.values(status).every(Boolean) ? 0 : 1));
+    // In report mode the host enforces completeness and names the failed
+    // operation. A standalone probe exits non-zero for any failed operation.
+    const ok = process.argv[2] === '--report' || Object.values(status).every(Boolean);
+    process.stdout.write(JSON.stringify(status)+'\n', () => process.exit(ok ? 0 : 1));
   },() => process.exit(1));
 }
