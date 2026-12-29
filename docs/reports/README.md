@@ -58,6 +58,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [46](46-plan-odbioru.md) | 2026-12-29 | Podział prac nad odbiorem, dowodem i izolacją w Backlog.md |
 | [47](47-szesc-odczytow.md) | 2026-12-29 | Sześć udanych zapytań MCP na danych publicznych |
 | [48](48-polaczenia-konfiguratora.md) | 2026-12-29 | Odczyt po restarcie i potwierdzenie jednokrotnego zapisu |
+| [49](49-eu-sparql.md) | 2026-12-29 | Zatwierdzenie eu-sparql, audyt Operatora i siedem poprawnych odpowiedzi MCP |
 
 ## Jak sprawdzić historię
 

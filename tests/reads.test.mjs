@@ -132,3 +132,18 @@ test('probe rejects duplicate tool registrations', async () => {
   });
   assert.equal(status.saos__get_judgment,false);
 });
+
+test('eu-sparql requires the CELEX, date and document type from EUR-Lex', () => {
+  const name = 'eu-sparql__search_by_celex';
+  const text = 'CELEX: 32016R0679 Data : 2016-04-27 | Typ: REG';
+  const metadata = {celex:'32016R0679',publication_date:'2016-04-27',document_type:'REG'};
+  const card = {source:'mcp',server:'eu-sparql',tool:'search_by_celex',metadata,
+    url:'https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0679'};
+  const check = (text,card) => reads.verifyRead(name,{text,citations:[card]});
+  check(text,card);
+  for (const change of [{celex:'32016R0678'},{publication_date:'2016-04-28'},{document_type:'DIR'}]) {
+    assert.throws(() => check(text,{...card,metadata:{...metadata,...change}}));
+  }
+  assert.throws(() => check(text,{...card,url:'https://example.invalid/'}));
+  assert.throws(() => check('CELEX: 32016R0679',card));
+});

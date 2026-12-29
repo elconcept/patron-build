@@ -9,6 +9,7 @@ const operations = {
   krs__get_entity: {krs:'0000028860'},
   'eu-compliance__eu_article': {regulation:'GDPR',article_number:'33'},
   eureka__get_interpretation: {id:726860},
+  'eu-sparql__search_by_celex': {celex:'32016R0679',lang:'PL'},
 };
 
 function verifyRead(name, result) {
@@ -51,6 +52,11 @@ function verifyRead(name, result) {
       assert.ok(m.eureka_id === '726860' && m.signature === '0113-KDIPT1-3.4012.999.2026.2.KF'
         && text.includes(m.signature) && /komornik/i.test(text) && /VAT/.test(text)
         && url === 'https://eureka.mf.gov.pl/informacje/podglad/726860');
+      break;
+    case 'eu-sparql':
+      assert.ok(m.celex === '32016R0679' && m.document_type === 'REG' && m.publication_date === '2016-04-27'
+        && url === 'https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0679'
+        && text.includes('CELEX: 32016R0679') && text.includes('Typ: REG') && text.includes(m.publication_date));
       break;
     default: assert.fail('Unexpected server');
   }

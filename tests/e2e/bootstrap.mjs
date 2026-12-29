@@ -9,6 +9,7 @@ export async function verifyBootstrap({compose,config}) {
   const request = api(identity.token);
   const {data} = await request('/connectors');
   const expected = [...connectors,'repertorium'];
+  const approvals = {};
   assert.equal(data.connectors.length,expected.length);
   for (const name of expected) {
     const item = data.connectors.find(item => item.name === name);
@@ -16,19 +17,29 @@ export async function verifyBootstrap({compose,config}) {
     if (name === 'repertorium') assert.equal(item.chatTools,true);
     const result = await request('/connectors/' + name + '/gateway');
     assert.equal(result.status,200,name);
-    if (['repertorium','eu-sparql'].includes(name)) assert.equal(approvalFor(name,result.data),null);
+    if (['repertorium','eu-sparql'].includes(name)) approvals[name] = result.data;
     else assert.ok(['allowed','audit'].includes(result.data.gatewayAction));
   }
-  const audit = compose('exec','-T','db','psql','-XAt','--set','ON_ERROR_STOP=1','-U','postgres','-c',`
-    select payload->>'server_name', count(*) from public.audit_log
-    where event_type='mcp_security.gateway'
-      and payload->'operator_approval'->>'source'='operator_ui'
-      and payload->'operator_approval'->>'status'='approved'
-      and actor_user_id is not null
-    group by 1 order by 1`);
-  assert.equal(audit,'eu-sparql|1\nrepertorium|1\n');
+  assert.deepEqual(Object.keys(approvals).sort(),['eu-sparql','repertorium']);
+  verifyApprovals(compose,identity.id,approvals);
   await verifyWeb(config);
   console.log('Verified operator, cloud flags, proxy, eight scans and two audited approvals');
+}
+
+export function verifyApprovals(compose,operatorId,scans) {
+  const audit = compose('exec','-T','db','psql','-XAt','--set','ON_ERROR_STOP=1','-U','postgres','-c',`
+    select payload->>'server_name', actor_user_id, decision->>'source', decision->>'status',
+      decision->>'gateway_action', decision->>'approval_hash', decision->>'approval_origin'
+    from public.audit_log, lateral (select payload->'operator_approval' as decision) a
+    where event_type='mcp_security.gateway' and decision->>'source'='operator_ui'
+    order by 1`);
+  const expected = Object.keys(scans).sort().map(name => {
+    const scan = scans[name];
+    assert.equal(approvalFor(name,scan),null);
+    return [name,operatorId,'operator_ui','approved','human_review',scan.hash,scan.origin].join('|');
+  });
+  assert.ok(expected.length && operatorId && audit === expected.join('\n') + '\n',
+    'Operator identity, approval count or scan evidence mismatch');
 }
 
 export async function verifyWeb(config) {
