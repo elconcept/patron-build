@@ -1,7 +1,8 @@
 # Rejestr zatwierdzonych odstępstw
 
-Lista zamknięta. Zakres obowiązuje w jednorazowej kopii używanej do
-budowania obrazu. Każdy nowy cel, szersza ingerencja albo inny sposób
+Lista zamknięta. Poprawki źródeł stosujemy w jednorazowej kopii z Git.
+Wyjątki oznaczone jako Compose dotyczą wyłącznie uruchomienia stosu dev.
+Każdy nowy cel, szersza ingerencja albo inny sposób
 obchodzenia instrukcji wymaga odrębnej, jawnej zgody właściciela.
 Instrukcje postępowania są w [AGENTS.md](AGENTS.md).
 
@@ -11,9 +12,25 @@ Instrukcje postępowania są w [AGENTS.md](AGENTS.md).
 | MODELS | 2026-12-28, zlecenie projektu i późniejsza zgoda na osobne PATRON_DEFAULT_MODEL dla czatu. 2026-12-29, zgoda na ukrycie automatycznie dodanego Bielika | Odczytać listę modeli z env w runtime i spójnie udostępnić ją selektorowi i backendowi. Wyłącznie dla czatu wolno ustawić osobny domyślny model przez PATRON_DEFAULT_MODEL. Bez automatycznego wyboru pierwszej pozycji i bez zmiany domyślnych modeli tytułów lub tabel. W ModelToggle.tsx przy liście wyłącznie chmurowej ukryj automatyczną pozycję Bielika wraz z pustą grupą. | Zachowaj klasyfikację dostawców, politykę egress, autoryzację, aliasy, obsługę Ollama, zasady wyboru modeli i cennik. Zgoda z 29 grudnia dotyczy tylko prezentacji. Zachowaj zapisane wybory, jawny model domyślny i listy mieszane. Bez konfiguracji obowiązuje upstream. |
 | NODE | 2026-12-28, odpowiedź na błąd npm ci przy 8516526 | W dwóch etapach backendu zastąpić node:20-bookworm-slim przez node:22-bookworm-slim. Użytkownik dopuścił python3, make i g++ wyłącznie na czas instalacji, jeżeli okażą się konieczne. | Tylko backend. Sam Node 22 wystarczył dla obu npm ci, więc narzędzia nie są dodawane. Bez zmiany zależności ani lockfile. |
 | WORKFLOWS | 2026-12-28, zgoda po potwierdzeniu błędu upstreamu | Wyłącznie dla importu w teście parytetu skopiować niezmieniony backend/src/lib/builtinWorkflows.ts do tymczasowego kontekstu i pod /backend/src/lib/builtinWorkflows.ts w etapie builder frontendu. | Potwierdzono TS2307 na czystym main 8516526. Test z 4588598 czyta poza kontekstem frontend/. Bez zmiany testów, tsconfig, Node 20 lub plików obrazu końcowego. |
+| SCHEMA | 2026-12-29, zgoda na trzy zmiany i polecenie poprawienia kodu źródłowego schematu | W poprawce do `backend/schema.sql` przenieś niezmienioną definicję `mutation_approvals` wraz z trzema indeksami za `chats`, dodaj `openrouter` do CHECK dostawców i nadaj `service_role` tylko wymagane prawa na wskazanych obiektach Patron. | Wyłącznie inicjalizacja **nowej pustej bazy Compose**. Wykonaj poprawiony skrypt w jednej transakcji z zatrzymaniem na błędzie. Bez migracji, napraw po uruchomieniu, usuwania kluczy obcych, nadawania praw `anon` i `authenticated` ani zmian RLS. |
+| EU-SPARQL | 2026-12-29, polecenie automatycznej akceptacji human_review | W Compose po skanie zatwierdź przez mechanizm Operatora decyzję `human_review` dla zbundlowanego `eu-sparql` o sprawdzonym pochodzeniu i definicji. | Sprawdź hash i źródło. Zachowaj skaner, audyt i wykrywanie zmian. Nie zatwierdzaj `denied`, nowych definicji ani innych serwerów na podstawie tego wpisu. |
+| REPERTORIUM | 2026-12-29, polecenie aktywacji i automatycznej akceptacji Repertorium | W Compose użyj wbudowanej funkcji Repertorium w czacie edycji PL. Po sprawdzeniu pochodzenia i definicji zatwierdź jego `human_review` przez mechanizm Operatora. | Tylko oficjalna usługa, narzędzia odczytu dopuszczone przez Patron i klucz instalacji uzyskany przez Patron. Bez ujawnienia adresu z kluczem, wyłączania audytu, ignorowania zmian definicji lub `denied`. |
+
+## Konfiguracja dev i próby
+
+Zlecenie z 29 grudnia 2026 obejmuje oddzielny Compose z automatycznym
+przygotowaniem Supabase, MinIO, kont i haseł, a także rzeczywiste próby
+na danych syntetycznych. Włącz obie natywne flagi chmury, również dla spraw
+objętych tajemnicą i przetwarzania poza UE. Zachowaj kontrolę wyjścia,
+pseudonimizację, zatwierdzanie czynności i audyt. Do testów używaj
+`openrouter/free` (ID w Patronie `openrouter/openrouter/free`). Zgoda
+na użycie chmury nie zmienia domyślnych modeli pomocniczych aplikacji.
+Dostęp do hosta przez Tailscale i konfiguracja klienta CPA następują
+dopiero po pełnym zaliczeniu E2E.
 
 Zgoda dotyczy celu i granic wpisu. Nie wolno samodzielnie rozszerzać
 wpisów na poprawki błędów aplikacji. Jeśli upstream przejmie rozwiązanie,
 zatrzymaj kolidującą transformację i zweryfikuj usunięcie zbędnego wyjątku.
 Wycofanie zmiany polega na powrocie do ostatniej sprawdzonej pary digestów,
 a następnie wycofaniu implementacji i wpisu w jednej recenzowanej zmianie.
+Dla testów odrzuć wyłącznie nową bazę i wolumeny odizolowanego stosu.

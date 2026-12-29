@@ -1,0 +1,37 @@
+---
+id: PB-046
+title: Przydziel oddzielny klucz i pule CPA
+status: To Do
+assignee: []
+created_date: '2026-12-29T15:05:14Z'
+labels: []
+milestone: m-7
+dependencies:
+  - PB-044
+  - PB-045
+references:
+  - UPSTREAM-EXCEPTIONS.md
+documentation:
+  - doc-002
+ordinal: 46000
+workflow_history:
+  - at: '2026-12-29T15:05:14Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Prywatna konfiguracja klienta CPA i .env, docs/models.md, docs/reports. Bez zmian kont innych klientów.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Trzy stałe aliasy i wybrane dodatkowe modele są widoczne w Patronie.
+- [ ] #2 Wyczerpanie wszystkich kont bieżącego poziomu kieruje do kolejnego poziomu i na końcu do free tier.
+<!-- AC:END -->
+
+## Definition of Done
+<!-- DOD:BEGIN -->
+- [ ] #1 Sprawdź izolację oraz rzeczywiste możliwości lokalnej wersji CPA.
+<!-- DOD:END -->

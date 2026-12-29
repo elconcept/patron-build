@@ -47,8 +47,6 @@ Zasady dostępu i sekrety pozostały bez zmian.
   manifestu. Jest to ręczne uruchomienie tego samego workflow co harmonogram.
 - Publiczny płytki klon przeszedł `npm run verify` 66/66 i dwukrotną
   instalację 19 umiejętności. Git pozostał czysty. Na GitHubie tylko `main`.
-  Alert Dependabot nr 1 odnoszący się do usuniętego w `c9db8c3` pliku
-  `overlay/ocr/requirements.txt` wciąż był otwarty. Nie zamknięto go ręcznie.
 
 ## Stan i następne kroki
 

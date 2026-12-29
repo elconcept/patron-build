@@ -67,8 +67,7 @@ w Actions mają zgodny origin HTTPS. Nie sprawdzano docelowej sieci.
 
 Przed uruchomieniem przejrzyj [wymagania Supabase](10-supabase.md),
 [wybór pierwszej wiadomości](11-pierwsza-wiadomosc.md) i
-[ograniczenia proxy](12-chmura.md). Pozostają ostrzeżenia zależności
-i alert Dependabot nr 1 odnoszący się do usuniętego pliku dawnego OCR.
+[ograniczenia proxy](12-chmura.md). Pozostają ostrzeżenia zależności.
 W razie potrzeby przywróć oba digesty
 [z poprzedniego manifestu](https://github.com/elconcept/patron-build/blob/607cd36b2690b6d6e93629ddf77b94dd68baf005/release.json)
 i zgodną konfigurację. Nie wykonuj automatycznej migracji.

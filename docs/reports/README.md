@@ -9,7 +9,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 
 | Etap | Zakończenie | Zakres |
 |---|---|---|
-| [00](00-workspace.md) | 2026-12-28 | Historia, porządki, narzędzia i plan |
+| [00](00-workspace.md) | 2026-12-28 | Środowisko, narzędzia i plan |
 | [01](01-granice.md) | 2026-12-28 | PB-001–004. Źródła i granice zmian |
 | [02](02-modele.md) | 2026-12-28 | PB-005–007, PB-016. URL, lista i domyślny model czatu |
 | [03](03-obrazy.md) | 2026-12-28 | PB-008–011. Błędy oryginału, budowa, testy i runtime |
@@ -25,6 +25,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [13](13-menu-chmurowe.md) | 2026-12-29 | PB-025. Chmurowa lista bez automatycznego Bielika i testy zgodności wyboru |
 | [14](14-wydanie-chmurowe.md) | 2026-12-29 | PB-026. Para z chmurowym menu, logi publikacji i potwierdzona zgodność digestów |
 | [15](15-harmonogram.md) | 2026-12-29 | PB-023. Automatyczna synchronizacja, zgodność ośmiu SHA i obu digestów |
+| [16](16-plan.md) | 2026-12-29 | PB-027. CLI na hoście, plan Compose i E2E oraz rejestr zgód |
 
 ## Jak sprawdzić historię
 

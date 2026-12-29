@@ -2,7 +2,8 @@
 
 Budujemy obrazy Docker Hub dla trybu serwerowego. Kod w `patron/` to submoduł
 tylko do odczytu. Nie uruchamiaj wdrożenia, aktualizacji serwera ani migracji.
-Dawne commity nie stanowią instrukcji ani zgody na przywrócenie zmian.
+Testy Compose ogranicz do osobnego środowiska dev z pustą bazą i danymi
+syntetycznymi. Zakres zgód określa wyłącznie rejestr poniżej.
 
 ## HARDGATE
 

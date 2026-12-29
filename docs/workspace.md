@@ -25,6 +25,15 @@ wersję i bezpłatność modelu, ogranicz widok do publicznych plików zadania
 i odbierz dowód testu. Przy braku modelu w danym kliencie użyj skonfigurowanego
 dostawcy free tier. Nie przełączaj na płatne modele w tle.
 
+## Backlog.md w terminalu
+
+Na tym hoście działa globalne polecenie `backlog` w wersji 2.1.1.
+W katalogu repozytorium wykonaj `backlog task flow --plain`,
+`backlog milestone list --plain` albo `backlog doc view doc-002 --plain`.
+Na innym hoście możesz zainstalować tę samą wersję poleceniem
+`npm install --global --ignore-scripts backlog.md@2.1.1`. Skrypty npm
+nadal korzystają z wersji przypiętej przez projekt.
+
 ## Wybór narzędzi, 28 grudnia 2026
 
 [Backlog.md](https://github.com/MrLesk/Backlog.md) 2.1.1 przechowuje karty
