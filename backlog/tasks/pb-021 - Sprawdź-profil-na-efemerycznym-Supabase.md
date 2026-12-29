@@ -1,10 +1,13 @@
 ---
 id: PB-021
 title: Sprawdź profil na efemerycznym Supabase
-status: To Do
+status: In Progress
 assignee:
   - '@coordinator'
 created_date: '2026-12-29T01:04:40Z'
+updated_date: '2026-12-29T01:11:27Z'
+field_updated_at:
+  status: '2026-12-29T01:11:27.837Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -17,6 +20,9 @@ ordinal: 21000
 workflow_history:
   - at: '2026-12-29T01:04:40Z'
     status: To Do
+  - at: '2026-12-29T01:11:27Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
