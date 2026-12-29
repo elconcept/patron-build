@@ -1,104 +1,82 @@
-# Uruchomienie Patrona z Docker Hub
+# Patron w Compose
 
-Potrzebujesz dostępu do prywatnego repozytorium obrazów, istniejącego
-Supabase z Auth i schematem odpowiednim dla wersji Patron oraz zewnętrznego
-MinIO z gotowym bucketem. Użyj hosta Linux amd64 z Dockerem. Nie trzeba
-klonować kodu. Budowa nie instaluje usług, nie migruje bazy i nie łączy się
-z danymi użytkowników.
+Użyj Linux amd64, Node.js 22.13+ i Docker Engine z Compose v2 lub nowszym.
+W katalogu prywatnego klonu tego repozytorium zainicjuj submoduł przez
+`git submodule update --init --checkout -- patron`. Dostarcza on sprawdzony
+schemat do inicjalizacji. Obie aplikacje uruchamiają się z obrazów.
 
-## Kontrola Supabase
+## Uruchomienie wydania dev
 
-**Wstrzymaj uruchomienie na pustej bazie z samym `schema.sql` wersji
-`8516526`.** Oryginalny skrypt odwołuje się do `public.chats` przed jej
-utworzeniem. Zwykłe `psql -f` może zakończyć się kodem 0 i pozostawić
-niekompletną bazę bez tabeli zatwierdzeń `mutation_approvals`. Dodatkowo
-testowana konfiguracja Supabase z grudnia 2026 dla własnego serwera
-nie przyznaje automatycznie roli serwera praw do nowych tabel.
-Logowanie może działać przy błędzie
-HTTP 500 na `GET /user/profile`. Szczegóły zawiera
-[raport z próby na PostgreSQL 17](reports/10-supabase.md).
-
-Na **istniejącej** instalacji operator może wykonać poniższe zapytania
-odczytujące wyłącznie metadane. Nie wykonuj ponownie skryptu dla pustej
-bazy na istniejących danych.
-
-```sql
-begin read only;
-select t.name, to_regclass(t.name) is not null as present,
-       has_table_privilege('service_role', to_regclass(t.name), 'select') as backend_read,
-       has_table_privilege('service_role', to_regclass(t.name), 'insert') as backend_insert,
-       has_table_privilege('service_role', to_regclass(t.name), 'update') as backend_update,
-       has_table_privilege('anon', to_regclass(t.name), 'select') as anonymous_read,
-       has_table_privilege('authenticated', to_regclass(t.name), 'select') as browser_read
-from (values ('public.user_profiles'), ('public.user_api_keys'),
-             ('public.chats'), ('public.mutation_approvals')) as t(name);
-select pg_get_constraintdef(oid) as provider_constraint
-from pg_constraint
-where conrelid = to_regclass('public.user_api_keys') and contype = 'c';
-rollback;
-```
-
-Oczekuj czterech wierszy z `present = true`. Wartość `false` oznacza
-brak tabeli, a puste pola uprawnień przy niej nie potwierdzają dostępu.
-Sprawdź, czy rola serwera ma prawa potrzebne do odczytu, dodawania
-i zmiany danych. Role przeglądarki nie powinny mieć bezpośredniego
-odczytu tych tabel. W drugim wyniku sprawdź, czy ograniczenie dostawców
-dopuszcza `openrouter`, jeśli użytkownicy mają zapisywać własne klucze.
-Rozbieżności wymagają przeglądu przed startem. Kontrola metadanych nie
-potwierdza zgodności całego schematu ani polityk RLS. Wydanie obrazu nie
-wprowadza poprawek do bazy ani nie nadaje uprawnień.
-
-## Pobieranie pary
-
-Pobierz jeden [manifest wydania](../release.json). Sprawdź podany w nim
-przebieg Actions i oba digesty w podsumowaniu. Poniższe polecenia wymagają
-Bash, curl, jq i konta z prawem pobierania obrazów. Zastąp przykładową nazwę
-właściciela repozytorium i wykonaj je w prywatnym katalogu.
+Zaloguj Docker do prywatnego repozytorium obrazów. Przy pierwszym starcie
+przekaż przez środowisko `DOCKERHUB_USERNAME` (przestrzeń nazw obrazów),
+`NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL` oraz
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` użyte dla tego wydania.
+Ustaw `FRONTEND_URL`, jeśli interfejs ma inny origin niż lokalny port 3100.
+Następnie uruchom w katalogu głównym repozytorium
 
 ```bash
-set -euo pipefail
-NAMESPACE=twoj-namespace
-curl -fsSL https://raw.githubusercontent.com/elconcept/patron-build/main/release.json -o release.json
-jq -e '.run, .build_commit, .tag, .backend_digest, .frontend_digest' release.json
-BACKEND_IMAGE="$NAMESPACE/patron@$(jq -er '.backend_digest | select(test("^sha256:[0-9a-f]{64}$"))' release.json)"
-FRONTEND_IMAGE="$NAMESPACE/patron@$(jq -er '.frontend_digest | select(test("^sha256:[0-9a-f]{64}$"))' release.json)"
-[[ "$BACKEND_IMAGE" != "$FRONTEND_IMAGE" ]]
-docker login docker.io
-docker pull "$BACKEND_IMAGE"
-docker pull "$FRONTEND_IMAGE"
-docker image inspect --format '{{json .RepoDigests}}' "$BACKEND_IMAGE" "$FRONTEND_IMAGE"
+node runtime/up.mjs
+docker compose -p patron-dev ps
 ```
 
-Tagi `backend-latest` i `frontend-latest` są ruchome. Rejestr
-aktualizuje je kolejno. Do wycofania użyj obu digestów poprzedniej pary
-z [historii manifestu](https://github.com/elconcept/patron-build/commits/main/release.json)
-i zgodnej konfiguracji. Oddzielnie sprawdź zgodność schematu.
+Skrypt porównuje [manifest wydania](../release.json), osiem rewizji źródeł,
+sumę receptury i trzy publiczne parametry Next. Używa wyłącznie digestów
+tej pary. Niezgodność zatrzyma start. Przy wycofaniu użyj zgodnej wersji
+repozytorium, obu digestów i odpowiedniego wolumenu danych. Nie uruchamiaj
+innego schematu na istniejącym wolumenie.
 
-## Konfiguracja
+Skrypt tworzy prywatny `.env` z prawami 0600. Zachowaj jego kopię oddzielnie
+od repozytorium. Zawiera hasła PostgreSQL, Studio, MinIO i konta Patrona,
+klucze JWT i szyfrowania, token testowej bramy oraz konfigurację obrazów.
+Dla istniejących wolumenów potrzebny jest oryginalny plik. Nie zastępuj go
+[przykładem ustawień dostawców](../.env.example). Wprowadzaj zmiany pojedynczo
+w postaci `NAZWA=wartość`, bez cudzysłowów, interpolacji lub spacji.
+Chroń również wynik pełnego `docker compose config` i logi usług.
 
-Skopiuj treść [szablonu](../.env.example) do prywatnego pliku `.env`,
-ustaw `chmod 600 .env` i wypełnij wartości. Stosuj po jednym wpisie
-`NAZWA=wartość` w wierszu, bez cudzysłowów i interpolacji powłoki.
-Zachowaj stały sekret szyfrowania kluczy użytkownika. Jego wymiana bez
-migracji uniemożliwi odczyt wcześniej zaszyfrowanych danych.
+## Usługi i dane
 
-- Backend wymaga `PATRON_DB_BACKEND=supabase`, `PATRON_HOST=0.0.0.0`
-  i adresu `SUPABASE_URL` dostępnego z kontenera. Ustaw `FRONTEND_URL`
-  na rzeczywisty origin interfejsu dla CORS. Domyślne ustawienia samego
-  obrazu backendu odpowiadają trybowi desktopowemu.
-- Dla MinIO ustaw `PATRON_STORAGE=r2` i wszystkie cztery `R2_*`.
-  Patron używa API S3 w trybie path-style. Ten sam `R2_ENDPOINT_URL`
-  trafia do podpisanych linków, więc musi być osiągalny również z przeglądarki.
-- Next wbudowuje `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`
-  oraz `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` przy budowie.
-  Zmiana wymaga nowego obrazu frontendu. CSP ma
-  `connect-src 'self' <origin API>`. Wystaw publiczny Supabase pod originem
-  frontendu lub API. Przy bazie API ze ścieżką, np. `https://services.example.org/patron`,
-  skieruj ten prefiks do backendu i usuń go przy przekazywaniu żądań.
-  Publiczna baza API nie powinna kończyć się ukośnikiem.
-- Zgodnie z [Compose Patron](../patron/docker-compose.yml) proces serwerowy
-  frontendu otrzymuje w runtime jedynie `SUPABASE_SECRET_KEY` spośród
-  sekretów. Nigdy nie używaj klucza service role w `NEXT_PUBLIC_*`.
+[Compose](../compose.yaml) wiąże porty wyłącznie z 127.0.0.1.
+Frontend używa 3100, backend 3101, a Envoy dla Auth, PostgREST i Studio
+8800. Panel Studio chronią `DASHBOARD_USERNAME` i `DASHBOARD_PASSWORD`.
+Baza, MinIO i Meta są dostępne w sieci Compose. Do zatrzymania bez usuwania
+danych służy `docker compose -p patron-dev stop`. Ponowny start wykonaj
+przez launcher.
+
+- [Wejścia Supabase](../runtime/db/inputs.mjs) mają ustaloną rewizję
+  i sumy SHA-256. Podczas inicjalizacji pustego wolumenu PG17 wykonuje
+  sprawdzony kod schematu w jednej transakcji. Healthcheck i launcher
+  wymagają zgodnego znacznika. Nie ma ścieżki migracji istniejącej bazy.
+- PostgreSQL przechowuje fragmenty OCR, wektory E5 o wymiarze 384 oraz
+  metadane grafu. Mechanizm wyszukiwania odtwarza ranking w RAM i pobiera
+  zmiany przed każdym zapytaniem. Zobacz [zakres testów](reports/27-indeks-postgresql.md).
+- MinIO jest kompilowany z [przypiętej rewizji](../runtime/storage/Dockerfile)
+  z 15 października 2025, gdy brakuje lokalnego obrazu. Pierwszy start
+  wymaga sieci i miejsca na kompilację Go. To wersja do odizolowanych prób.
+  Przed zmianą rewizji sprawdź stan utrzymania, poprawki bezpieczeństwa
+  i zgodność API S3. Nie wystawiaj panelu ani portu S3 publicznie.
+  Konfigurator sprawdza zapis, odczyt tych samych bajtów i HTTP 403 dla
+  anonimowego GET. Usuwa tylko własny obiekt próbny.
+- Backend otrzymuje `AZURE_DOCUMENT_ENDPOINT` i `AZURE_DOCUMENT_KEY`
+  z konfiguracji runtime. Azure dostaje obraz strony przed pseudonimizacją.
+  Tesseract z językami polskim i angielskim jest zapasowym silnikiem OCR.
+- Next wbudowuje trzy wartości publiczne przy budowie. CSP dopuszcza
+  połączenia do originu interfejsu i API. Wystaw publiczny Supabase pod
+  jednym z tych originów. Przy prefiksie API usuń prefiks w reverse proxy.
+  Nigdy nie umieszczaj klucza service role w zmiennej `NEXT_PUBLIC_*`.
+
+## Próby w repozytorium
+
+`node runtime/up.mjs --local` służy do sprawdzania zbudowanej lokalnie
+pary `patron-backend:latest` i `patron-frontend:latest`. Używa projektu
+`patron-local` i oddzielnego pliku `.work/local/.env`. W tym trybie
+sprawdzaj konfigurację z [launchera](../runtime/up.mjs). Wynik nie
+potwierdza publikacji w Hub.
+
+Opcja `--e2e` wybiera osobny projekt `patron-e2e` i plik `.work/e2e/.env`.
+Sekrety testowe podaje się w środowisku procesu. `E2E_OPENROUTER_API_KEY`
+jest sekretem jedynie kontenera free-router. Backend używa losowego tokenu
+tej bramy. Do OCR wymagane są dwie zmienne Azure. Zatrzymaj poprzedni stos
+przed uruchomieniem kolejnego na tych samych portach.
 
 ## CLIProxyAPI na hoście Dockera
 
@@ -124,8 +102,7 @@ powinny być prawdziwe. `local_model_configured` wskazuje wyłącznie obecność
 `PATRON_LOCAL_MODEL`. Ten profil nie wymaga serwera Ollama ani wag modelu.
 Budowanie i publikacja nie ustawiają tych zgód w obrazach.
 
-1. Na Linuksie dodaj wpis `host.docker.internal:host-gateway` jak w poleceniu
-   poniżej. W kontenerze `localhost` wskazuje sam kontener. Sprawdź dostęp
+1. Compose dodaje wpis `host.docker.internal:host-gateway`. W kontenerze `localhost` wskazuje sam kontener. Sprawdź dostęp
    z sieci backendu do portu klienta 8317. Ogranicz go do zaufanych klientów.
    Nie wystawiaj interfejsu zarządzania. Przykład używa HTTP na tym samym
    hoście. Dla połączeń przez inną sieć zastosuj zaufany endpoint HTTPS.
@@ -141,35 +118,12 @@ Budowanie i publikacja nie ustawiają tych zgód w obrazach.
    prefiks `openrouter/`. Obecność ID w katalogu nie potwierdza dostępności
    inferencji. Sprawdź osobno [modele pomocnicze](#tabele-tytuły-i-klucze).
 
-## Start i sprawdzenie
-
-Przykład dla powłoki Bash i reverse proxy na tym samym hoście wiąże porty
-wyłącznie z loopbackiem. Uzupełnij `.env` przed startem. Nazwany wolumen
-przechowuje stan bramy MCP poza kontenerem, z prawem zapisu dla UID 1100.
-
-```bash
-docker run -d --name patron-backend --restart unless-stopped \
-  -p 127.0.0.1:3001:3001 --env-file .env \
-  --add-host host.docker.internal:host-gateway \
-  --mount type=volume,source=patron-home,target=/home/patron "$BACKEND_IMAGE"
-docker run -d --name patron-frontend --restart unless-stopped \
-  -p 127.0.0.1:3000:3000 --env-file <(grep '^SUPABASE_SECRET_KEY=' .env) "$FRONTEND_IMAGE"
-docker inspect --format '{{.Name}} {{.State.Health.Status}}' patron-backend patron-frontend
-curl --fail http://127.0.0.1:3001/health
-```
-
-Po starcie sprawdź logowanie przez Supabase, odczyt własnego profilu,
-zapis i odczyt dokumentu testowego w MinIO oraz widoczność modeli.
-Sam status HTTP nie weryfikuje zewnętrznych usług. Nie publikuj pliku
-`.env`, wyników pełnego `docker inspect` ani podpisanych linków.
-
 ## Zmiana modeli bez przebudowy
 
-Edytuj `.env`. Zatrzymaj i odtwórz backend z tym samym obrazem i wolumenem,
-np. `docker stop patron-backend && docker rm patron-backend`, po czym powtórz
-powyższe polecenie startu backendu. Sam restart nie odczytuje pliku ponownie.
-Po odświeżeniu strony zalogowany klient pobiera identyfikatory przez
-`GET /user/profile`. Przy zmianie sekretu Supabase odtwórz obie usługi.
+Edytuj wygenerowany `.env` i powtórz polecenie uruchomienia. Compose
+odtworzy usługi ze zmienioną konfiguracją. Sam restart nie odczytuje
+pliku ponownie. Zalogowany klient pobiera identyfikatory przez
+`GET /user/profile` po odświeżeniu strony.
 
 `PATRON_MODELS` to rozdzielone przecinkami ID z prefiksami `claude-`,
 `gemini-`, `gpt-`, `openrouter/vendor/model` lub `ollama/[namespace/]model[:tag]`.
@@ -196,9 +150,7 @@ automatycznej zmiany dostawcy.
 przed wysłaniem tekstu.** W [sprawdzonym wydaniu](reports/11-pierwsza-wiadomosc.md)
 przy wolnym odczycie profilu formularz może wpisać do pierwszej wiadomości
 ID OpenRouter z upstreamu. Dotyczy to też własnych ID GPT, Claude lub Ollama,
-które frontend rozpoznaje dopiero po wczytaniu katalogu. W szablonie
-wybraliśmy domyślny model zgodny z upstreamem. To ogranicza różnicę przy
-braku zapisanego wyboru. Po błędzie profilu interfejs może mylnie wskazać
+które frontend rozpoznaje dopiero po wczytaniu katalogu. Po błędzie profilu interfejs może mylnie wskazać
 brak klucza. Najpierw sprawdź profil.
 
 Gotowe pytania na ekranie początkowym pomijają pole `model`. Backend stosuje
@@ -234,10 +186,8 @@ Sam lokalny wybór czatu nie gwarantuje lokalności tych zadań.
   (`claude-haiku-5-5`). Bez tych trzech kluczy wraca do modelu OpenRouter.
 - **Klucze.** Dla danego dostawcy wartość z env operatora ma pierwszeństwo
   przed kluczem użytkownika. Przy ustawionym `OPENROUTER_API_KEY` próba
-  zmiany go w interfejsie daje HTTP 409. Bez niego zapis osobistego
-  klucza OpenRouter do bazy z oryginalnym ograniczeniem `user_api_keys`
-  zwraca HTTP 500, ponieważ lista dozwolonych dostawców w SQL pomija
-  `openrouter`. Konfiguracja adresu proxy nie zmienia tego ograniczenia.
+  zmiany go w interfejsie daje HTTP 409. Nowy schemat Compose pozwala
+  zapisywać klucze osobiste wszystkich czterech dostawców.
 
 ### Adresy czterech adapterów
 

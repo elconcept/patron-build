@@ -10,13 +10,14 @@ w prywatnym repozytorium Docker Hub.
 
 ## Uruchomienie dev
 
-1. Pobierz oba obrazy z `<namespace>/patron` według digestów z jednego
-   [manifestu wydania](release.json).
-2. Sprawdź [wymagania Supabase i MinIO](docs/runtime.md) oraz
-   [ograniczenia świeżej bazy](docs/reports/10-supabase.md).
-3. Przygotuj prywatny `.env` według [szablonu](.env.example). Ustaw adresy
-   dostawców, `PATRON_MODELS` i domyślny model czatu `PATRON_DEFAULT_MODEL`.
-   [Przed wysłaniem pierwszej wiadomości sprawdź model w profilu](docs/reports/11-pierwsza-wiadomosc.md).
+[Instrukcja Compose](docs/runtime.md) opisuje wymagania, dostęp do prywatnych
+obrazów i parametry wbudowane w Next. Po ich ustawieniu uruchom
+`node runtime/up.mjs`. Skrypt sprawdza oba digesty [wydania](release.json),
+tworzy prywatny `.env` i uruchamia usługi z Supabase oraz MinIO.
+
+W wygenerowanym pliku ustaw [dostawców](.env.example), `PATRON_MODELS`
+i domyślny model czatu `PATRON_DEFAULT_MODEL`. Ponów polecenie startu.
+Przed pierwszą wiadomością poczekaj na załadowanie profilu i sprawdź model.
 
 **Używaj danych syntetycznych.** Profil dev dopuszcza przetwarzanie w chmurze
 poza UE, także dla spraw objętych tajemnicą.
