@@ -100,6 +100,47 @@ migracji uniemożliwi odczyt wcześniej zaszyfrowanych danych.
   frontendu otrzymuje w runtime jedynie `SUPABASE_SECRET_KEY` spośród
   sekretów. Nigdy nie używaj klucza service role w `NEXT_PUBLIC_*`.
 
+## CLIProxyAPI na hoście Dockera
+
+**Profil dev dopuszcza chmurę dla wszystkich spraw, także objętych
+tajemnicą.** Używaj danych testowych. CLIProxyAPI na tym samym hoście
+może przekazać treść zewnętrznemu dostawcy. Adres proxy nie zmienia
+[klasyfikacji wyjścia](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/src/lib/routing/egress.ts).
+Szablon używa dwóch wbudowanych ustawień Patrona.
+
+- `ALLOW_US_PROVIDERS=true` dopuszcza cztery chmury sklasyfikowane
+  jako `us-with-dpa` w czacie ogólnym i w zwykłych sprawach.
+- `PATRON_ALLOW_PRIVILEGED_CLOUD=true` dopuszcza chmurę dla **każdej**
+  sprawy oznaczonej `attorney_client_privileged`. To domyślna klasyfikacja
+  nowych spraw. Wyłączenie indywidualnej zgody przy tej fladze nie blokuje
+  transferu. W [regule dla 8516526](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/src/lib/routing/decideRoute.ts)
+  zgoda globalna lub indywidualna dla takiej sprawy wystarcza nawet przy
+  wyłączonym `ALLOW_US_PROVIDERS`. Dotyczy to głównej bramy czatu.
+
+Bez flag serwer domyślnie wyłącza obie zgody globalne. Osobno sprawdź zgody
+poszczególnych spraw. Po zalogowaniu odczytaj `GET /api/config/egress`.
+W przykładzie pola `us_providers.allowed` i `privileged_cloud.allowed`
+powinny być prawdziwe. `local_model_configured` wskazuje wyłącznie obecność
+`PATRON_LOCAL_MODEL`. Ten profil nie wymaga serwera Ollama ani wag modelu.
+Budowanie i publikacja nie ustawiają tych zgód w obrazach.
+
+1. Na Linuksie dodaj wpis `host.docker.internal:host-gateway` jak w poleceniu
+   poniżej. W kontenerze `localhost` wskazuje sam kontener. Sprawdź dostęp
+   z sieci backendu do portu klienta 8317. Ogranicz go do zaufanych klientów.
+   Nie wystawiaj interfejsu zarządzania. Przykład używa HTTP na tym samym
+   hoście. Dla połączeń przez inną sieć zastosuj zaufany endpoint HTTPS.
+2. W prywatnym pliku wypełnij `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
+   `OPENAI_API_KEY` i `OPENROUTER_API_KEY` kluczami **klienta CLIProxyAPI**.
+   Ten sam token może obsługiwać kilka interfejsów, jeśli proxy tak skonfigurowano.
+   Nie przekazuj klucza panelu ani kluczy chmur. Puste pole operatora
+   pozwala Patronowi użyć zapisanego klucza użytkownika i wysłać go na
+   skonfigurowany adres. Przed zmianą celu sprawdź źródło każdego klucza.
+3. Porównaj `PATRON_MODELS` z katalogiem proxy. `GET /v1/models` korzysta
+   z `Authorization: Bearer …` albo `x-api-key`, a `GET /v1beta/models`
+   z `x-goog-api-key`. W przypadku OpenRouter usuń przy porównaniu pierwszy
+   prefiks `openrouter/`. Obecność ID w katalogu nie potwierdza dostępności
+   inferencji. Sprawdź osobno [modele pomocnicze](#tabele-tytuły-i-klucze).
+
 ## Start i sprawdzenie
 
 Przykład dla powłoki Bash i reverse proxy na tym samym hoście wiąże porty
@@ -109,6 +150,7 @@ przechowuje stan bramy MCP poza kontenerem, z prawem zapisu dla UID 1100.
 ```bash
 docker run -d --name patron-backend --restart unless-stopped \
   -p 127.0.0.1:3001:3001 --env-file .env \
+  --add-host host.docker.internal:host-gateway \
   --mount type=volume,source=patron-home,target=/home/patron "$BACKEND_IMAGE"
 docker run -d --name patron-frontend --restart unless-stopped \
   -p 127.0.0.1:3000:3000 --env-file <(grep '^SUPABASE_SECRET_KEY=' .env) "$FRONTEND_IMAGE"
@@ -147,9 +189,11 @@ pozostaje dostępny.
 **Zaczekaj na poprawną odpowiedź `GET /user/profile` i sprawdź wybrany model
 przed wysłaniem tekstu.** W [sprawdzonym wydaniu](reports/11-pierwsza-wiadomosc.md)
 przy wolnym odczycie profilu formularz może wpisać do pierwszej wiadomości
-ID OpenRouter z upstreamu. Dotyczy to również zapisanego własnego modelu
-Ollama, którego ID frontend rozpozna dopiero po wczytaniu katalogu. Po błędzie
-profilu interfejs może mylnie wskazać brak klucza. Najpierw sprawdź profil.
+ID OpenRouter z upstreamu. Dotyczy to też własnych ID GPT, Claude lub Ollama,
+które frontend rozpoznaje dopiero po wczytaniu katalogu. W szablonie
+wybraliśmy domyślny model zgodny z upstreamem. To ogranicza różnicę przy
+braku zapisanego wyboru. Po błędzie profilu interfejs może mylnie wskazać
+brak klucza. Najpierw sprawdź profil.
 
 Gotowe pytania na ekranie początkowym pomijają pole `model`. Backend stosuje
 wtedy domyślny model czatu, nawet gdy w selektorze widnieje inny zapisany
@@ -160,12 +204,6 @@ i cennik. Katalog nie ogranicza uprawnień API. Przed usunięciem własnego
 ID zmień zapisane wybory. Jeśli Patron przestanie rozpoznawać zapisane ID,
 może użyć modelu domyślnego, także od innego dostawcy.
 
-Zmiana URL nie zmienia [klasyfikacji wyjścia danych](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/src/lib/routing/egress.ts).
-Na serwerze z ustawieniami domyślnymi Patron blokuje dla czatu ogólnego
-czterech dostawców sklasyfikowanych jako `us-with-dpa`, także przez własne
-proxy. Operator odpowiada za ocenę warunków transferu i wymaganych zgód.
-Nie włączaj transferu jako sposobu diagnozowania błędów profilu lub modelu.
-
 ### Tabele, tytuły i klucze
 
 `PATRON_DEFAULT_MODEL` nie zmienia [reguł dla zadań pomocniczych](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/src/lib/userSettings.ts).
@@ -174,7 +212,10 @@ Sam lokalny wybór czatu nie gwarantuje lokalności tych zadań.
 - **Tabele.** Dla nowego profilu [schemat PostgreSQL](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/schema.sql#L21)
   zapisuje `gemini-3-flash-preview`, czyli bezpośrednie Gemini. Rozpoznawany
   zapis w profilu ma pierwszeństwo. Przy jego braku lub nieznanym modelu
-  kod używa `openrouter/google/gemini-3-flash-preview`.
+  kod używa `openrouter/google/gemini-3-flash-preview`. Porównaj dokładne
+  ID z katalogiem proxy. Jeśli brakuje `gemini-3-flash-preview`, w ustawieniach
+  konta wybierz dla tabel dostępny model i potwierdź zapis w profilu.
+  `gemini-3-flash` oraz `openrouter/google/gemini-3-flash-preview` to inne ID.
 - **Tytuły.** Gdy [obsługa tytułu czatu](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/src/routes/chat.ts#L406-L447)
   rozpozna rozmowę Ollama albo brama zablokuje wyjście, tytuł powstaje
   z pierwszych 60 znaków wiadomości. W schemacie `8516526` brakuje
@@ -202,10 +243,15 @@ proxy. Zapewnij obsługę odpowiedniego interfejsu po stronie bramy.
 
 | Zmienna backendu | Przykład bazy | Ścieżka dodawana przez adapter lub SDK |
 |---|---|---|
-| `ANTHROPIC_BASE_URL` | `https://gateway.example.org/anthropic` | `/v1/messages` |
-| `GOOGLE_GEMINI_BASE_URL` | `https://gateway.example.org/google` | `/v1beta/models/…` |
-| `OPENAI_BASE_URL` | `https://gateway.example.org/openai/v1` | `/responses` |
-| `OPENROUTER_BASE_URL` | `https://gateway.example.org/router/api/v1` | `/chat/completions`, `/credits` |
+| `ANTHROPIC_BASE_URL` | `http://host.docker.internal:8317` | `/v1/messages` |
+| `GOOGLE_GEMINI_BASE_URL` | `http://host.docker.internal:8317` | `/v1beta/models/…:generateContent` lub `:streamGenerateContent` |
+| `OPENAI_BASE_URL` | `http://host.docker.internal:8317/v1` | `/responses` |
+| `OPENROUTER_BASE_URL` | `http://host.docker.internal:8317/v1` | `/chat/completions`, `/credits` |
+
+W [sprawdzonej konfiguracji CLIProxyAPI](reports/12-chmura.md) żądanie
+`GET /v1/credits` zwróciło 404. Patron zwraca wtedy brak danych o saldzie.
+Czat używa osobnej ścieżki. Nie kieruj klucza klienta proxy do zewnętrznej
+usługi, żeby odczytać saldo.
 
 Wskazuj tylko zaufane cele HTTP(S) bez poświadczeń, parametrów i fragmentu.
 Końcowe ukośniki są usuwane. Pominięcie zmiennych zachowuje adresy upstreamu.

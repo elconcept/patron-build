@@ -16,7 +16,14 @@ usług i nie zmienia bazy danych.
 > Przed pierwszą wiadomością poczekaj na odczyt profilu i potwierdź model.
 > [Próba opóźnionego profilu](docs/reports/11-pierwsza-wiadomosc.md)
 > wykazała, że formularz może wcześniej podać ID OpenRouter mimo wyboru
-> własnego modelu lokalnego.
+> własnego modelu. [Test dwóch chmur](docs/reports/12-chmura.md) potwierdził
+> to także dla własnych ID GPT i Claude.
+
+**Szablon dev zezwala na chmurę dla wszystkich spraw, również objętych
+tajemnicą.** Kieruje cztery adaptery do [CLIProxyAPI na hoście
+Dockera](docs/runtime.md#cliproxyapi-na-hoście-dockera). Proxy może wysyłać
+dane dalej. Używaj danych testowych. Ustawienia działają dopiero po
+przekazaniu prywatnego pliku do kontenera backendu.
 
 - **Uruchomienie z samych obrazów** opisuje [instrukcja runtime](docs/runtime.md).
   Przygotuj prywatny plik `.env` według [szablonu](.env.example). Bazy

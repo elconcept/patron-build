@@ -2,7 +2,7 @@
 id: doc-001
 title: Plan budowy i wydawania
 created_date: '2026-12-28T21:59:35Z'
-updated_date: '2026-12-29T02:03:33Z'
+updated_date: '2026-12-29T03:01:12Z'
 ---
 # Plan wydawania obrazów Patron
 
@@ -47,6 +47,13 @@ dołączamy instalacji baz, kodu wdrożeniowego, operatora ani updatera.
    przed odpowiedzią profilu, po jego błędzie i po prawidłowym odczycie.
    Potwierdź odrębnie rzeczywisty przebieg z harmonogramu na GitHub
    oraz jego zgodność z manifestem. Zapisz wyniki bez wdrażania usług.
+
+7. **Profil chmurowy dev.** PB-024–026. Sprawdź cztery adaptery i obie
+   natywne flagi chmury w próbach z danymi syntetycznymi. Przygotuj przykład
+   CLIProxyAPI dla hosta Dockera. Na podstawie zgody na prezentację modeli
+   usuń automatyczną pozycję Bielika wyłącznie z menu katalogu chmurowego.
+   Po przeglądzie potwierdź oba obrazy i ich wspólny manifest. Nie zmieniaj
+   obsługi zapisanych wyborów, wysyłania wiadomości ani polityki wyjścia.
 
 ## Reguły wykonania
 

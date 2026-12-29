@@ -1,9 +1,14 @@
 ---
 id: PB-023
 title: Potwierdź wywołanie synchronizacji przez harmonogram GitHub
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@coordinator'
 created_date: '2026-12-29T01:56:29Z'
+updated_date: '2026-12-29T02:15:26Z'
+field_updated_at:
+  status: '2026-12-29T02:15:26.553Z'
+  assignee: '2026-12-29T02:15:26.553Z'
 labels: []
 milestone: m-3
 dependencies:
@@ -16,6 +21,9 @@ ordinal: 23000
 workflow_history:
   - at: '2026-12-29T01:56:29Z'
     status: To Do
+  - at: '2026-12-29T02:15:26Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
