@@ -28,6 +28,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [16](16-plan.md) | 2026-12-29 | PB-027. CLI na hoście, plan Compose i E2E oraz rejestr zgód |
 | [17](17-obraz.md) | 2026-12-29 | PB-028. Wykonanie embeddera, indeksu i kontrola dostępności OCR |
 | [18](18-katalog.md) | 2026-12-29 | PB-029. Funkcje dostępne w trybie serwerowym |
+| [19](19-openrouter.md) | 2026-12-29 | PB-038. Rzeczywista odpowiedź openrouter/free i aktualizacja planu |
 
 ## Jak sprawdzić historię
 

@@ -4,6 +4,9 @@ title: Zweryfikuj czat oraz pytanie o akta
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:12Z'
+updated_date: '2026-12-29T15:52:50Z'
+field_updated_at:
+  content: '2026-12-29T15:52:50.705Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -33,5 +36,5 @@ tests/e2e/chat.mjs, docs/reports. Dwa konteksty, narzędzie i postęp w SSE.
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Sprawdź rzeczywiste zdarzenia, cofnięcie dostępu i brak płatnej inferencji.
+- [ ] #1 Sprawdź rzeczywiste zdarzenia SSE i źródło odpowiedzi na pytanie o akta.
 <!-- DOD:END -->

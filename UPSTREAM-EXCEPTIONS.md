@@ -16,13 +16,29 @@ Instrukcje postępowania są w [AGENTS.md](AGENTS.md).
 | EU-SPARQL | 2026-12-29, polecenie automatycznej akceptacji human_review | W Compose po skanie zatwierdź przez mechanizm Operatora decyzję `human_review` dla zbundlowanego `eu-sparql` o sprawdzonym pochodzeniu i definicji. | Sprawdź hash i źródło. Zachowaj skaner, audyt i wykrywanie zmian. Nie zatwierdzaj `denied`, nowych definicji ani innych serwerów na podstawie tego wpisu. |
 | REPERTORIUM | 2026-12-29, polecenie aktywacji i automatycznej akceptacji Repertorium | W Compose użyj wbudowanej funkcji Repertorium w czacie edycji PL. Po sprawdzeniu pochodzenia i definicji zatwierdź jego `human_review` przez mechanizm Operatora. | Tylko oficjalna usługa, narzędzia odczytu dopuszczone przez Patron i klucz instalacji uzyskany przez Patron. Bez ujawnienia adresu z kluczem, wyłączania audytu, ignorowania zmian definicji lub `denied`. |
 
+## Rozszerzenia zatwierdzone 29 grudnia 2026
+
+| ID | Podstawa i zakres | Granica |
+|---|---|---|
+| SKILLS | Użytkownik zatwierdził uzupełnienie `backend/schema.sql` o niezmienioną część UP z `backend/migrations/011_installed_skills.sql`. Utwórz tabelę i indeks w świeżej bazie, przyznaj operacje biblioteki tylko `service_role`. | Bez uruchamiania migracji, części DOWN ani zmiany treści skilli. |
+| EMBED | Zgoda na dołączenie domyślnego modelu `Xenova/multilingual-e5-small` do obrazu backendu. Pobierz pliki w czasie budowy z jednej przypiętej rewizji, sprawdź SHA-256 i ustaw `PATRON_EMBED_MODELS_PATH`. | Bez binariów w Git, Git LFS, płatnych zasobów GitHub, pobierania w runtime i zmiany modelu lub wymiaru. |
+| OCR | Polecenie zastosowania Azure Document Intelligence jako głównego OCR i zgoda na zapasowy Tesseract PL i EN w backendzie. Użyj natywnego `PATRON_OCR_CMD` dla obrazów, w tym stron PDF już zrasteryzowanych przez Patron. | Klucz i endpoint tylko w runtime. Nie wysyłaj dokumentów tekstowych do OCR. Sprawdź Azure, tryb lokalny oraz zachowanie po błędzie. Nie modyfikuj skanera bezpieczeństwa ani konwersji dokumentów. |
+| PG-INDEX | Użytkownik wybrał zapis po stronie Supabase zamiast zmiany trzech odczytów. W trybie serwerowym przechowuj fragmenty dokumentów, numery stron, zakresy, tekst OCR i wektory w PostgreSQL. Dostosuj źródłowy schemat dla nowej bazy, indeksację i wyszukiwanie do tego zapisu. | Zachowaj istniejące odczyty przez bazę aplikacji, zakres dokumentów, mechanizmy wyszukiwania i tryb desktopowy. Nie twórz drugiej trwałej kopii fragmentów w SQLite. Bez migracji istniejących danych. |
+
+**Decyzja o uprawnieniach z 29 grudnia 2026.** Zachowaj odziedziczone
+`TRUNCATE`, `REFERENCES`, `TRIGGER` i `MAINTAIN`. Właściciel nie zatwierdził
+dodatkowego REVOKE. Nie usuwaj istniejących ograniczeń upstreamu.
+Nowe jawne uprawnienia tabel Patron dotyczą wyłącznie wymaganych operacji
+`service_role`.
+
 ## Konfiguracja dev i próby
 
 Zlecenie z 29 grudnia 2026 obejmuje oddzielny Compose z automatycznym
 przygotowaniem Supabase, MinIO, kont i haseł, a także rzeczywiste próby
 na danych syntetycznych. Włącz obie natywne flagi chmury, również dla spraw
 objętych tajemnicą i przetwarzania poza UE. Zachowaj kontrolę wyjścia,
-pseudonimizację, zatwierdzanie czynności i audyt. Do testów używaj
+pseudonimizację zapytań do LLM, zatwierdzanie czynności i audyt. Azure OCR
+otrzymuje obrazy przed ekstrakcją tekstu i jego pseudonimizacją. Do testów używaj
 `openrouter/free` (ID w Patronie `openrouter/openrouter/free`). Zgoda
 na użycie chmury nie zmienia domyślnych modeli pomocniczych aplikacji.
 Dostęp do hosta przez Tailscale i konfiguracja klienta CPA następują
