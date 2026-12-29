@@ -34,7 +34,7 @@ for service in "$backend" "$frontend"; do
   "${isolated[@]}" --rm --entrypoint node "$service" -e '
     const assert = require("node:assert/strict");
     assert.equal(process.getuid(),1100);
-    for (const name of ["SUPABASE_SECRET_KEY","R2_SECRET_ACCESS_KEY","DOCKERHUB_TOKEN","PATRON_MODELS","PATRON_DEFAULT_MODEL"])
+    for (const name of ["SUPABASE_SECRET_KEY","R2_SECRET_ACCESS_KEY","DOCKERHUB_TOKEN","AZURE_DOCUMENT_ENDPOINT","AZURE_DOCUMENT_KEY","PATRON_MODELS","PATRON_DEFAULT_MODEL"])
       assert.equal(process.env[name],undefined);
     for (const path of ["/backend/src/lib/builtinWorkflows.ts","/app/.patron-workflows.input","/app/.env","/app/.env.docker"])
       assert.ok(!require("node:fs").existsSync(path));
@@ -67,4 +67,4 @@ timeout 90s "${isolated[@]}" --rm --init -i -e "PATRON_MODELS=$catalog" \
 timeout 90s "${isolated[@]}" --rm --init -i "${server[@]}" \
   --entrypoint node "$backend" - < tests/image/mcp.cjs
 timeout 150s "${isolated[@]}" --rm --init -i "${server[@]}" \
-  --entrypoint node "$backend" - --require-embed < runtime/probe.cjs
+  --entrypoint node "$backend" - --require-ready < runtime/probe.cjs

@@ -23,10 +23,12 @@ const embed = ['ENV PATRON_EMBED_MODELS_PATH=/opt/models',
     `ADD --checksum=sha256:${hash} --chmod=0444 https://huggingface.co/${model}/resolve/${revision}/${name} /opt/models/${model}/${name}`),
 ].join('\n');
 
-test('packaging diff matches only NODE, WORKFLOWS and EMBED', () => {
+test('packaging diff matches only NODE, WORKFLOWS, EMBED and OCR', () => {
   const expected = {
     backend: read('backend/Dockerfile').replaceAll('FROM node:20-bookworm-slim AS ', 'FROM node:22-bookworm-slim AS ')
-      .replace('USER patron\n', embed + '\nUSER patron\n'),
+      .replace('ca-certificates curl ', 'ca-certificates curl tesseract-ocr tesseract-ocr-pol tesseract-ocr-eng ')
+      .replace('USER patron\n', [embed, 'COPY ocr.cjs ./ocr.cjs',
+        'ENV PATRON_OCR_CMD="node /app/ocr.cjs {input}"', 'USER patron', ''].join('\n')),
     frontend: read('frontend/Dockerfile').replace('COPY . .\n', 'COPY . .\nCOPY .patron-workflows.input /backend/src/lib/builtinWorkflows.ts\n'),
   };
   assert.equal(expected.backend.match(/FROM node:22-bookworm-slim AS /g)?.length, 2);
@@ -34,7 +36,7 @@ test('packaging diff matches only NODE, WORKFLOWS and EMBED', () => {
   const patch = resolve('changes/docker.patch');
   execFileSync('git', ['-C', 'patron', 'apply', '--check', '--whitespace=error', patch]);
   const files = execFileSync('git', ['-C', 'patron', 'apply', '--numstat', patch], {encoding:'utf8'}).trim().split('\n');
-  assert.deepEqual(files, ['9\t2\tbackend/Dockerfile', '1\t0\tfrontend/Dockerfile']);
+  assert.deepEqual(files, ['12\t3\tbackend/Dockerfile', '1\t0\tfrontend/Dockerfile']);
   for (const [service, content] of Object.entries(expected)) {
     const actual = execFileSync('patch', ['-s', '-p1', '--batch', '-o', '-', service + '/Dockerfile'], {
       cwd:'patron', input: readFileSync(patch, 'utf8').split(/(?=^diff --git )/m).find(chunk => chunk.startsWith('diff --git a/' + service + '/')),

@@ -10,7 +10,7 @@ diff --git a/backend/Dockerfile b/backend/Dockerfile
  WORKDIR /app
  
  # 1) Layer cache - kopiujemy tylko package*.json zeby ponowne buildy
-@@ -22,7 +22,7 @@
+@@ -22,14 +22,14 @@
  
  # ---------------------------------------------------------------------------
  
@@ -19,7 +19,15 @@ diff --git a/backend/Dockerfile b/backend/Dockerfile
  
  # libreoffice-convert wymaga libreoffice na hoscie (uzywane przez konwersje
  # docx -> pdf w convert.ts). Cienki obraz `libreoffice-core` wystarczy.
-@@ -50,6 +50,13 @@
+ RUN apt-get update \
+     && apt-get install -y --no-install-recommends \
+         libreoffice-core libreoffice-writer fonts-liberation \
+-        ca-certificates curl \
++        ca-certificates curl tesseract-ocr tesseract-ocr-pol tesseract-ocr-eng \
+     && rm -rf /var/lib/apt/lists/*
+ 
+ WORKDIR /app
+@@ -50,6 +50,15 @@
  # Non-root user.
  RUN groupadd --gid 1100 patron && useradd --uid 1100 --gid patron --shell /bin/bash --create-home patron \
      && chown -R patron:patron /app
@@ -30,6 +38,8 @@ diff --git a/backend/Dockerfile b/backend/Dockerfile
 +ADD --checksum=sha256:d05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7 --chmod=0444 https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/special_tokens_map.json /opt/models/Xenova/multilingual-e5-small/special_tokens_map.json
 +ADD --checksum=sha256:0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39 --chmod=0444 https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/tokenizer.json /opt/models/Xenova/multilingual-e5-small/tokenizer.json
 +ADD --checksum=sha256:a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b --chmod=0444 https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/tokenizer_config.json /opt/models/Xenova/multilingual-e5-small/tokenizer_config.json
++COPY ocr.cjs ./ocr.cjs
++ENV PATRON_OCR_CMD="node /app/ocr.cjs {input}"
  USER patron
  
  # Backend domyslnie nasluchuje na 3001 (patrz env: PORT).

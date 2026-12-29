@@ -33,6 +33,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [21](21-konfiguracja.md) | 2026-12-29 | Prywatna konfiguracja stosu |
 | [22](22-model-e5.md) | 2026-12-29 | Embedder E5 w obrazie backendu |
 | [23](23-zgody-mcp.md) | 2026-12-29 | Kontrola automatycznych zgód na konektory |
+| [24](24-ocr.md) | 2026-12-29 | Azure OCR i Tesseract w obrazie |
 
 ## Jak sprawdzić historię
 

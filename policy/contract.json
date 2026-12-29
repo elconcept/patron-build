@@ -18,10 +18,11 @@
   },
   "changes": {
     "catalog.ts": "3d8ecf72a0e6484f67206d82459837ff8aa15e4bea78624d14625787b1724676",
-    "docker.patch": "1e1636016774e13749c46e9c30d0eb6f1c6bff8a599d17254d6636ba662272fb",
+    "docker.patch": "0faacfa976c07eb6065a91fd005302000b93f3372d5eff5639088c2238273bad",
     "models.patch": "4c48ebab92d5ccec053dd947444b8ae82ef184493293232ead54f20e5d91327c",
     "url.patch": "8242e53572e157b878261fec1d7bffba19249b8a9f863677f451413ac091e587",
-    "schema.patch": "7e4f92aebfc923871e33d5932b34546f3ab06e2646c83fbb45948a192df135c5"
+    "schema.patch": "7e4f92aebfc923871e33d5932b34546f3ab06e2646c83fbb45948a192df135c5",
+    "ocr.cjs": "540151380fc26656badb8b2fa5625f15d2df1379eefb58778c3514ced31734df"
   },
   "scope": {
     "URL": [
@@ -57,6 +58,10 @@
     ],
     "EMBED": [
       "M backend/Dockerfile"
+    ],
+    "OCR": [
+      "M backend/Dockerfile",
+      "A backend/ocr.cjs"
     ]
   }
 }
