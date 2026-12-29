@@ -17,6 +17,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [05](05-adaptery.md) | 2026-12-29 | PB-017. Nagłówki autoryzacji i odmowa przy błędach |
 | [06](06-manifest.md) | 2026-12-29 | PB-018. Weryfikacja pary, manifest i blokada w Actions |
 | [07](07-strumienie.md) | 2026-12-29 | PB-019. Strumienie czatu i próba podmiany nagłówka |
+| [08](08-wydanie-dev.md) | 2026-12-29 | PB-015. Wydanie dev, oba digesty i dowód pominięcia budowy |
 
 ## Jak sprawdzić historię
 

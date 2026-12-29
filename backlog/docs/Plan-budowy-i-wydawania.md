@@ -2,7 +2,7 @@
 id: doc-001
 title: Plan budowy i wydawania
 created_date: '2026-12-28T21:59:35Z'
-updated_date: '2026-12-29T00:44:05Z'
+updated_date: '2026-12-29T01:04:40Z'
 ---
 # Plan wydawania obrazów Patron
 
@@ -38,6 +38,10 @@ dołączamy instalacji baz, kodu wdrożeniowego, operatora ani updatera.
 4. **Dystrybucja dev.** PB-012–015 i PB-018. Rozdziel pobranie, budowę i publikację.
    Wymagaj testu z ograniczonymi uprawnieniami dla PR, testu zmian źródeł
    i testu dokładnej pary pobranej po digestach. Zapisz wspólny manifest wydania. Nie wdrażaj obrazów.
+
+5. **Dodatkowe próby usług.** PB-020 i PB-021. W odizolowanych kontenerach
+   przetestuj rzeczywiste MinIO oraz Auth i PostgREST z pustą testową bazą.
+   Nie sięgaj do danych operatora. Zachowaj dowody i usuń środowisko prób.
 
 ## Reguły wykonania
 
