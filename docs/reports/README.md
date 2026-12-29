@@ -30,6 +30,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [18](18-katalog.md) | 2026-12-29 | PB-029. Funkcje dostępne w trybie serwerowym |
 | [19](19-openrouter.md) | 2026-12-29 | PB-038. Rzeczywista odpowiedź openrouter/free i aktualizacja planu |
 | [20](20-schemat.md) | 2026-12-29 | Instalacja schematu Supabase |
+| [21](21-konfiguracja.md) | 2026-12-29 | Prywatna konfiguracja stosu |
 
 ## Jak sprawdzić historię
 
