@@ -20,6 +20,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [08](08-wydanie-dev.md) | 2026-12-29 | PB-015. Wydanie dev, oba digesty i dowód pominięcia budowy |
 | [09](09-minio.md) | 2026-12-29 | PB-020. Zapis, odczyt i podpisany link z rzeczywistym MinIO |
 | [10](10-supabase.md) | 2026-12-29 | PB-021. Testy Auth, profili i blokady schematu Supabase |
+| [11](11-pierwsza-wiadomosc.md) | 2026-12-29 | PB-022. Pierwsza wiadomość przed odczytem profilu i po nim |
 
 ## Jak sprawdzić historię
 

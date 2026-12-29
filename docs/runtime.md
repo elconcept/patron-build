@@ -142,10 +142,29 @@ on do menu. Brak lub puste ustawienie zachowuje
 Ważny zapisany wybór użytkownika ma pierwszeństwo. Wbudowany model lokalny
 pozostaje dostępny.
 
+### Pierwsza wiadomość
+
+**Zaczekaj na poprawną odpowiedź `GET /user/profile` i sprawdź wybrany model
+przed wysłaniem tekstu.** W [sprawdzonym wydaniu](reports/11-pierwsza-wiadomosc.md)
+przy wolnym odczycie profilu formularz może wpisać do pierwszej wiadomości
+ID OpenRouter z upstreamu. Dotyczy to również zapisanego własnego modelu
+Ollama, którego ID frontend rozpozna dopiero po wczytaniu katalogu. Po błędzie
+profilu interfejs może mylnie wskazać brak klucza. Najpierw sprawdź profil.
+
+Gotowe pytania na ekranie początkowym pomijają pole `model`. Backend stosuje
+wtedy domyślny model czatu, nawet gdy w selektorze widnieje inny zapisany
+wybór. Wymóg lokalności sprawdź osobno dla każdego rodzaju operacji.
+
 Katalog steruje menu. Zachowano oryginalne ID, aliasy, reguły dostępu
 i cennik. Katalog nie ogranicza uprawnień API. Przed usunięciem własnego
 ID zmień zapisane wybory. Jeśli Patron przestanie rozpoznawać zapisane ID,
 może użyć modelu domyślnego, także od innego dostawcy.
+
+Zmiana URL nie zmienia [klasyfikacji wyjścia danych](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/src/lib/routing/egress.ts).
+Na serwerze z ustawieniami domyślnymi Patron blokuje dla czatu ogólnego
+czterech dostawców sklasyfikowanych jako `us-with-dpa`, także przez własne
+proxy. Operator odpowiada za ocenę warunków transferu i wymaganych zgód.
+Nie włączaj transferu jako sposobu diagnozowania błędów profilu lub modelu.
 
 ### Tabele, tytuły i klucze
 
@@ -156,7 +175,12 @@ Sam lokalny wybór czatu nie gwarantuje lokalności tych zadań.
   zapisuje `gemini-3-flash-preview`, czyli bezpośrednie Gemini. Rozpoznawany
   zapis w profilu ma pierwszeństwo. Przy jego braku lub nieznanym modelu
   kod używa `openrouter/google/gemini-3-flash-preview`.
-- **Tytuły.** Na `8516526` obecność klucza Gemini powoduje wybór
+- **Tytuły.** Gdy [obsługa tytułu czatu](https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/backend/src/routes/chat.ts#L406-L447)
+  rozpozna rozmowę Ollama albo brama zablokuje wyjście, tytuł powstaje
+  z pierwszych 60 znaków wiadomości. W schemacie `8516526` brakuje
+  `chat_messages.model`, więc bez ID w żądaniu nie można polegać na
+  rozpoznaniu Ollama z historii. Przy wyborze modelu pomocniczego
+  obecność klucza Gemini powoduje wybór
   `openrouter/google/gemini-3-flash-preview`, wymagającego klucza OpenRouter.
   Bez klucza Gemini kod sprawdza kolejno OpenAI (`gpt-5.4-nano`) i Claude
   (`claude-haiku-5-5`). Bez tych trzech kluczy wraca do modelu OpenRouter.

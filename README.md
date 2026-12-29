@@ -13,6 +13,10 @@ usług i nie zmienia bazy danych.
 > i odrzucenie zapisu osobistego klucza OpenRouter. Przed uruchomieniem
 > sprawdź [warunki po stronie bazy](docs/runtime.md#kontrola-supabase)
 > oraz [wyniki dwóch prób](docs/reports/10-supabase.md).
+> Przed pierwszą wiadomością poczekaj na odczyt profilu i potwierdź model.
+> [Próba opóźnionego profilu](docs/reports/11-pierwsza-wiadomosc.md)
+> wykazała, że formularz może wcześniej podać ID OpenRouter mimo wyboru
+> własnego modelu lokalnego.
 
 - **Uruchomienie z samych obrazów** opisuje [instrukcja runtime](docs/runtime.md).
   Przygotuj prywatny plik `.env` według [szablonu](.env.example). Bazy

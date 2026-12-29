@@ -2,7 +2,7 @@
 id: doc-001
 title: Plan budowy i wydawania
 created_date: '2026-12-28T21:59:35Z'
-updated_date: '2026-12-29T01:04:40Z'
+updated_date: '2026-12-29T02:03:33Z'
 ---
 # Plan wydawania obrazów Patron
 
@@ -42,6 +42,11 @@ dołączamy instalacji baz, kodu wdrożeniowego, operatora ani updatera.
 5. **Dodatkowe próby usług.** PB-020 i PB-021. W odizolowanych kontenerach
    przetestuj rzeczywiste MinIO oraz Auth i PostgREST z pustą testową bazą.
    Nie sięgaj do danych operatora. Zachowaj dowody i usuń środowisko prób.
+
+6. **Kontrola po publikacji.** PB-022 i PB-023. Zbadaj pierwszą wiadomość
+   przed odpowiedzią profilu, po jego błędzie i po prawidłowym odczycie.
+   Potwierdź odrębnie rzeczywisty przebieg z harmonogramu na GitHub
+   oraz jego zgodność z manifestem. Zapisz wyniki bez wdrażania usług.
 
 ## Reguły wykonania
 
