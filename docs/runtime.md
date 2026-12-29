@@ -36,8 +36,10 @@ Chroń również wynik pełnego `docker compose config` i logi usług.
 ## Usługi i dane
 
 [Compose](../compose.yaml) wiąże porty wyłącznie z 127.0.0.1.
-Frontend używa 3100, backend 3101, a Envoy dla Auth, PostgREST i Studio
-8800. Panel Studio chronią `DASHBOARD_USERNAME` i `DASHBOARD_PASSWORD`.
+Frontend używa 3100, a bezpośredni port backendu to 3101.
+Na porcie 8800 działa Nginx. Przekazuje ścieżki pod `/backend/` do
+Patrona po zdjęciu prefiksu, a pozostałe do Envoy dla Auth, PostgREST
+i Studio. Proxy przekazuje strumienie SSE bez buforowania. Panel Studio chronią `DASHBOARD_USERNAME` i `DASHBOARD_PASSWORD`.
 Baza, MinIO i Meta są dostępne w sieci Compose. Do zatrzymania bez usuwania
 danych służy `docker compose -p patron-dev stop`. Ponowny start wykonaj
 przez launcher.
@@ -60,8 +62,11 @@ przez launcher.
   z konfiguracji runtime. Azure dostaje obraz strony przed pseudonimizacją.
   Tesseract z językami polskim i angielskim jest zapasowym silnikiem OCR.
 - Next wbudowuje trzy wartości publiczne przy budowie. CSP dopuszcza
-  połączenia do originu interfejsu i API. Wystaw publiczny Supabase pod
-  jednym z tych originów. Przy prefiksie API usuń prefiks w reverse proxy.
+  połączenia do originu interfejsu i API. W tej konfiguracji użyj tego samego originu dla
+  Supabase oraz API z prefiksem `/backend`. Przy wydaniu HTTPS zapewnij
+  zakończenie TLS przed portem 8800 oraz osobny adres interfejsu
+  wskazujący na 3100. Ogranicz dostęp do portu administracyjnego.
+  Skrypt sprawdza obecność wszystkich trzech wartości w zasobach Next.
   Nigdy nie umieszczaj klucza service role w zmiennej `NEXT_PUBLIC_*`.
 
 ## Próby w repozytorium
@@ -69,8 +74,18 @@ przez launcher.
 `node runtime/up.mjs --local` służy do sprawdzania zbudowanej lokalnie
 pary `patron-backend:latest` i `patron-frontend:latest`. Używa projektu
 `patron-local` i oddzielnego pliku `.work/local/.env`. W tym trybie
-sprawdzaj konfigurację z [launchera](../runtime/up.mjs). Wynik nie
-potwierdza publikacji w Hub.
+[launcher](../runtime/up.mjs) wymaga publicznej konfiguracji użytej
+przy budowaniu lokalnej pary. Polecenia budowy po przygotowaniu repozytorium
+
+```bash
+export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:8800
+export NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8800/backend
+export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=sb_publishable_patron_local_e2e
+bash tools/build.sh
+node runtime/up.mjs --local
+```
+
+Wynik lokalny nie potwierdza publikacji w Hub.
 
 Opcja `--e2e` wybiera osobny projekt `patron-e2e` i plik `.work/e2e/.env`.
 Sekrety testowe podaje się w środowisku procesu. `E2E_OPENROUTER_API_KEY`
@@ -220,7 +235,11 @@ zgodność adresu z regułami przetwarzania danych.
 Na 8516526 sześć serwerów rejestruje 22 narzędzia bez udziału operatora.
 W samodzielnym Compose [konfigurator](../runtime/connectors.mjs) włącza
 Repertorium w czacie przez API edycji PL. Patron pobiera klucz instalacji.
-Przy ponownym starcie aktywne ustawienie pozostaje bez zmian. Do czatu
+Przy ponownym starcie aktywne ustawienie pozostaje bez zmian.
+Gdy Repertorium wyczerpie limit wydawania kluczy dla adresu IP,
+uruchomienie zwraca błąd HTTP 429 i czas oczekiwania z Retry-After.
+Pozostaw wolumeny i powtórz polecenie startu po wskazanym czasie.
+Usługi mogą już działać, ale odbiór wymaga wszystkich ośmiu konektorów. Do czatu
 wchodzą wyłącznie search_law, get_document, get_citations i trace_history.
 
 Po skanie oba konektory wymagają human_review. eu-sparql zgłasza pole

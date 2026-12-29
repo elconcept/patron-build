@@ -128,7 +128,6 @@ services:
     depends_on:
       auth: {condition: service_healthy}
       rest: {condition: service_healthy}
-    ports: ['127.0.0.1:${SUPABASE_PORT:-8800}:8000']
     entrypoint: [/bin/sh, /docker-entrypoint.sh]
     command: [--concurrency, '2']
     dns_opt: ['ndots:1']
@@ -151,6 +150,22 @@ services:
     healthcheck:
       <<: *health
       test: [CMD-SHELL, "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'"]
+
+  web-gw:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    entrypoint: [nginx, -g, 'daemon off;']
+    user: nginx
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    volumes: [./runtime/gateway/nginx.conf:/etc/nginx/nginx.conf:ro]
+    depends_on:
+      api-gw: {condition: service_healthy}
+      backend: {condition: service_healthy}
+    ports: ['127.0.0.1:${SUPABASE_PORT:-8800}:8080']
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/backend/health']
 
   minio:
     build: ./runtime/storage

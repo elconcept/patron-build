@@ -1,20 +1,22 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { edition } from '../tools/edition.mjs';
 import { recipe } from '../tools/guard.mjs';
 import { publicConfig } from '../tools/public-config.mjs';
 import { expectedPair, readReceipt } from '../tools/receipt.mjs';
-import { readSources } from '../tools/sources.mjs';
+import { connectors, readSources } from '../tools/sources.mjs';
 import { ensureConfig } from './config.mjs';
 import { materialize } from './db/inputs.mjs';
+import { accounts } from './accounts.mjs';
+import { setupConnectors } from './connectors.mjs';
 
 const localPair = { PATRON_BACKEND_IMAGE:'patron-backend:latest', PATRON_FRONTEND_IMAGE:'patron-frontend:latest' };
 const localWeb = {
   NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:8800',
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY:'sb_publishable_patron_local_e2e',
-  NEXT_PUBLIC_API_BASE_URL:'http://127.0.0.1:3101',
+  NEXT_PUBLIC_API_BASE_URL:'http://127.0.0.1:8800/backend',
 };
 const model = 'openrouter/openrouter/free';
 const minio = 'patron-build-minio:2025-10-15';
@@ -54,9 +56,9 @@ export function stackEnvironment(config, host, e2e) {
 
 // Give Compose the validated private file and only the explicitly selected host values.
 // The error object from Docker may include interpolated values and must stay private.
-function docker(args, env) {
+function docker(args, env, input) {
   try {
-    return execFileSync('docker',args,{env,encoding:'utf8',stdio:['ignore','pipe','pipe'],
+    return execFileSync('docker',args,{env,encoding:'utf8',input,stdio:'pipe',
       maxBuffer:16 * 1024 * 1024,timeout:1200000});
   } catch {
     throw new Error('Docker operation failed');
@@ -92,12 +94,70 @@ export function stack({local=false,e2e=false,host=process.env,
   }
   if (config.PATRON_INPUTS !== inputs) throw new Error('Invalid private inputs directory');
   const env = stackEnvironment(config,host,e2e);
-  const compose = (...args) => docker(['compose','--project-name',project,'--env-file',file,
-    '--file','compose.yaml',...(e2e ? ['--profile','e2e'] : []),...args],env);
-  return {compose, config, inputs, env, local, project, e2e, images};
+  const command = ['compose','--project-name',project,'--env-file',file,
+    '--file','compose.yaml',...(e2e ? ['--profile','e2e'] : [])];
+  const compose = (...args) => docker([...command,...args],env);
+  const pipe = (input,...args) => docker([...command,...args],env,input);
+  return {compose, pipe, config, inputs, env, local, project, e2e, images};
 }
 
-export async function up(instance) {
+export function restartBackend({compose}) {
+  compose('restart','--no-deps','backend');
+  compose('up','--detach','--wait','--wait-timeout','120','--no-build','--no-deps','--no-recreate','backend');
+}
+
+export async function prepareOperator(instance) {
+  const {config,pipe} = instance;
+  const web = publicConfig(config);
+  if (web.NEXT_PUBLIC_API_BASE_URL !== web.NEXT_PUBLIC_SUPABASE_URL + '/backend') {
+    throw new Error('Expected shared origin with /backend');
+  }
+  pipe(JSON.stringify(web),'exec','-T','frontend','node','-e',readFileSync('runtime/gateway/web.cjs','utf8'));
+  console.log('Verified public settings in Next assets');
+  const {operator,api} = accounts(config);
+  const {token} = await operator();
+  const request = api(token);
+  const call = async (path,body) => {
+    const result = await request(path,body ? 'POST' : 'GET',body);
+    if (path === '/connectors/repertorium/chat' && result.status === 429) {
+      const after = result.retryAfter === undefined ? '' : ' Retry after ' + result.retryAfter + 's.';
+      throw new Error('Repertorium issuance HTTP 429.' + after);
+    }
+    if (result.status !== 200 || !result.data) throw new Error('Bootstrap failed at ' + path + ' HTTP ' + result.status);
+    return result.data;
+  };
+  const flags = await call('/api/config/egress');
+  if (flags.us_providers?.allowed !== (config.ALLOW_US_PROVIDERS === 'true')
+    || flags.privileged_cloud?.allowed !== (config.PATRON_ALLOW_PRIVILEGED_CLOUD === 'true')) {
+    throw new Error('Cloud settings mismatch');
+  }
+  if (instance.e2e) {
+    const result = await request('/user/profile','PATCH',{tabularModel:model});
+    if (result.status !== 200 || result.data?.tabularModel !== model) throw new Error('E2E table profile mismatch');
+  }
+  console.log('Verified Studio, operator account and cloud flags');
+  return call;
+}
+
+export async function bootstrap(instance) {
+  const call = await prepareOperator(instance);
+  await setupConnectors(call,() => restartBackend(instance));
+  for (const name of connectors) {
+    if (name === 'eu-sparql') continue;
+    const state = await call('/connectors/' + name + '/gateway');
+    if (!['allowed','audit'].includes(state.gatewayAction)) throw new Error('Unexpected MCP decision');
+  }
+  const list = (await call('/connectors')).connectors;
+  for (const name of [...connectors,'repertorium']) {
+    const item = list.find(entry => entry.name === name);
+    if (!item?.enabled || item.gateway || (name === 'repertorium' && !item.chatTools)) {
+      throw new Error('Inactive connector ' + name);
+    }
+  }
+  console.log('Verified seven bundled connectors and Repertorium');
+}
+
+export async function services(instance) {
   const {compose, inputs, env, local, images} = instance;
   console.log('Checking source inputs and schema');
   const hash = await materialize(inputs);
@@ -113,11 +173,25 @@ export async function up(instance) {
   compose('up','--detach','--wait','--wait-timeout','180','--no-build');
   checkMarker(hash,compose('exec','-T','db','sh','-ec','cat "$PGDATA/.patron-schema"'));
   for (const [service,image] of [['backend',images.PATRON_BACKEND_IMAGE],['frontend',images.PATRON_FRONTEND_IMAGE]]) {
-    const id = compose('ps','-q',service).trim();
-    if (!/^[a-f0-9]{64}$/.test(id) || docker(['inspect','--format','{{.Image}}',id],env) !==
-        docker(['image','inspect','--format','{{.Id}}',image],env)) throw new Error('Running image mismatch');
+    const expected = docker(['image','inspect','--format','{{.Id}}',image],env);
+    const running = () => {
+      const id = compose('ps','-q',service).trim();
+      if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Missing container');
+      return docker(['inspect','--format','{{.Image}}',id],env);
+    };
+    // Compose can reuse a container when only the provenance manifest changed.
+    if (running() !== expected) {
+      console.log('Recreating ' + service + ' to match the selected image');
+      compose('up','--detach','--no-deps','--no-build','--force-recreate','--wait','--wait-timeout','120',service);
+      if (running() !== expected) throw new Error('Running image mismatch');
+    }
   }
   console.log('Database marker and both running images verified');
+}
+
+export async function up(instance) {
+  await services(instance);
+  await bootstrap(instance);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -127,7 +201,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await up(stack({local:flags.includes('--local'),e2e:flags.includes('--e2e')}));
   } catch (error) {
     const reason = /^(No matching release|Configuration differs|Missing private configuration for existing volumes|Missing E2E input|Changed input file|Unexpected database marker|Invalid Hub namespace|Docker operation failed)\b/.exec(error.message);
-    console.error('Compose stopped. ' + (reason?.[1] || 'Check inputs, private configuration and services.'));
+    const limit = /^Repertorium issuance HTTP 429\.( Retry after \d{1,8}s\.)?$/.test(error.message);
+    console.error('Startup incomplete. ' + (limit ? error.message : reason?.[1] || 'Check inputs, private configuration and services.'));
     process.exitCode = 1;
   }
 }

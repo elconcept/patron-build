@@ -13,7 +13,9 @@ async function json(url, headers={}, method='GET', body) {
     body:body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => null);
-  return {status:response.status,data};
+  const retry = response.headers.get('retry-after');
+  const retryAfter = /^\d{1,8}$/.test(retry ?? '') ? Number(retry) : undefined;
+  return {status:response.status,data,retryAfter};
 }
 
 function requireStatus(response, status, stage) {

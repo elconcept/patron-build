@@ -2,7 +2,7 @@
 id: doc-002
 title: Plan Compose i E2E
 created_date: '2026-12-29T14:57:51Z'
-updated_date: '2026-12-29T15:58:35Z'
+updated_date: '2026-12-29T19:10:53Z'
 ---
 # Uruchomienie Patron z obrazów i sprawdzenie funkcji
 
@@ -28,7 +28,7 @@ decyzje o wyjątkach i zapis w Git pozostają poza zakresem subagentów.
    wersje, modele, biblioteki i wykonanie OCR oraz wektory w trybie Supabase.
    Rozróżnij obecność kodu, plików modelu i rzeczywiste użycie przy odczycie.
    Potwierdź sposób rejestracji Repertorium oraz katalog narzędzi i umiejętności.
-2. **Samodzielny Compose dev.** PB-030–035 i PB-048–050. Oddziel generowanie konfiguracji,
+2. **Samodzielny Compose dev.** PB-030–035, PB-048–050 i PB-054. Oddziel generowanie konfiguracji,
    inicjalizację nowej bazy, kontrolę dostępu, prywatny bucket i przygotowanie
    kont od budowy obrazów. Zbadaj ponowny start bez zmiany haseł i danych.
    Wymagaj spójności trzech publicznych parametrów Next z wydaniem.
@@ -36,7 +36,11 @@ decyzje o wyjątkach i zapis w Git pozostają poza zakresem subagentów.
    indeks serwerowy w Postgresie. Sprawdź dołączone wagi E5 offline, główny
    OCR Azure na syntetycznej stronie i zapasowy Tesseract bez sieci.
    Wprowadzaj odstępstwa wyłącznie po zgodzie na ich dokładny zakres.
-3. **Przebieg funkcjonalny.** PB-036–043. Potwierdź rzeczywiste logowanie,
+   PB-054 potwierdza wspólny adres dla Auth i API, trzy parametry Next
+   i konto Operatora. Pozwala rozpocząć PB-036 także podczas oczekiwania
+   na wydanie klucza Repertorium. PB-035 i PB-040 pozostają obowiązkowe
+   dla pełnego odbioru. PB-052 obejmuje kontrolę miejsca podczas budowy.
+3. **Przebieg funkcjonalny.** PB-036–043 i PB-053. Potwierdź rzeczywiste logowanie,
    zapis sprawy, odczyt skanu bez warstwy tekstowej, osadzenie i trafienie
    semantyczne. Sprawdź czat, akta, każdą umiejętność, MCP i dwa różne
    dokumenty DOCX przed edycją i po niej. Użyj modelu openrouter/free. Wymagaj dowodu działania, nie wystarcza lista narzędzi.

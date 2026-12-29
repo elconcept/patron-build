@@ -4,13 +4,13 @@ title: Sprawdź sesję web i utworzenie sprawy
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:12Z'
-updated_date: '2026-12-29T15:52:50Z'
+updated_date: '2026-12-29T19:08:24Z'
 field_updated_at:
-  content: '2026-12-29T15:52:50.379Z'
+  content: '2026-12-29T19:08:24.547Z'
 labels: []
 milestone: m-6
 dependencies:
-  - PB-035
+  - PB-054
 references:
   - UPSTREAM-EXCEPTIONS.md
 documentation:
