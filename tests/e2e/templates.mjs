@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { accounts, loopback } from '../../runtime/accounts.mjs';
+import { origins } from './origin.mjs';
+import { accounts } from '../../runtime/accounts.mjs';
 import { waitForCapacity } from './web.mjs';
 
 const expected = [
@@ -29,15 +30,7 @@ export function templates(source = readFileSync(
 }
 
 export async function verifyTemplates(page, config, token) {
-  const ui = loopback(config.FRONTEND_PORT || '3100');
-  const services = loopback(config.SUPABASE_PORT || '8800');
-  if (
-    config.FRONTEND_URL !== ui ||
-    config.NEXT_PUBLIC_SUPABASE_URL !== services ||
-    config.NEXT_PUBLIC_API_BASE_URL !== services + '/backend'
-  ) {
-    throw new Error('Expected isolated test origins');
-  }
+  const {ui,services} = origins(config);
   const api = accounts(config).api(token);
   const profile = await api('/user/profile');
   assert.equal(profile.status, 200, 'Browser access token rejected by /user/profile');
@@ -115,7 +108,7 @@ export async function verifyTemplates(page, config, token) {
       const [created] = await Promise.all([
         page.waitForResponse((response) =>
           response.request().method() === 'POST' &&
-            new URL(response.url()).pathname === '/backend/tabular-review',
+            response.url() === services + '/backend/tabular-review',
         ),
         modal.getByRole('button', { name: 'Create', exact: true }).click(),
       ]);

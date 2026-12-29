@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { accounts, loopback } from '../../runtime/accounts.mjs';
+import { browserNetwork, origins } from './origin.mjs';
 import { verifyCase } from './cases.mjs';
 
 // Opening the template picker also fetches the details of every existing case.
@@ -24,15 +25,12 @@ export async function waitForCapacity(config,token,minimum,request=fetch,sleep=d
 }
 
 export async function createCase(config,checkPage) {
-  const ui = loopback(config.FRONTEND_PORT || '3100');
-  const services = loopback(config.SUPABASE_PORT || '8800');
-  if (config.FRONTEND_URL !== ui || config.NEXT_PUBLIC_SUPABASE_URL !== services ||
-      config.NEXT_PUBLIC_API_BASE_URL !== services + '/backend') {
-    throw new Error('Expected isolated test origins');
-  }
-  const browser = await chromium.launch({env:{PATH:process.env.PATH,HOME:process.env.HOME,LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH},headless:true});
-  let stage = 'initialization';
+  const {ui,services} = origins(config);
+  const network = await browserNetwork(config);
+  let browser, stage = 'initialization';
   try {
+    const {PATH,HOME,LD_LIBRARY_PATH} = process.env;
+    browser = await chromium.launch({...network.options,env:{PATH,HOME,LD_LIBRARY_PATH},headless:true});
     const context = await browser.newContext({locale:'pl-PL',serviceWorkers:'block'});
     await context.route('**/*',route => {
       const {origin} = new URL(route.request().url());
@@ -41,7 +39,7 @@ export async function createCase(config,checkPage) {
     const page = await context.newPage();
     page.setDefaultTimeout(25000);
     const response = (method,path) => page.waitForResponse(r =>
-      r.request().method() === method && new URL(r.url()).pathname === path);
+      r.request().method() === method && new URL(r.url()).origin === services && new URL(r.url()).pathname === path);
     stage = 'login form';
     await page.goto(ui + '/login');
     await page.locator('#email').fill(config.PATRON_ADMIN_EMAIL);
@@ -94,5 +92,7 @@ export async function createCase(config,checkPage) {
   } catch {
     // Playwright errors can include credentials passed to fill(), or DOM contents.
     throw new Error('Browser check failed while ' + stage);
-  } finally { await browser.close(); }
+  } finally {
+    try { await browser?.close(); } finally { await network.close(); }
+  }
 }
