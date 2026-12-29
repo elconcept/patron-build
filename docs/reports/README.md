@@ -47,6 +47,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [35](35-docx.md) | 2026-12-29 | PB-042 · Generowanie, rewizja DOCX i akceptacja w Patronie |
 | [36](36-skille.md) | 2026-12-29 | PB-055 · Recenzent, adwokat i redakcja w jednym wywołaniu |
 | [37](37-tabele.md) | 2026-12-29 | PB-056 · Dwie umowy najmu, osiem wartości oraz tabela na skanie |
+| [38](38-workflow.md) | 2026-12-29 | PB-057 · Cztery instrukcje asystenta z obrazu i cztery wywołania w czacie |
 
 ## Jak sprawdzić historię
 
