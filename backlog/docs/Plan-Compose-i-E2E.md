@@ -2,7 +2,7 @@
 id: doc-002
 title: Plan Compose i E2E
 created_date: '2026-12-29T14:57:51Z'
-updated_date: '2026-12-29T20:45:43Z'
+updated_date: '2026-12-29T22:00:29Z'
 ---
 # Uruchomienie Patron z obrazów i sprawdzenie funkcji
 
@@ -51,6 +51,13 @@ decyzje o wyjątkach i zapis w Git pozostają poza zakresem subagentów.
    asystenta, PB-058 wszystkie szablony tabel w przeglądarce i API.
    PB-042 porównuje pierwotny DOCX oraz rewizję przed i po akceptacji.
    PB-041 sprawdza orzecznictwo z SAOS oraz kompletność tych scenariuszy.
+   PB-063 sprawdza sześć publicznych odczytów, PB-040 rozszerza je
+   o oba serwery zatwierdzone przez Operatora. PB-059 obejmuje sumą
+   Compose i runtime. PB-060 odtwarza origin HTTPS wewnątrz testu.
+   PB-061 rozdziela wersje od promocji. PB-062 uruchamia scenariusze
+   w jednym izolowanym projekcie. PB-043 potwierdza pełny przebieg
+   i dowód z GitHub Actions dla dokładnej pary z Docker Hub. Brak dowodu
+   zatrzymuje promocję i zapis manifestu.
 4. **Dostęp do modeli.** PB-044–047. Porównaj źródła benchmarków prawnych
    z rzeczywistym katalogiem i kontekstem. Dopiero po pełnym sukcesie PB-043
    włącz jednorazowy dostęp Tailscale, odrębną tożsamość klienta i reguły

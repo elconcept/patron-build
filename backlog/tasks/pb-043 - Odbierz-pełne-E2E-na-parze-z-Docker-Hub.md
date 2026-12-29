@@ -4,9 +4,9 @@ title: Odbierz pełne E2E na parze z Docker Hub
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:13Z'
-updated_date: '2026-12-29T19:08:24Z'
+updated_date: '2026-12-29T22:00:28Z'
 field_updated_at:
-  content: '2026-12-29T19:08:24.756Z'
+  content: '2026-12-29T22:00:28.840Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -15,6 +15,8 @@ dependencies:
   - PB-041
   - PB-042
   - PB-035
+  - PB-061
+  - PB-062
 references:
   - UPSTREAM-EXCEPTIONS.md
 documentation:
@@ -28,7 +30,7 @@ workflow_history:
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-tests/e2e/run.mjs, .github/workflows, tools/guard.mjs, tests/workflow.test.mjs, docs/publishing.md, docs/reports. Tylko zatwierdzony main i syntetyczne dane.
+tests/e2e/run.mjs, .github/workflows/patron.yml, tools/{guard,receipt}.mjs, tools/publish.sh, tests/{receipt,publish,workflow}.test.mjs, docs/publishing.md, docs/runtime.md, docs/reports. Wymagaj kompletnego odbioru E2E po digestach w Actions na zatwierdzonym main i danych syntetycznych. Sprawdź wydanie oraz bezpieczne ponowienie.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

@@ -49,6 +49,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [37](37-tabele.md) | 2026-12-29 | PB-056 · Dwie umowy najmu, osiem wartości oraz tabela na skanie |
 | [38](38-workflow.md) | 2026-12-29 | PB-057 · Cztery instrukcje asystenta z obrazu i cztery wywołania w czacie |
 | [39](39-modele.md) | 2026-12-29 | PB-044 · Modele do akt, publiczne wyniki i kolejność pul |
+| [40](40-plan-odbioru.md) | 2026-12-29 | PB-040, PB-043, PB-059–063 · Osobne kryteria odbioru z Hub |
 
 ## Jak sprawdzić historię
 

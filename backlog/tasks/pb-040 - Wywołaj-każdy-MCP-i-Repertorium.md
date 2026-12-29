@@ -4,11 +4,15 @@ title: Wywołaj każdy MCP i Repertorium
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:13Z'
+updated_date: '2026-12-29T22:00:28Z'
+field_updated_at:
+  content: '2026-12-29T22:00:28.571Z'
 labels: []
 milestone: m-6
 dependencies:
   - PB-035
   - PB-038
+  - PB-063
 references:
   - UPSTREAM-EXCEPTIONS.md
 documentation:
@@ -22,7 +26,7 @@ workflow_history:
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-tests/e2e/mcp.mjs, docs/reports. Sprawdź operacje tylko do odczytu na danych publicznych.
+tests/e2e/mcp.mjs, tests/e2e/reads.cjs, tests/reads.test.mjs, docs/reports. Sprawdź operacje tylko do odczytu na danych publicznych ośmiu rzeczywistych konektorów.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
