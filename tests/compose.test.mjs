@@ -260,3 +260,13 @@ test('bucket bootstrap rejects anonymous 200 response and still cleans up', asyn
   assert.match(result.logs.join('\n'), /failed at anonymous/);
   assert.ok(result.calls.some(c => c.kind === 'DeleteObject'));
 });
+
+test('backend keeps its own healthcheck and the gateway does not exhaust the shared request limit', t => {
+  const {services} = compose(t);
+  const dockerfile = readFileSync('patron/backend/Dockerfile','utf8');
+  assert.match(dockerfile,/HEALTHCHECK --interval=30s [^\n]+\n\s*CMD curl.*\/health/);
+  assert.equal(services.backend.healthcheck,undefined);
+  assert.equal(services['web-gw'].healthcheck.interval,'30s');
+  assert.ok(services['web-gw'].healthcheck.test.some(arg => arg.endsWith('/backend/health')));
+  assert.ok(!Object.keys(services.backend.environment).some(key => key.startsWith('RATE_LIMIT_')));
+});

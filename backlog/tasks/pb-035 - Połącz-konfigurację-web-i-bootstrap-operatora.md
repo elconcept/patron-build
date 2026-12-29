@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@coordinator'
 created_date: '2026-12-29T15:05:12Z'
-updated_date: '2026-12-29T19:08:24Z'
+updated_date: '2026-12-29T23:28:08Z'
 field_updated_at:
   status: '2026-12-29T18:53:04.525Z'
   assignee: '2026-12-29T18:53:04.525Z'
-  content: '2026-12-29T19:08:24.308Z'
+  content: '2026-12-29T23:28:08.173Z'
 labels: []
 milestone: m-5
 dependencies:
@@ -32,7 +32,7 @@ workflow_history:
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-runtime/up.mjs, runtime/accounts.mjs (odczyt Retry-After), runtime/gateway, compose.yaml, docs/runtime.md, tests/e2e/bootstrap.mjs, docs/reports. Wspólny start i kontrola decyzji Operatora.
+runtime/up.mjs, runtime/accounts.mjs (odczyt Retry-After), runtime/gateway, compose.yaml, docs/runtime.md, tests/e2e/bootstrap.mjs, tests/compose.test.mjs, docs/reports. Wspólny start, kontrola decyzji Operatora i zgodność odstępu sond z Dockerfile.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -50,4 +50,8 @@ runtime/up.mjs, runtime/accounts.mjs (odczyt Retry-After), runtime/gateway, comp
 
 <!-- SECTION:NOTES:BEGIN -->
 Repertorium zwróciło 429 issuance_address_capped. Retry-After prowadzi do 29 grudnia ok. 23:00 UTC. PB-054 weryfikuje samą warstwę WWW i przygotowanie kont. PB-035 pozostaje otwarte do aktywacji i sprawdzenia obu decyzji po restarcie.
+
+Po kilku godzinach zaobserwowano okresowe 429 jednocześnie w obu sondach /health. Przywróć sondę obrazu backendu, ten sam interwał bramy i sprawdź stan po pełnym oknie limitera.
+
+29 XII o 23:00 UTC Patron ponownie otrzymał 429 Repertorium z Retry-After 86385 s. Kolejna próba tej instalacji najwcześniej 30 XII o 23:00 UTC. Po 28 minutach z sondami 30 s brama i backend zdrowe, ostatnie 5 + 5 pomiarów poprawne. Raport 45.
 <!-- SECTION:NOTES:END -->

@@ -54,6 +54,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [42](42-orzeczenie.md) | 2026-12-29 | PB-041 · Cytat z wyroku SN i odwzorowanie prób smoke:surfaces |
 | [43](43-receptura-compose.md) | 2026-12-29 | PB-059 · Ochrona Compose i skryptów runtime w Actions |
 | [44](44-https.md) | 2026-12-29 | PB-060 · HTTPS w Chromium na lokalnej bramie i sprzątanie po budowie |
+| [45](45-sondy-compose.md) | 2026-12-29 | Sondy backendu i bramy po pełnym oknie limitu, osobne 429 Repertorium |
 
 ## Jak sprawdzić historię
 

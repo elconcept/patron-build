@@ -165,6 +165,8 @@ services:
     ports: ['127.0.0.1:${SUPABASE_PORT:-8800}:8080']
     healthcheck:
       <<: *health
+      # Both probes share Patron's rate limiter. Match the backend Dockerfile.
+      interval: 30s
       test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/backend/health']
 
   minio:
@@ -238,8 +240,6 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       PATRON_MODELS: ${PATRON_MODELS:-}
       PATRON_DEFAULT_MODEL: ${PATRON_DEFAULT_MODEL:-}
-    healthcheck:
-      <<: *health
 
   frontend:
     image: ${PATRON_FRONTEND_IMAGE:?}

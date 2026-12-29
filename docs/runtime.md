@@ -44,6 +44,12 @@ Baza, MinIO i Meta są dostępne w sieci Compose. Do zatrzymania bez usuwania
 danych służy `docker compose -p patron-dev stop`. Ponowny start wykonaj
 przez launcher.
 
+Backend korzysta z sondy `/health` wbudowanej w obraz. Brama WWW pyta
+o ten sam zasób przez `/backend/health`. Obie sondy mają odstęp 30 sekund.
+Przy wspólnym limicie 300 żądań w 15 minut zużywają razem około 60.
+Przy diagnozie HTTP 429 sprawdź źródło odpowiedzi i nagłówki limitu.
+Osobny limit wydawania klucza Repertorium opisano w sekcji o MCP.
+
 - [Wejścia Supabase](../runtime/db/inputs.mjs) mają ustaloną rewizję
   i sumy SHA-256. Podczas inicjalizacji pustego wolumenu PG17 wykonuje
   sprawdzony kod schematu w jednej transakcji. Healthcheck i launcher
