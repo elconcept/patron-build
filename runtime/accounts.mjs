@@ -9,7 +9,9 @@ export function loopback(port) {
 async function json(url, headers={}, method='GET', body) {
   const response = await fetch(url,{
     method, redirect:'error', signal:AbortSignal.timeout(90000),
-    headers:{...headers,...(body === undefined ? {} : {'content-type':'application/json'})},
+    // Compose can restart a service synchronously between two calls. Never
+    // reuse a socket from the previous process or retry a state-changing call.
+    headers:{...headers,connection:'close',...(body === undefined ? {} : {'content-type':'application/json'})},
     body:body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => null);
