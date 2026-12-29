@@ -42,6 +42,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [30](30-konta.md) | 2026-12-29 | PB-033. Supabase Studio, Operator, sesje i cztery klucze |
 | [31](31-brama-www.md) | 2026-12-29 | PB-054 i PB-035. Wspólny adres dla Auth i API, oczekiwanie na Repertorium |
 | [32](32-sesja-sprawa.md) | 2026-12-29 | PB-036. Chromium, logowanie i zgodność nowej sprawy z API |
+| [33](33-skan-i-wektor.md) | 2026-12-29 | PB-037 · PDF bez tekstu, OCR Azure i wyszukanie parafrazy po restarcie |
 
 ## Jak sprawdzić historię
 
