@@ -1,13 +1,13 @@
 ---
 id: PB-015
 title: Potwierdź wydanie dev w rejestrze
-status: To Do
+status: In Progress
 assignee:
   - '@coordinator'
 created_date: '2026-12-28T21:59:37Z'
-updated_date: '2026-12-29T00:44:05Z'
+updated_date: '2026-12-29T00:49:59Z'
 field_updated_at:
-  status: '2026-12-29T00:07:04.474Z'
+  status: '2026-12-29T00:49:59.672Z'
   assignee: '2026-12-29T00:01:18.437Z'
   content: '2026-12-29T00:44:05.616Z'
 labels: []
@@ -32,6 +32,9 @@ workflow_history:
   - at: '2026-12-29T00:07:04Z'
     from: In Progress
     status: To Do
+  - at: '2026-12-29T00:49:59Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
