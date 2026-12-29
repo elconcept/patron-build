@@ -119,9 +119,12 @@ w publicznym repozytorium. W razie potrzeby włącz go ponownie w Actions.
   Przeliczenie sumy nie jest zgodą na odstępstwo.
 
 ```bash
-git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum
+git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests runtime compose.yaml changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum
 ```
 
+Suma obejmuje też uruchomienie usług z `compose.yaml`, wszystkie skrypty
+`runtime/`, testy i rejestr zgód. Zmiana któregokolwiek z tych plików
+wymaga ponownego przeglądu przed uruchomieniem kodu.
 Wskaźnik submodułu, plik ośmiu SHA i manifest wydania zmieniają się
 automatycznie poza tą sumą. Kontrola chroni przed niezamierzonymi edycjami. Nie zastępuje
 kontroli dostępu do GitHub. Administrator i osoba mogąca dowolnie zmieniać

@@ -97,7 +97,9 @@ test('external approval fingerprint distinguishes build logic from moving inputs
   commit();
   assert.notEqual(first, fingerprint());
   for (const name of ['package.json','.github/workflows/patron.yml','tools/publish.sh',
-    'tools/build.sh','tools/guard.mjs','changes/models.patch','UPSTREAM-EXCEPTIONS.md']) {
+    'tools/build.sh','tools/guard.mjs','changes/models.patch','UPSTREAM-EXCEPTIONS.md',
+    'runtime/up.mjs','runtime/db/initialize.sh','runtime/db/inputs.mjs',
+    'runtime/gateway/nginx.conf','compose.yaml']) {
     const before = fingerprint();
     const file = join(dir,name);
     mkdirSync(dirname(file), {recursive:true});

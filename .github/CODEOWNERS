@@ -7,3 +7,11 @@
 /tools/ @elconcept
 /changes/ @elconcept
 /policy/ @elconcept
+/runtime/ @elconcept
+/compose.yaml @elconcept
+/tests/ @elconcept
+/package.json @elconcept
+/package-lock.json @elconcept
+/.gitattributes @elconcept
+/sources.lock.json @elconcept
+/release.json @elconcept

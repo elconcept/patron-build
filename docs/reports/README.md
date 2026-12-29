@@ -52,6 +52,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [40](40-plan-odbioru.md) | 2026-12-29 | PB-040, PB-043, PB-059–063 · Osobne kryteria odbioru z Hub |
 | [41](41-szablony.md) | 2026-12-29 | PB-058 · 11 tabel z interfejsu, 166 kolumn i kontrola limitu |
 | [42](42-orzeczenie.md) | 2026-12-29 | PB-041 · Cytat z wyroku SN i odwzorowanie prób smoke:surfaces |
+| [43](43-receptura-compose.md) | 2026-12-29 | PB-059 · Ochrona Compose i skryptów runtime w Actions |
 
 ## Jak sprawdzić historię
 

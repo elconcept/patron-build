@@ -28,7 +28,7 @@ const list = text => text.split('\0').filter(Boolean);
 export function recipe() {
   // The trusted workflow independently computes this before running repository code.
   return hash(git('.', ['ls-tree', '-rz', 'HEAD', '--', '.github/workflows', '.gitmodules',
-    'tools', 'tests', 'changes', 'policy', 'UPSTREAM-EXCEPTIONS.md', 'AGENTS.md',
+    'tools', 'tests', 'runtime', 'compose.yaml', 'changes', 'policy', 'UPSTREAM-EXCEPTIONS.md', 'AGENTS.md',
     'package.json', 'package-lock.json', '.gitattributes']));
 }
 

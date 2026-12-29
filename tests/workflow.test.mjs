@@ -87,7 +87,7 @@ test('approval checked before sync, version checked before promotion, no release
 
 test('PRs must pass the same external approval check before repository code executes', () => {
   const verify = job('verify');
-  const hash = "git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1";
+  const hash = "git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests runtime compose.yaml changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1";
   assert.ok(job('sync').includes(hash));
   assert.ok(verify.includes(hash));
   assert.ok(verify.includes('vars.PATRON_APPROVED_RECIPE'));
@@ -95,4 +95,13 @@ test('PRs must pass the same external approval check before repository code exec
   assert.ok(verify.indexOf(hash) < verify.indexOf('git submodule update'));
   assert.ok(verify.includes('[[ "$actual" == "$APPROVED" ]]'));
   assert.ok(!workflow.includes('pull_request_target'));
+});
+
+test('push of runtime or compose.yaml triggers verification and stays owner-reviewed', () => {
+  const pushPaths = workflow.split('\n  push:\n')[1].split('\npermissions:')[0];
+  assert.match(pushPaths, /- runtime\/\*\*/);
+  assert.match(pushPaths, /- compose\.yaml/);
+  const codeowners = readFileSync('.github/CODEOWNERS', 'utf8');
+  assert.match(codeowners, /^\/runtime\/ @elconcept$/m);
+  assert.match(codeowners, /^\/compose\.yaml @elconcept$/m);
 });

@@ -16,6 +16,8 @@ on:
       - sources.lock.json
       - tools/**
       - tests/**
+      - runtime/**
+      - compose.yaml
       - changes/**
       - policy/**
       - UPSTREAM-EXCEPTIONS.md
@@ -52,7 +54,7 @@ jobs:
         env:
           APPROVED: ${{ vars.PATRON_APPROVED_RECIPE }}
         run: |
-          actual=$(git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1)
+          actual=$(git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests runtime compose.yaml changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1)
           if [[ "$actual" != "$APPROVED" ]]; then
             echo '::error::HARDGATE requires a review of the recipe and user approval for every upstream deviation.'
             exit 1
@@ -106,7 +108,7 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Verify the exact scope of the four upstream exceptions
+      - name: Verify the exact scope of the approved upstream exceptions
         run: node tools/guard.mjs
       - name: Identify the image pair
         id: version
@@ -168,7 +170,7 @@ jobs:
         env:
           APPROVED: ${{ vars.PATRON_APPROVED_RECIPE }}
         run: |
-          actual=$(git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1)
+          actual=$(git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests runtime compose.yaml changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1)
           [[ "$actual" == "$APPROVED" ]] || { echo '::error::HARDGATE unreviewed recipe'; exit 1; }
       - name: Run repository tests without registry or deployment credentials
         run: |
