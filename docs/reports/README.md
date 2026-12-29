@@ -45,6 +45,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [33](33-skan-i-wektor.md) | 2026-12-29 | PB-037 · PDF bez tekstu, OCR Azure i wyszukanie parafrazy po restarcie |
 | [34](34-czat-i-akta.md) | 2026-12-29 | PB-039 · OpenRouter, czat ogólny i zweryfikowany cytat z akt |
 | [35](35-docx.md) | 2026-12-29 | PB-042 · Generowanie, rewizja DOCX i akceptacja w Patronie |
+| [36](36-skille.md) | 2026-12-29 | PB-055 · Recenzent, adwokat i redakcja w jednym wywołaniu |
 
 ## Jak sprawdzić historię
 

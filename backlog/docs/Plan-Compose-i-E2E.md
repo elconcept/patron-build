@@ -2,7 +2,7 @@
 id: doc-002
 title: Plan Compose i E2E
 created_date: '2026-12-29T14:57:51Z'
-updated_date: '2026-12-29T19:10:53Z'
+updated_date: '2026-12-29T20:45:43Z'
 ---
 # Uruchomienie Patron z obrazów i sprawdzenie funkcji
 
@@ -40,12 +40,17 @@ decyzje o wyjątkach i zapis w Git pozostają poza zakresem subagentów.
    i konto Operatora. Pozwala rozpocząć PB-036 także podczas oczekiwania
    na wydanie klucza Repertorium. PB-035 i PB-040 pozostają obowiązkowe
    dla pełnego odbioru. PB-052 obejmuje kontrolę miejsca podczas budowy.
-3. **Przebieg funkcjonalny.** PB-036–043 i PB-053. Potwierdź rzeczywiste logowanie,
+3. **Przebieg funkcjonalny.** PB-036–043, PB-053 i PB-055–058. Potwierdź rzeczywiste logowanie,
    zapis sprawy, odczyt skanu bez warstwy tekstowej, osadzenie i trafienie
    semantyczne. Sprawdź czat, akta, każdą umiejętność, MCP i dwa różne
    dokumenty DOCX przed edycją i po niej. Użyj modelu openrouter/free. Wymagaj dowodu działania, nie wystarcza lista narzędzi.
    Zapisz identyfikatory źródeł i digesty, wynik każdej próby i powód błędu
    bez treści żądań. Brak wyniku, blokada lub pominięcie zatrzymuje odbiór.
+   PB-055 potwierdza osobny wynik każdego skilla, PB-056 wypełnienie tabeli
+   na dwóch umowach i odczyt skanu, PB-057 działanie czterech przepływów
+   asystenta, PB-058 wszystkie szablony tabel w przeglądarce i API.
+   PB-042 porównuje pierwotny DOCX oraz rewizję przed i po akceptacji.
+   PB-041 sprawdza orzecznictwo z SAOS oraz kompletność tych scenariuszy.
 4. **Dostęp do modeli.** PB-044–047. Porównaj źródła benchmarków prawnych
    z rzeczywistym katalogiem i kontekstem. Dopiero po pełnym sukcesie PB-043
    włącz jednorazowy dostęp Tailscale, odrębną tożsamość klienta i reguły
