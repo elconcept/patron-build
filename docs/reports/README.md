@@ -39,6 +39,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [27](27-indeks-postgresql.md) | 2026-12-29 | PB-050. PostgreSQL, wektory i wyszukiwanie po restarcie |
 | [28](28-compose.md) | 2026-12-29 | PB-032. Samodzielne usługi, świeża baza i prywatny bucket |
 | [29](29-router-e2e.md) | 2026-12-29 | PB-053. Bezpośrednie żądania do openrouter/free |
+| [30](30-konta.md) | 2026-12-29 | PB-033. Supabase Studio, Operator, sesje i cztery klucze |
 
 ## Jak sprawdzić historię
 
