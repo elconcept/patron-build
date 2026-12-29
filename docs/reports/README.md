@@ -23,6 +23,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [11](11-pierwsza-wiadomosc.md) | 2026-12-29 | PB-022. Pierwsza wiadomość przed odczytem profilu i po nim |
 | [12](12-chmura.md) | 2026-12-29 | PB-024. CLIProxyAPI, dwie flagi chmury i 18 prób czatu przez HTTP |
 | [13](13-menu-chmurowe.md) | 2026-12-29 | PB-025. Chmurowa lista bez automatycznego Bielika i testy zgodności wyboru |
+| [14](14-wydanie-chmurowe.md) | 2026-12-29 | PB-026. Para z chmurowym menu, logi publikacji i potwierdzona zgodność digestów |
 
 ## Jak sprawdzić historię
 
