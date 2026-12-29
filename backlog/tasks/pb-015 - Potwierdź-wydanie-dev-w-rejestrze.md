@@ -1,19 +1,21 @@
 ---
 id: PB-015
 title: Potwierdź wydanie dev w rejestrze
-status: In Progress
+status: To Do
 assignee:
   - '@coordinator'
 created_date: '2026-12-28T21:59:37Z'
-updated_date: '2026-12-29T00:01:18Z'
+updated_date: '2026-12-29T00:07:04Z'
 field_updated_at:
-  content: '2026-12-28T22:01:54.905Z'
-  status: '2026-12-29T00:01:18.437Z'
+  status: '2026-12-29T00:07:04.474Z'
   assignee: '2026-12-29T00:01:18.437Z'
+  content: '2026-12-29T00:07:04.474Z'
 labels: []
 milestone: m-3
 dependencies:
   - PB-014
+  - PB-017
+  - PB-018
 references:
   - UPSTREAM-EXCEPTIONS.md
 documentation:
@@ -26,6 +28,9 @@ workflow_history:
   - at: '2026-12-29T00:01:18Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-29T00:07:04Z'
+    from: In Progress
+    status: To Do
 ---
 
 ## Description

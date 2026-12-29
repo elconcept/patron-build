@@ -1,0 +1,30 @@
+# Raporty z etapów
+
+Każdy wpis opisuje stan na koniec danego etapu. Zacznij od najnowszego
+raportu i sprawdź [plan](../../backlog/docs/Plan-budowy-i-wydawania.md),
+[karty](../../backlog/tasks) i [zakres zgód](../../UPSTREAM-EXCEPTIONS.md).
+Daty są podane w UTC. Raporty 00–04 odtworzono 29 grudnia z historii Git,
+kart i wyników testów. Ich kolejność odpowiada zakresom planu, które częściowo
+realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
+
+| Etap | Zakończenie | Zakres |
+|---|---|---|
+| [00](00-workspace.md) | 2026-12-28 | Historia, porządki, narzędzia i plan |
+| [01](01-granice.md) | 2026-12-28 | PB-001–004. Źródła i granice zmian |
+| [02](02-modele.md) | 2026-12-28 | PB-005–007, PB-016. URL, lista i domyślny model czatu |
+| [03](03-obrazy.md) | 2026-12-28 | PB-008–011. Błędy oryginału, budowa, testy i runtime |
+| [04](04-publikacja.md) | 2026-12-29 | PB-012–014. Workflow i przegląd publikacji |
+| [05](05-adaptery.md) | 2026-12-29 | PB-017. Nagłówki autoryzacji i odmowa przy błędach |
+
+## Jak sprawdzić historię
+
+W pełnym klonie użyj `git log --oneline -- docs/reports` i
+`git show <commit>`. Dla wcześniejszych etapów identyfikatory źródłowych
+commitów podano w raportach. Porównuj stan submodułu i ośmiu SHA z tego
+samego commita. Przy zmianie receptury porównaj również zawartość plików
+objętych sumą w [instrukcji wydawania](../publishing.md).
+
+Kolejne raporty powinny wymieniać zadania, zmiany, potwierdzone problemy
+i ich rozwiązania, polecenia i wyniki, ograniczenia oraz następny krok.
+W przypadku CI podaj adres przebiegu, przy publikacji oba digesty.
+Nie kopiuj wartości konfiguracji, danych operatora ani surowych logów.

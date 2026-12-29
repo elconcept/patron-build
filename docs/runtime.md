@@ -97,11 +97,24 @@ on do menu. Brak lub puste ustawienie zachowuje
 Ważny zapisany wybór użytkownika ma pierwszeństwo. Wbudowany model lokalny
 pozostaje dostępny.
 
-Katalog steruje menu. Zachowano oryginalne ID, aliasy,
-ustawienia tabel i tytułów, reguły dostępu i cennik. Katalog nie ogranicza
-uprawnień API. Przed usunięciem własnego ID zmień zapisane wybory, bo
-nieznany model może wrócić do domyślnego. Zadbaj o klucz OpenRouter dla
-domyślnych zadań pomocniczych, jeśli mają z niego korzystać.
+Katalog steruje menu. Zachowano oryginalne ID, aliasy, reguły dostępu
+i cennik. Katalog nie ogranicza uprawnień API. Przed usunięciem własnego
+ID zmień zapisane wybory. Jeśli Patron przestanie rozpoznawać zapisane ID,
+może użyć modelu domyślnego, także od innego dostawcy.
+
+Na `8516526` domyślne generowanie tytułów i przegląd tabelaryczny wciąż
+korzystają z `openrouter/google/gemini-3-flash-preview`. Dotyczy to także
+instalacji z lokalnym domyślnym czatem i listą bez OpenRouter. Zachowano
+osobny wybór modelu tabel w profilu. Do użycia tych ustawień domyślnych
+potrzeba klucza OpenRouter i dostępu do tego modelu. Sam lokalny wybór
+czatu nie gwarantuje lokalności zadań pomocniczych.
+
+Przy własnym proxy pozostaw prefiksy w obu zmiennych modeli. Patron dobiera
+adapter i klucz na podstawie ID. Do Anthropic i OpenAI trafia pełne ID,
+np. `claude-example` lub `gpt-example`. Gemini dostaje `gemini-example`
+w ścieżce. Dla `openrouter/vendor/model` adapter wysyła `vendor/model`.
+Zmiana bazy URL nie tłumaczy protokołu, formatu autoryzacji ani aliasów
+proxy. Zapewnij obsługę odpowiedniego interfejsu po stronie bramy.
 
 | Zmienna backendu | Przykład bazy | Ścieżka dodawana przez adapter lub SDK |
 |---|---|---|
@@ -122,4 +135,8 @@ Na wersji `8516526` wszystkie siedem serwerów startuje. Brama Patron blokuje
 `license` poza schematem wejścia. Pozostałe sześć zarejestrowało 22 narzędzia.
 Operator może zbadać definicję i zdecydować w panelu „Konektory prawa”.
 Budowa nie nadaje zgód ani nie wyłącza skanera. Decyzja `denied` blokuje
-publikację. Nakładka i baza odniesienia znajdują się w `/home/patron/.patron`.
+publikację. Po świadomej akceptacji operatora Patron zapisuje
+`gatewayApproval` w `/home/patron/.patron/mcp-servers.operator.json`.
+Zmiana definicji lub pochodzenia konektora może wymagać ponownego
+przeglądu. Plik `/home/patron/.patron/mcp-drift-baseline.json` służy
+wykrywaniu zmian. Zachowaj oba pliki na wolumenie `patron-home`.

@@ -18,6 +18,8 @@ usług i nie zmienia bazy danych.
   [rejestru zgód](UPSTREAM-EXCEPTIONS.md) i [konfiguracji agentów](docs/workspace.md).
   [Plan](backlog/docs/Plan-budowy-i-wydawania.md), [kamienie milowe](backlog/milestones)
   i [zadania](backlog/tasks) prowadzi Backlog.md.
+- **[Raporty z etapów](docs/reports/README.md)** zawierają dowody testów,
+  napotkane problemy, rozwiązania i stan prac po każdym etapie.
 
 ## Od commita do obrazu
 

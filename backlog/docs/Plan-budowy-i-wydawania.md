@@ -2,7 +2,7 @@
 id: doc-001
 title: Plan budowy i wydawania
 created_date: '2026-12-28T21:59:35Z'
-updated_date: '2026-12-28T23:18:27Z'
+updated_date: '2026-12-29T00:24:28Z'
 ---
 # Plan wydawania obrazów Patron
 
@@ -32,12 +32,12 @@ dołączamy instalacji baz, kodu wdrożeniowego, operatora ani updatera.
 2. **Konfiguracja runtime.** PB-005–007 i PB-016. Sprawdź osobne ustawienie domyślnego modelu czatu oraz pierwszeństwo wyboru użytkownika. Przetestuj cztery adresy i tę samą
    listę modeli w obu komponentach, w tym brak konfiguracji oraz próbę
    błędnej klasyfikacji. Zachowaj routing, autoryzację i dostęp lokalny.
-3. **Budowa i weryfikacja.** PB-008–011. Wymagaj kompletnego korpusu,
-   obu obrazów i sprawdzenia gotowego produktu. Brak zgody na potrzebny
+3. **Budowa i weryfikacja.** PB-008–011 i PB-017. Wymagaj kompletnego korpusu,
+   obu obrazów, sprawdzenia nagłówków i prób odmowy w adapterach. Brak zgody na potrzebny
    wyjątek blokuje zależną czynność. Udokumentuj oryginalny błąd.
-4. **Dystrybucja dev.** PB-012–015. Rozdziel pobranie, budowę i publikację.
+4. **Dystrybucja dev.** PB-012–015 i PB-018. Rozdziel pobranie, budowę i publikację.
    Wymagaj testu z ograniczonymi uprawnieniami dla PR, testu zmian źródeł
-   oraz weryfikacji digestów na Docker Hub. Nie wdrażaj obrazów.
+   i testu dokładnej pary pobranej po digestach. Zapisz wspólny manifest wydania. Nie wdrażaj obrazów.
 
 ## Reguły wykonania
 
@@ -45,3 +45,5 @@ Dla każdej karty zrealizuj kolejno test negatywny, minimalną zmianę, test
 pozytywny i przegląd. Zależności i statusy są w kartach Backlog.md.
 Do zamknięcia wymagane jest powtórzenie testu przez koordynatora i dowód
 w podsumowaniu. Oddziel błędy upstreamu od błędów narzędzi. Bez obejść.
+
+Po każdym etapie koordynator dodaje raport w `docs/reports/`, wykonuje commit i push.
