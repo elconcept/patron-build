@@ -4,15 +4,19 @@ title: Przydziel oddzielny klucz i pule CPA
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:14Z'
+updated_date: '2026-12-30T01:13:00Z'
+field_updated_at:
+  content: '2026-12-30T01:13:00.004Z'
 labels: []
-milestone: m-7
+milestone: m-8
 dependencies:
   - PB-044
-  - PB-045
+  - PB-074
 references:
   - UPSTREAM-EXCEPTIONS.md
 documentation:
   - doc-002
+priority: high
 ordinal: 46000
 workflow_history:
   - at: '2026-12-29T15:05:14Z'

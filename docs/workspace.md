@@ -21,9 +21,14 @@ Katalogi Claude i OpenCode wskazują na wspólne pliki. Własne procedury
 `patron-task` i `patron-gate` działają również bez instalowania pakietów.
 OpenCode udostępnia polecenie `/patron-task PB-001`. Rola opisuje zadanie
 recenzenta. To klient egzekwuje uprawnienia. Przed delegowaniem potwierdź
-wersję i bezpłatność modelu, ogranicz widok do publicznych plików zadania
-i odbierz dowód testu. Przy braku modelu w danym kliencie użyj skonfigurowanego
-dostawcy free tier. Nie przełączaj na płatne modele w tle.
+model oraz dozwoloną pulę z AGENTS.md. Ogranicz widok do publicznych plików
+zadania. Potwierdź, że wybrany klient wywołuje narzędzie z właściwymi
+argumentami i zwraca dokładny wynik po jego otrzymaniu. Sprawdź również
+fizyczny model w statystykach CPA i powtórz próbę po zmianie trasy.
+OpenCode dziedziczy model klienta. Wybierz go jawnie przy zleceniu.
+Dla wieloetapowych zadań użyj sprawdzonego wykonawcy i niezależnego
+recenzenta. Zachowaj nazwane modele bezpłatne jako rezerwę.
+Nie przekazuj żadnemu z nich konfiguracji hosta ani sekretów.
 
 ## Backlog.md w terminalu
 

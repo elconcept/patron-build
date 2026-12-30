@@ -1,5 +1,5 @@
 name = "patron-review"
-description = "Inspect the Patron upstream gate. Invoke only with a verified free model."
+description = "Inspect the Patron upstream gate. Use a tested reviewer from the pools in AGENTS.md."
 developer_instructions = """
 Read AGENTS.md, UPSTREAM-EXCEPTIONS.md and the patron-gate skill.
 Review only. No edits, publishing, secrets, other agents or external actions.

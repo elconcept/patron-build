@@ -2,7 +2,7 @@
 id: doc-001
 title: Plan budowy i wydawania
 created_date: '2026-12-28T21:59:35Z'
-updated_date: '2026-12-29T03:01:12Z'
+updated_date: '2026-12-30T01:22:10Z'
 ---
 # Plan wydawania obrazów Patron
 
@@ -13,7 +13,7 @@ MCP. Zapamiętaj dokładne SHA. Zbuduj backend i frontend w trybie serwerowym
 według dokumentacji Patron. Tylko zatwierdzone wpisy UPSTREAM-EXCEPTIONS.md
 mogą zmieniać jednorazową kopię. Rejestr i AGENTS.md wiążą również recenzenta.
 Użyj Superpowers do testowania i weryfikacji. Zlecenia deleguj pojedynczo
-na bezpłatnych modelach. Zakaz dostępu do sekretów i push dla podagentów.
+w pulach zatwierdzonych w AGENTS.md. Podagenci nie mają dostępu do sekretów ani push.
 
 ## Projekt i kryteria odbioru
 

@@ -63,6 +63,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [51](51-kontrola-osmiu-mcp.md) | 2026-12-29 | Osiem wymaganych odpowiedzi MCP i odrzucenie wyniku 7/8 |
 | [52](52-uprawnienia-wejsc.md) | 2026-12-30 | Inicjalizacja PostgreSQL przy prywatnej masce plików |
 | [53](53-izolacja-odbioru.md) | 2026-12-30 | Dwie fazy na nowej bazie, kontrole obrazów i sprzątanie |
+| [54](54-wykonawcy-cpa.md) | 2026-12-30 | PB-072 · wykonawca Vertex i rozdzielenie prób modeli |
 
 ## Jak sprawdzić historię
 

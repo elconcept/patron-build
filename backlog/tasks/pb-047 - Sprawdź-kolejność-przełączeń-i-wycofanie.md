@@ -4,8 +4,11 @@ title: Sprawdź kolejność przełączeń i wycofanie
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:14Z'
+updated_date: '2026-12-30T01:13:00Z'
+field_updated_at:
+  content: '2026-12-30T01:13:00.195Z'
 labels: []
-milestone: m-7
+milestone: m-8
 dependencies:
   - PB-046
 references:

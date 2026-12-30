@@ -8,7 +8,9 @@ Read AGENTS.md and UPSTREAM-EXCEPTIONS.md. Run
 `npm run --silent backlog -- task PB-001 --plain` with the actual ID.
 Verify dependencies, assignee, scope and non-goals. A coordinator claims
 one ready item with `task edit ID -s "In Progress" -a @name`.
-If delegated, use only a confirmed free model and no further delegation.
+Use a tested model from the owner-approved pools in AGENTS.md. Keep named
+free models as fallbacks. Never use openrouter/free for delegation. Verify
+the tool call and its result in this client. No further delegation.
 
 Reproduce the failing case, edit only the assigned paths, run the exact
 acceptance command and inspect the diff. Stop the dependent work on

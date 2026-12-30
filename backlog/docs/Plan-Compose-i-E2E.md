@@ -2,7 +2,7 @@
 id: doc-002
 title: Plan Compose i E2E
 created_date: '2026-12-29T14:57:51Z'
-updated_date: '2026-12-29T23:30:07Z'
+updated_date: '2026-12-30T01:22:10Z'
 ---
 # Uruchomienie Patron z obrazów i sprawdzenie funkcji
 
@@ -17,7 +17,7 @@ i migracje istniejących baz pozostają poza zakresem.
 Obowiązują AGENTS.md i UPSTREAM-EXCEPTIONS.md. Każda karta określa pliki,
 kryteria i dowody. Stan wykonania wskazuje wyłącznie Backlog.md. Koordynator
 wybiera gotową kartę, odtwarza błąd lub zapisuje test, zleca wyodrębnione
-prace modelom free tier, kontroluje diff, powtarza test, aktualizuje kartę i
+prace według AGENTS.md, kontroluje diff, powtarza test, aktualizuje kartę i
 docs/reports, po czym wykonuje commit i push etapu. Stosuj Superpowers
 do planowania, diagnozy, pracy z subagentami, TDD i weryfikacji. Sekrety,
 decyzje o wyjątkach i zapis w Git pozostają poza zakresem subagentów.
@@ -70,11 +70,18 @@ decyzje o wyjątkach i zapis w Git pozostają poza zakresem subagentów.
    ani pozytywny test samego mechanizmu nie zamykają odbiorów PB-035,
    PB-040, PB-062 lub PB-043. Przy błędach zachowaj termin Retry-After.
 
-4. **Dostęp do modeli.** PB-044–047. Porównaj źródła benchmarków prawnych
-   z rzeczywistym katalogiem i kontekstem. Dopiero po pełnym sukcesie PB-043
-   włącz jednorazowy dostęp Tailscale, odrębną tożsamość klienta i reguły
-   wyboru pul CPA. Udowodnij kolejność i izolację na kontrolowanym wyczerpaniu
-   limitów. Zachowaj możliwość unieważnienia klucza i cofnięcia konfiguracji.
+4. **Lokalna konfiguracja CPA, priorytet równoległy do odbioru obrazów.**
+   PB-072 porównuje modele dostępne przez API i przez klienta. Potwierdź
+   obsługę narzędzi w dwóch turach. PB-073 odtwarza przełączenia przy 429,
+   błędach wejścia i przerwaniu strumienia na odizolowanej kopii rdzenia.
+   PB-074 ustawia kolejność zatwierdzonych pul, usuwa kolizje routingu
+   i sprawdza każdą trasę. PB-075 synchronizuje integracje klientów
+   z zachowaniem MCP i kopii umożliwiającej cofnięcie. PB-044 wskazuje
+   kryteria prawne. PB-046 i PB-047 sprawdzają osobny klucz, sześć pozycji
+   w selektorze, kontrolowane limity i izolację. Ustawienia prywatne pozostają
+   na hoście. Wynik lokalny nie przyznaje uprawnień runnerowi.
+5. **Dostęp z Actions.** Dopiero po pełnym sukcesie PB-043 włącz dla PB-045
+   jednorazowy dostęp Tailscale ograniczony do uzgodnionego celu.
 
 ## Przypadki wymagające odmowy
 
@@ -82,5 +89,5 @@ decyzje o wyjątkach i zapis w Git pozostają poza zakresem subagentów.
 - Próba wykorzystania istniejącej bazy jako pustej, ujawnienie sekretów lub ponowna generacja poświadczeń.
 - Fałszywy wynik OCR z warstwy tekstowej albo wyszukiwanie tylko po słowach.
 - Zatwierdzenie innego serwera, zmienionej definicji lub jawnej odmowy skanera.
-- Model inny niż openrouter/free w testach, wynik tylko z atrapy
+- Model inny niż openrouter/free w odbiorze E2E obrazów, wynik tylko z atrapy
   albo próba połączenia z hostem przed pełnym zaliczeniem zestawu.

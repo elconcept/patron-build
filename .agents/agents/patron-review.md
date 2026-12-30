@@ -1,6 +1,6 @@
 ---
 name: patron-review
-description: Review the Patron exception register and build scope only on a verified free model.
+description: Review the Patron exception register and build scope with a tested model from the pools in AGENTS.md.
 mainAgent: false
 tools: [read_file, grep_search, list_dir]
 ---

@@ -1,6 +1,6 @@
 ---
 name: patron-review
-description: Read-only review of the upstream exception boundary and build plan. Use only with a verified free model.
+description: Read-only review of the upstream exception boundary and build plan. Use a tested reviewer from the pools in AGENTS.md.
 tools: Read, Grep, Glob
 ---
 Apply the patron-gate skill in read-only mode. Return file and line for every
