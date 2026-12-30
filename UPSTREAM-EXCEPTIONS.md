@@ -41,8 +41,10 @@ pseudonimizację zapytań do LLM, zatwierdzanie czynności i audyt. Azure OCR
 otrzymuje obrazy przed ekstrakcją tekstu i jego pseudonimizacją. Do testów używaj
 `openrouter/free` (ID w Patronie `openrouter/openrouter/free`). Zgoda
 na użycie chmury nie zmienia domyślnych modeli pomocniczych aplikacji.
-Dostęp do hosta przez Tailscale i konfiguracja klienta CPA następują
-dopiero po pełnym zaliczeniu E2E.
+30 grudnia 2026 właściciel potwierdził użycie `openrouter/free` wyłącznie
+w odbiorze obrazów. Polecił skonfigurować lokalny CPA i agentów od razu.
+Dostęp z Actions do hosta przez Tailscale nadal wymaga pełnego zaliczenia
+E2E. Zgoda na ustawienia hosta nie rozszerza zakresu zmian w Patronie.
 
 Zgoda dotyczy celu i granic wpisu. Nie wolno samodzielnie rozszerzać
 wpisów na poprawki błędów aplikacji. Jeśli upstream przejmie rozwiązanie,

@@ -30,6 +30,14 @@ Dla wieloetapowych zadań użyj sprawdzonego wykonawcy i niezależnego
 recenzenta. Zachowaj nazwane modele bezpłatne jako rezerwę.
 Nie przekazuj żadnemu z nich konfiguracji hosta ani sekretów.
 
+## Weryfikacja etapów
+
+Na karcie sprawdź konkretną zmianę oraz sytuację, która musi zostać odrzucona.
+Grupuj powiązane karty w jeden raport i commit etapu. Pełna regresja przypada
+na zakończenie kamienia milowego. Wydanie wymaga jednego pełnego E2E
+na konkretnej parze digestów pobranej z Docker Hub przed promocją.
+Nie łącz wyników różnych uruchomień w dowód odbioru.
+
 ## Backlog.md w terminalu
 
 Na tym hoście działa globalne polecenie `backlog` w wersji 2.1.1.

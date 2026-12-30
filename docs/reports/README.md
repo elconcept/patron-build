@@ -64,6 +64,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [52](52-uprawnienia-wejsc.md) | 2026-12-30 | Inicjalizacja PostgreSQL przy prywatnej masce plików |
 | [53](53-izolacja-odbioru.md) | 2026-12-30 | Dwie fazy na nowej bazie, kontrole obrazów i sprzątanie |
 | [54](54-wykonawcy-cpa.md) | 2026-12-30 | PB-072 · wykonawca Vertex i rozdzielenie prób modeli |
+| [55](55-workspace-i-odbior.md) | 2026-12-30 | Przeniesienie projektu, miejsce na dysku i zasady odbioru |
 
 ## Jak sprawdzić historię
 

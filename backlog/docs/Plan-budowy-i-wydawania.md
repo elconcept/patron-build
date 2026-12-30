@@ -2,7 +2,7 @@
 id: doc-001
 title: Plan budowy i wydawania
 created_date: '2026-12-28T21:59:35Z'
-updated_date: '2026-12-30T01:22:10Z'
+updated_date: '2026-12-30T01:41:47Z'
 ---
 # Plan wydawania obrazów Patron
 
@@ -59,7 +59,8 @@ dołączamy instalacji baz, kodu wdrożeniowego, operatora ani updatera.
 
 Dla każdej karty zrealizuj kolejno test negatywny, minimalną zmianę, test
 pozytywny i przegląd. Zależności i statusy są w kartach Backlog.md.
-Do zamknięcia wymagane jest powtórzenie testu przez koordynatora i dowód
-w podsumowaniu. Oddziel błędy upstreamu od błędów narzędzi. Bez obejść.
+Koordynator sprawdza dowód i odtwarza test zmienionego elementu po delegacji.
+Pełna regresja przypada na zakończenie kamienia milowego. Jeden odbiór
+funkcjonalny obejmuje konkretną parę digestów pobraną z Docker Hub. Oddziel błędy upstreamu od błędów narzędzi. Bez obejść.
 
 Po każdym etapie koordynator dodaje raport w `docs/reports/`, wykonuje commit i push.

@@ -33,13 +33,17 @@ syntetycznymi. Zakres zgód określa wyłącznie rejestr poniżej.
   odtwórz błąd lub napisz test, następnie wykonaj zmianę i zweryfikuj wynik.
 - Do wykonania i recenzji wybieraj sprawdzony model z przydziałów wskazanych
   przez właściciela w CPA. Preferuj Vertex lub AI Studio, Hydrogen, Helium
-  i Gemini Flash, a także dostępne pule Grok, Devin SWE, GLM i Kiro.
+  i Gemini Flash, a także dostępne pule Grok, Devin SWE i GLM.
   Potwierdź obsługę narzędzi w danym kliencie. Zachowaj sprawdzone modele
   bezpłatne jako rezerwę. Nie uruchamiaj usług płatnych spoza uzgodnionych
   pul. Router `openrouter/free` służy do testu aplikacji, nie do delegowania.
   Przekaż ID, dozwolone pliki, test i kryteria. Bez dalszej delegacji,
   dostępu do sekretów, push, publikacji, zmiany zgód i statusu własnego DoD.
   Koordynator sprawdza diff, powtarza test i zamyka zadanie przez CLI.
+- Na karcie sprawdzaj zmieniony element i przypadek negatywny. Grupuj powiązane
+  karty w etap. Pełny zestaw uruchom na koniec kamienia milowego. Wykonaj
+  jeden pełny odbiór E2E dokładnej pary digestów pobranej z Docker Hub przed
+  promocją. Nie powtarzaj zaliczonych prób dla samego raportu.
 - Koordynator zamyka każdy etap osobnym commitem i pushem po weryfikacji.
   Dodaj do [raportów](docs/reports/README.md) datowany opis prac, problemów
   i ich rozwiązań, dowody testów, stan projektu i kolejne kroki. Podaj

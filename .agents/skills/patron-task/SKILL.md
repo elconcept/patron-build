@@ -13,7 +13,9 @@ free models as fallbacks. Never use openrouter/free for delegation. Verify
 the tool call and its result in this client. No further delegation.
 
 Reproduce the failing case, edit only the assigned paths, run the exact
-acceptance command and inspect the diff. Stop the dependent work on
+focused acceptance command and inspect the diff. Group related cards in a
+stage. Run the full suite at milestone completion and the full E2E once
+against the exact Docker Hub digest pair before promotion. Stop the dependent work on
 unapproved drift. Return the ID, files, evidence and residual risk.
 Only the coordinator, after review and an independent rerun, can check
 the actual AC and DoD indices with `task edit ID --check-ac 1,2

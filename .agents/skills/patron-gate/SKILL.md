@@ -7,7 +7,9 @@ Read AGENTS.md and UPSTREAM-EXCEPTIONS.md before examining the current
 Patron SHA. Check `git submodule status`, `git -C patron status --short`,
 the full list of changed files and the upstream Docker runbook and bundler.
 Map every modified line in the disposable source to one approval and
-check the counterexample that must fail. Run `npm run verify`.
+check the counterexample that must fail. For a single card, run the focused
+tests for the affected component. Run `npm run verify` at the milestone
+boundary. Reserve full E2E for the exact published digest pair before promotion.
 Unrecognized hunk, stale source, changed routing, missing connector,
 extra command, missing proof, or a proposed new exception means STOP
 for that action. Report file, line, failure, smallest scope requiring

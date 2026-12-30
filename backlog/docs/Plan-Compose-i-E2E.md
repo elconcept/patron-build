@@ -2,7 +2,7 @@
 id: doc-002
 title: Plan Compose i E2E
 created_date: '2026-12-29T14:57:51Z'
-updated_date: '2026-12-30T01:22:10Z'
+updated_date: '2026-12-30T02:58:17Z'
 ---
 # Uruchomienie Patron z obrazów i sprawdzenie funkcji
 
@@ -14,11 +14,18 @@ pochodzą z GitHub Secrets i generatora jednorazowych danych. Środowisko testow
 przetwarza tylko syntetyczne sprawy i dokumenty. Produkcja, serwer docelowy
 i migracje istniejących baz pozostają poza zakresem.
 
+PB-077 oddziela katalog roboczy od środowiska uruchomieniowego. Kod, historia,
+refaktoryzacja i testy należą do obszaru roboczego. Docelowy stos w Portainerze
+pobiera gotowe obrazy z Docker Hub po zatwierdzonych digestach. Ma odrębne
+dane i konfigurację, bez montowania checkoutu i bez budowania na serwerze.
+
 Obowiązują AGENTS.md i UPSTREAM-EXCEPTIONS.md. Każda karta określa pliki,
 kryteria i dowody. Stan wykonania wskazuje wyłącznie Backlog.md. Koordynator
 wybiera gotową kartę, odtwarza błąd lub zapisuje test, zleca wyodrębnione
-prace według AGENTS.md, kontroluje diff, powtarza test, aktualizuje kartę i
-docs/reports, po czym wykonuje commit i push etapu. Stosuj Superpowers
+prace według AGENTS.md, kontroluje diff i sprawdza zmieniony element.
+Łączy powiązane karty w etap, dodaje raport, wykonuje commit i push.
+Pełną regresję uruchamia na końcu kamienia milowego, a zbiorczy odbiór E2E
+raz na dokładnej parze obrazów pobranych z Docker Hub przed promocją. Stosuj Superpowers
 do planowania, diagnozy, pracy z subagentami, TDD i weryfikacji. Sekrety,
 decyzje o wyjątkach i zapis w Git pozostają poza zakresem subagentów.
 
