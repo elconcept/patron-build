@@ -1,11 +1,56 @@
 # Dobór modeli do pracy z aktami
 
-Stan na 29 grudnia 2026, PB-044. Proponuję sześć pozycji w selektorze.
-Astra 6.3, Opus 5.6 i Gemini 4 mają pozostać stałe. Dodatkowe pozycje to
-DeepSeek V4.1 Flash, GLM 5.3 i Grok 4.7. W bezpłatnych pulach warto zacząć
-od **GLM 5.3** dla wyszukiwania prawa i **Muse Ember 1.1** dla pracy na plikach.
-Dostęp do Groka wymaga potwierdzenia przydziału. Do odbioru obrazów nadal
+Stan na 30 grudnia 2026, PB-044 i PB-073–074. Lokalne trasy CPA dla
+Patrona obejmują trzy modele główne i trzy dodatkowe. Selektor wyświetla
+pełny identyfikator z konfiguracji. Przy wyczerpaniu puli pod tym samym
+ID może odpowiedzieć inny model. Sprawdź dostawcę i model wykonujący
+żądanie w widoku Usage wtyczki Model Router. Do odbioru obrazów w CI
 służy wyłącznie `openrouter/free`.
+
+## Aktywne trasy lokalne
+
+| ID dla Patrona | Kolejność przed wspólną rezerwą |
+|---|---|
+| `gpt-astra-6.3` | Astra 6.3 → 6.2 → 6 → Sol 6.2 → 6.1 → 6 → Copilot Fusion Standard |
+| `claude-opus-5.6` | Opus 5.6 → Opus 5.5 → Sonnet 5.6 → Sonnet 5.5. Dla 5.5 uwzględnij też Antigravity High |
+| `gemini-4` | Neon XHIGH → Carbon HIGH → Helium XHIGH i HIGH → Hydrogen HIGH → Flash 3.8 i Flash Latest |
+| `openrouter/patron/deepseek-v4.1` | DeepSeek V4.1 Flash 1017 → dostępne pule DeepSeek V4.1 Flash Free |
+| `openrouter/patron/glm-5.3` | GLM 5.3 Free → GLM 5.3 Flash → GLM 5.3 Flash Free |
+| `openrouter/patron/grok-4.7` | Grok 4.7 → 4.6 → 4.5 |
+
+Patron usuwa pierwszy człon `openrouter/` przed przekazaniem ID do CPA.
+Trzy ostatnie pozycje korzystają z adaptera zgodnego z Chat Completions.
+Pozostałe stosują własne protokoły. Zachowaj również ID pomocnicze
+`google/gemini-3-flash-preview` dla tytułów i `gemini-3-flash-preview`
+dla tabel. Ich dobór pozostaje w kodzie Patrona.
+
+Na danym poziomie CPA wykorzystuje kolejne dostępne poświadczenia,
+a następnie przechodzi do następnego celu. Dostawca, model i poziom
+rozumowania są określone w [Model Router](https://github.com/markhuangai/cpa-plugin-model-router).
+Równorzędne przydziały obsługuje wbudowana rotacja z utrzymaniem sesji.
+Limit dodatkowych rund wynosi zero. Po rozpoczęciu odpowiedzi nie
+ponawiaj operacji. Po wyczerpaniu całej trasy oczekuj HTTP 503.
+Błędy danych wejściowych 400 i 422 zatrzymują pracę. Wyjątkiem jest
+rozpoznany przez router brak modelu u dostawcy.
+
+Wspólna rezerwa obejmuje kolejno GLM 5.3 Free, Muse Ember 1.1 Free,
+DeepSeek V4.1 Flash Free, GLM 5.3 Flash Free, Hy4 Flash Free, Nemotron
+3 Ultra 550B, Nemotron 3.5 Super VL, Flint 1.1 i Kilo Auto Free. Pomijaj
+wcześniej sprawdzone pary dostawcy i modelu. Różne integracje mogą
+współdzielić limit. Jeden wynik testu nie gwarantuje następnego przydziału.
+Próby udokumentowano w [raporcie 56](reports/56-routing-cpa.md).
+
+| Profil wykonawcy | Pierwsze cele |
+|---|---|
+| `agent-work` | Vertex Hydrogen HIGH, Flash 3.8 HIGH |
+| `agent-review` | Vertex Neon XHIGH, Carbon HIGH, Hydrogen XHIGH |
+| `agent-fast` | Vertex Flash 3.8 HIGH, Hydrogen HIGH |
+| `agent-helium` | AI Studio Helium HIGH, następnie Vertex Hydrogen HIGH |
+
+Po wykorzystaniu priorytetowych przydziałów profile mają dostęp do
+AI Studio oraz wspólnej rezerwy agentów obejmującej Grok, Codex i pule
+bezpłatne. Profil wykonawcy wybiera się w kliencie. Zmiana kolejności
+celów odbywa się w CPA. Konfiguracja klienta i klucze pozostają prywatne.
 
 ## Co mierzą dostępne testy
 
@@ -53,14 +98,16 @@ odbiegały od ocen komisji. Przed przyjęciem kolejności dla polskiego prawa
 trzeba sprawdzić w Patronie sygnaturę, dosłowny cytat i stronę, zachowanie
 liczb przy redakcji oraz zapis zmian w Wordzie.
 
-## Katalog i proponowana kolejność
+## Rozmiar kontekstu i katalogi dostawców
 
 [Publiczny katalog OpenRouter](https://openrouter.ai/api/v1/models) deklaruje
 `tools`, `tool_choice` i `reasoning` dla poniższych ID. Okna są podane w tokenach.
 Przy przełączeniu trzeba uwzględnić rozmiar całej historii i wyników narzędzi
 oraz miejsce na odpowiedź. Katalog usługi i wynik `opencode models` dla
-CPA potwierdzają nazwy. Dostępność puli, tryb rozumowania i realny limit
-dla konkretnego klienta wymagają próby po odbiorze E2E.
+CPA potwierdzają nazwy. Wartości zależą od źródła. Natywny katalog Codex
+dla `gpt-6.3-astra` ma okno domyślne 272 000, maksymalne 872 000 i limit
+wyjścia 128 000. Dla nowej trasy nie zakładaj, że każdy poziom zapasowy
+obsłuży ten sam kontekst.
 
 | ID w OpenRouter | Okno |
 |---|---:|
@@ -72,29 +119,6 @@ dla konkretnego klienta wymagają próby po odbiorze E2E.
 | `x-ai/grok-4.7` | 500 000 |
 | `openrouter/free` | 200 000 |
 
-Dla każdego szczebla najpierw sprawdź wszystkie odrębne przydzielone pule
-tego samego modelu. Różne pisownie ID mogą prowadzić do jednego przydziału.
-Użyj najwyższego obsługiwanego poziomu rozumowania w danej puli.
-Poniżej podano ID widoczne w katalogu CPA bez prefiksu klienta.
-
-| Pozycja w Patronie | Kolejność przed wspólną pulą bezpłatną |
-|---|---|
-| Astra 6.3 | `gpt-6.3-astra` → `gpt-6.2-astra` → `gpt-6-astra` → `gpt-6.2-sol` → `gpt-6.1-sol` → `gpt-6-sol` → zgodne przydziały Copilota |
-| Opus 5.6 | `claude-opus-5-6` → `claude-opus-5-5-high` → pozostałe Opus → `claude-sonnet-5-6` → `claude-sonnet-5-5-high` → pozostałe Sonnet. W każdym kroku uwzględnij dostępne pule Anthropic i Antigravity |
-| Gemini 4 | `gemini-4-neon-xhigh` → `gemini-4-carbon-high` → `gemini-helium-xhigh` → `gemini-helium-high` → `gemini-4-hydrogen-high` → `gemini-flash-latest` |
-| DeepSeek V4.1 Flash | `deepseek/deepseek-v4.1-flash-1017` → `deepseek/deepseek-v4.1-flash-1214` → `deepseek-v4.1-flash-free` |
-| GLM 5.3 | `z-ai/glm-5.3` → `z-ai/glm-5.3:free` → `z-ai/glm-5.3-flash` → `glm-5.3-flash-free` |
-| Grok 4.7 | `grok-4.7` i sprawdzone pule tego samego modelu. Brak potwierdzenia bezpłatnego Groka |
-
-Helium ma odrębne ID. Nie przypisuję mu wyników Gemini 4. W katalogu
-są pozycje Copilota, lecz ich zgodność z Astra i Sol wymaga potwierdzenia.
-Dla typowego badania źródeł proponuję kolejno `z-ai/glm-5.3:free`,
-`muse-ember-1.1-free`, `deepseek-v4.1-flash-free`, `glm-5.3-flash-free`
-i `hy4-flash-free`. Przy pracy na plikach pierwszeństwo ma Muse Ember 1.1.
-Na końcu można rozważyć routery `openrouter/free` i `kilo-auto/free`,
-jeśli przyjmują wymagany kontekst i narzędzia. Router nie gwarantuje modelu.
-
-Przełączenie po wyczerpaniu przydziału powinno pozostawić w audycie
-rzeczywisty model. Po odebraniu fragmentu odpowiedzi albo wywołaniu
-narzędzia zapisującego dane przerwij próbę. Automatyczne odtworzenie
-takiego żądania mogłoby utworzyć drugi dokument.
+Do porównań rezerw na polskich aktach używaj tylko syntetycznych próbek.
+Oceniaj również zapis zmian, poprawność cytatu, wskazanie strony i zachowanie
+liczb. Wykonanie narzędzia wymaga osobnego sprawdzenia wyniku po drugiej turze.
