@@ -21,16 +21,25 @@ const localWeb = {
 const model = 'openrouter/openrouter/free';
 const minio = 'patron-build-minio:2025-10-15';
 
+export function digestImages(namespace,backend,frontend) {
+  if (typeof namespace !== 'string' || !/^[a-z0-9][a-z0-9_-]{1,38}$/.test(namespace)) {
+    throw new Error('Invalid Hub namespace');
+  }
+  if (backend === frontend || ![backend,frontend].every(d => typeof d === 'string' && /^sha256:[a-f0-9]{64}$/.test(d))) {
+    throw new Error('Invalid Hub digest pair');
+  }
+  return {
+    PATRON_BACKEND_IMAGE:namespace + '/patron@' + backend,
+    PATRON_FRONTEND_IMAGE:namespace + '/patron@' + frontend,
+  };
+}
+
 export function releaseImages(namespace, config, {
   receipt = readReceipt(), sources = readSources(), hash = recipe(),
 } = {}) {
-  if (!/^[a-z0-9][a-z0-9_-]{1,38}$/.test(namespace ?? '')) throw new Error('Invalid Hub namespace');
   const pair = expectedPair(receipt,edition(sources,hash,config),sources,hash);
   if (!pair) throw new Error('No matching release. Check recipe, source SHAs and web configuration.');
-  return {
-    PATRON_BACKEND_IMAGE:namespace + '/patron@' + pair.backend_digest,
-    PATRON_FRONTEND_IMAGE:namespace + '/patron@' + pair.frontend_digest,
-  };
+  return digestImages(namespace,pair.backend_digest,pair.frontend_digest);
 }
 
 export function checkMarker(hash, marker) {
@@ -68,6 +77,28 @@ function docker(args, env, input) {
 export function stack({local=false,e2e=false,host=process.env,
   project=e2e ? 'patron-e2e' : local ? 'patron-local' : 'patron-dev',
   directory=e2e ? '.work/e2e' : local ? '.work/local' : '.'} = {}) {
+  return configuredStack({local,e2e,host,project,directory});
+}
+
+// For the acceptance runner only. Neither the CLI nor an .env can switch a
+// normal dev installation from release.json to a pair awaiting acceptance.
+export function trialStacks({project,host,candidate}) {
+  if (!/^patron-e2e-[a-f0-9]{24}$/.test(project)) throw new Error('Invalid trial project');
+  if (candidate !== undefined) {
+    const expected = digestImages(host.DOCKERHUB_USERNAME,host.EXPECTED_BACKEND_DIGEST,host.EXPECTED_FRONTEND_DIGEST);
+    if (!candidate || Object.keys(candidate).length !== 2 ||
+        Object.keys(expected).some(key => candidate[key] !== expected[key])) throw new Error('Invalid trial pair');
+    candidate = expected;
+  }
+  const directory = resolve('.work',project);
+  if (existsSync(resolve(directory,'.env'))) throw new Error('Trial configuration already exists');
+  const options = {project,host,directory,local:!candidate,candidate};
+  const first = configuredStack({...options,e2e:false});
+  const live = configuredStack({...options,e2e:true});
+  return {first,live};
+}
+
+function configuredStack({local,e2e,host,project,directory,candidate}) {
   if (!/^[a-z][a-z0-9-]+$/.test(project)) throw new Error('Invalid Compose project');
   const file = resolve(directory,'.env');
   const inputs = resolve('.work',project,'inputs');
@@ -75,7 +106,7 @@ export function stack({local=false,e2e=false,host=process.env,
   let defaults = {};
   if (!existsSync(file)) {
     const web = local ? localWeb : publicConfig(host);
-    const images = local ? localPair : releaseImages(host.DOCKERHUB_USERNAME,web);
+    const images = local ? localPair : candidate ?? releaseImages(host.DOCKERHUB_USERNAME,web);
     if (docker(['volume','ls','--quiet','--filter','label=com.docker.compose.project=' + project],
       stackEnvironment({},host,false)).trim()) {
       throw new Error('Missing private configuration for existing volumes');
@@ -88,7 +119,7 @@ export function stack({local=false,e2e=false,host=process.env,
     };
   }
   const config = ensureConfig(file,defaults);
-  const images = local ? localPair : releaseImages(config.DOCKERHUB_USERNAME,config);
+  const images = local ? localPair : candidate ?? releaseImages(config.DOCKERHUB_USERNAME,config);
   for (const [k,v] of Object.entries(local ? {...images,...localWeb} : images)) {
     if (v !== config[k]) throw new Error('Configuration differs from selected images');
   }
@@ -98,7 +129,7 @@ export function stack({local=false,e2e=false,host=process.env,
     '--file','compose.yaml',...(e2e ? ['--profile','e2e'] : [])];
   const compose = (...args) => docker([...command,...args],env);
   const pipe = (input,...args) => docker([...command,...args],env,input);
-  return {compose, pipe, config, inputs, env, local, project, e2e, images};
+  return {compose, pipe, config, inputs, env, local, project, e2e, images, trial:Boolean(candidate),file};
 }
 
 export function restartBackend({compose}) {
@@ -162,7 +193,7 @@ export async function services(instance) {
   console.log('Checking source inputs and schema');
   const hash = await materialize(inputs);
   compose('config','-q');
-  if (local) {
+  if (local || instance.trial) {
     for (const image of Object.values(images)) docker(['image','inspect','--format','{{.Id}}',image],env);
   }
   if (!docker(['image','ls','--quiet',minio],env).trim()) {
@@ -172,6 +203,11 @@ export async function services(instance) {
   console.log('Starting isolated Compose services');
   compose('up','--detach','--wait','--wait-timeout','180','--no-build');
   checkMarker(hash,compose('exec','-T','db','sh','-ec','cat "$PGDATA/.patron-schema"'));
+  checkImages(instance,true);
+  console.log('Database marker and both running images verified');
+}
+
+export function checkImages({compose,images,env},recreate=false) {
   for (const [service,image] of [['backend',images.PATRON_BACKEND_IMAGE],['frontend',images.PATRON_FRONTEND_IMAGE]]) {
     const expected = docker(['image','inspect','--format','{{.Id}}',image],env);
     const running = () => {
@@ -181,12 +217,12 @@ export async function services(instance) {
     };
     // Compose can reuse a container when only the provenance manifest changed.
     if (running() !== expected) {
+      if (!recreate) throw new Error('Running image mismatch');
       console.log('Recreating ' + service + ' to match the selected image');
       compose('up','--detach','--no-deps','--no-build','--force-recreate','--wait','--wait-timeout','120',service);
       if (running() !== expected) throw new Error('Running image mismatch');
     }
   }
-  console.log('Database marker and both running images verified');
 }
 
 export async function up(instance) {

@@ -62,6 +62,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [50](50-dowod-e2e.md) | 2026-12-29 | Tożsamość pary i wymagane kroki odbioru |
 | [51](51-kontrola-osmiu-mcp.md) | 2026-12-29 | Osiem wymaganych odpowiedzi MCP i odrzucenie wyniku 7/8 |
 | [52](52-uprawnienia-wejsc.md) | 2026-12-30 | Inicjalizacja PostgreSQL przy prywatnej masce plików |
+| [53](53-izolacja-odbioru.md) | 2026-12-30 | Dwie fazy na nowej bazie, kontrole obrazów i sprzątanie |
 
 ## Jak sprawdzić historię
 

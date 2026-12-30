@@ -99,6 +99,22 @@ jest sekretem jedynie kontenera free-router. Backend używa losowego tokenu
 tej bramy. Do OCR wymagane są dwie zmienne Azure. Zatrzymaj poprzedni stos
 przed uruchomieniem kolejnego na tych samych portach.
 
+### Jednorazowe projekty odbioru
+
+[Próba odbiorowa](../tests/e2e/instance.mjs) tworzy losowy projekt
+`patron-e2e-…` i katalog 0700 w `.work`. Nie korzysta z konfiguracji
+bieżącego stosu. W pierwszej fazie sprawdza konta i osobiste klucze
+syntetyczne bez kluczy operatora. Druga używa tego samego pliku 0600,
+tych samych obrazów, bazy i wolumenów. Włącza bramę OpenRouter oraz Azure.
+Kontrola po każdej fazie porównuje identyfikatory kontenerów z obrazami,
+utworzenie wolumenów i sumę ustawień. Przed usunięciem jednorazowego
+projektu weryfikuje nazwy i etykiety Docker Compose.
+
+W Actions kandydat pochodzi z bieżącego zatwierdzonego przebiegu na
+`main`. Test wymaga obu digestów i tagu zgodnego ze źródłami, recepturą
+oraz konfiguracją Next. Zwykłe `node runtime/up.mjs` nadal korzysta
+z manifestu potwierdzonego wydania.
+
 ## CLIProxyAPI na hoście Dockera
 
 **Profil dev dopuszcza chmurę dla wszystkich spraw, także objętych
