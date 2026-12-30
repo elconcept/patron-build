@@ -66,6 +66,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [54](54-wykonawcy-cpa.md) | 2026-12-30 | PB-072 · wykonawca Vertex i rozdzielenie prób modeli |
 | [55](55-workspace-i-odbior.md) | 2026-12-30 | Przeniesienie projektu, miejsce na dysku i zasady odbioru |
 | [56](56-routing-cpa.md) | 2026-12-30 | Profile agentów i sześć tras aplikacji w CPA |
+| [57](57-integracje-ezcpa.md) | 2026-12-30 | Integracje EZCPA oraz kontrola MCP i hooków |
 
 ## Jak sprawdzić historię
 

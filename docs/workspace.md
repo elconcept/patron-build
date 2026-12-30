@@ -30,6 +30,35 @@ Dla wieloetapowych zadań użyj sprawdzonego wykonawcy i niezależnego
 recenzenta. Zachowaj nazwane modele bezpłatne jako rezerwę.
 Nie przekazuj żadnemu z nich konfiguracji hosta ani sekretów.
 
+## Modele i MCP na stanowisku z EZCPA
+
+1. W EZCPA zarządzaj kolejnością dostawców w Model Router. Wybierz
+   [profile](models.md) w panelu Agents. Użyj Apply dla nowego klienta,
+   Update dla skonfigurowanego. Opcja Use EZCPA Template zastępuje
+   ustawienia klienta i może usunąć hooki i integracje.
+2. Przy zmianie nazwy profilu wykonaj Update w kliencie, a w OpenCode
+   dodatkowo `opencode reload`. Sprawdź `opencode models` i
+   `opencode mcp list`. W wersji 2.7 wpisy MCP są pod `mcp.servers`.
+   Sama zmiana kolejności celów danego aliasu odbywa się w CPA.
+3. Uruchom nową sesję. Sprawdź wynik narzędzia oraz rzeczywistego
+   dostawcę w Usage. Po aktualizacji sprawdź zachowanie integracji.
+   Do wycofania użyj kopii sprzed zmiany oraz odpowiedniego profilu
+   z EZCPA. Kopie zawierają dane uwierzytelniające i pozostają na hoście.
+
+| Klient | Model lub sposób uruchomienia |
+|---|---|
+| Codex | `gpt-6.3-astra` przez CPA, subagenci `agent-work` HIGH |
+| Claude Code | `claude-opus-5.6`, subagenci i Sonnet `agent-work`, Haiku `agent-fast`, Fable `agent-review` |
+| OpenCode, Hermes, DeepSeek Harness, Pi | `agent-work`. OpenCode stosuje prefiks `cpa-gui/`, Pi `cliproxyapi/` |
+| Antigravity CLI i Copilot CLI | `agent-work` przez integrację uruchomieniową EZCPA, która wczytuje dane połączenia |
+| Grok Build | `patron/grok-4.7` |
+| Gemini CLI | Oddzielna konfiguracja klienta. Adapter ACP w T3 może wymagać logowania Google |
+
+T3 Code zarządza wspólnymi MCP dla sesji T3. Nie powielaj tych wpisów
+w projekcie. Niezależne CLI mają odrębne katalogi MCP. EZCPA 0.3.163
+udostępnia synchronizację MCP do OpenClaw. Sprawdzenie aktywnego profilu
+i protokołu nie zastępuje testu sesji danego klienta.
+
 ## Weryfikacja etapów
 
 Na karcie sprawdź konkretną zmianę oraz sytuację, która musi zostać odrzucona.
