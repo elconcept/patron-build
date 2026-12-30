@@ -270,3 +270,24 @@ test('backend keeps its own healthcheck and the gateway does not exhaust the sha
   assert.ok(services['web-gw'].healthcheck.test.some(arg => arg.endsWith('/backend/health')));
   assert.ok(!Object.keys(services.backend.environment).some(key => key.startsWith('RATE_LIMIT_')));
 });
+
+test('public database inputs remain readable by container users with private umask', t => {
+  const temp = mkdtempSync(join(tmpdir(),'patron-permissions-'));
+  t.after(() => rmSync(temp,{recursive:true,force:true}));
+  const previous = process.umask(0o077);
+  try {
+    const file = join(temp,'db','webhooks.sql');
+    const data = Buffer.from('public SQL');
+    saveInput(file,data);
+    assert.equal(statSync(file).mode & 0o777,0o644);
+    assert.equal(statSync(temp).mode & 0o777,0o700);
+    const secret = join(temp,'.env');
+    ensureConfig(secret);
+    assert.equal(statSync(secret).mode & 0o777,0o600);
+    const original = statSync(file).ino;
+    saveInput(file,data);
+    assert.equal(statSync(file).ino,original);
+    assert.deepEqual(readFileSync(file),data);
+    assert.throws(() => saveInput(file,Buffer.from('changed')));
+  } finally { process.umask(previous); }
+});

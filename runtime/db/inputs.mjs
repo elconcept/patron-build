@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { prepare } from '../../tools/guard.mjs';
@@ -34,7 +34,10 @@ export function saveInput(path, data) {
   mkdirSync(dirname(path), {recursive:true});
   const dir = mkdtempSync(join(dirname(path), '.tmp-'));
   try {
-    writeFileSync(join(dir,'file'), data, {mode:0o644});
+    // umask 077 would otherwise hide these public, read-only bind mounts
+    // from PostgreSQL and Envoy. Only touch the new file before publication.
+    writeFileSync(join(dir,'file'), data, {flag:'wx',mode:0o600});
+    chmodSync(join(dir,'file'),0o644);
     try { linkSync(join(dir,'file'), path); }
     catch (error) {
       if (error.code !== 'EEXIST' || !present(path,digest)) throw error;
