@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
@@ -172,4 +173,120 @@ test('only explicit inputs and completed steps are accepted', () => {
   Object.setPrototypeOf(names,ORDER);
   assert.throws(() => acceptanceProof(GOOD_ENV,names));
   assert.equal(acceptanceProof(GOOD_ENV,ORDER),'25be7ffb7ec38a0bf680fad32a24341aa9e1c792dd1bf32b3c632b2c88560526');
+});
+
+test('incomplete or interrupted runs have no proof and never log raw exceptions', async () => {
+  const { executeSteps } = await import('./e2e/steps.mjs');
+  for (const step of ORDER) {
+    const emitted = [];
+    let clean = 0;
+    const actions = Object.fromEntries(ORDER.map(name => [name,async () => {
+      if (name === 'cleanup') clean++;
+      if (step === name) throw new Error('marker-to-hide');
+    }]));
+    await assert.rejects(executeSteps(actions,name => emitted.push(name)),err =>
+      err.message.includes(step) && !err.message.includes('marker-to-hide'));
+    assert.equal(clean,1);
+    assert.throws(() => acceptanceProof(GOOD_ENV,emitted));
+  }
+});
+
+test('operator issuance retry window is reported without replaying the POST', async () => {
+  const { executeSteps } = await import('./e2e/steps.mjs');
+  let calls = 0;
+  const actions = Object.fromEntries(ORDER.map(name => [name,() => {}]));
+  actions.bootstrap = () => { calls++; throw new Error('Repertorium issuance HTTP 429. Retry after 86385s.'); };
+  await assert.rejects(executeSteps(actions,() => {}),/bootstrap.*HTTP 429.*86385s/);
+  assert.equal(calls,1);
+});
+
+test('runner cannot start or produce proof from a pull request or local CI tags', () => {
+  for (const args of [[],['--local'],['--skip'],['--e2e','--local']]) {
+    const result = spawnSync(process.execPath,['tests/e2e/run.mjs',...args],{encoding:'utf8',
+      env:{PATH:process.env.PATH,GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'pull_request',AZURE_DOCUMENT_KEY:'marker-to-hide'}});
+    assert.notEqual(result.status,0);
+    assert.doesNotMatch(result.stdout + result.stderr,/marker-to-hide|e2e_proof=|ERR_MODULE_NOT_FOUND|Cannot find module/);
+  }
+});
+
+for (const target of ['surfaces', 'cleanup']) {
+  test(`SIGTERM during ${target} fails with StepFailure, runs cleanup once, and yields no proof`, () => {
+    const script = `
+      import { execFileSync } from 'node:child_process';
+      import { acceptanceProof, executeSteps, StepFailure, steps } from './tests/e2e/steps.mjs';
+      const env = ${JSON.stringify(GOOD_ENV)};
+      const target = ${JSON.stringify(target)};
+      const controller = new AbortController();
+      process.on('SIGTERM', () => controller.abort());
+      const called = [];
+      const actions = Object.fromEntries(steps.map(name => [name, () => {
+        called.push(name);
+        if (name === target) {
+          execFileSync(process.execPath, ['-e', 'process.kill(process.ppid,"SIGTERM")']);
+        }
+      }]));
+      let proof = null;
+      let isStepFailure = false;
+      let failureMessage = null;
+      try {
+        const completed = await executeSteps(actions, () => {}, controller.signal);
+        proof = acceptanceProof(env, completed);
+      } catch (error) {
+        isStepFailure = error instanceof StepFailure;
+        failureMessage = error?.message ?? null;
+      }
+      process.stdout.write(JSON.stringify({ proof, isStepFailure, failureMessage, called }));
+    `;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH },
+      timeout: 5000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const data = JSON.parse(result.stdout);
+    assert.equal(data.proof, null);
+    assert.equal(data.isStepFailure, true);
+    assert.match(data.failureMessage ?? '', /^E2E failed at [a-z-]+ \(/);
+    assert.equal(data.called.filter(name => name === 'cleanup').length, 1);
+    const idx = data.called.indexOf(target);
+    assert.notEqual(idx, -1);
+    assert.deepEqual(data.called.slice(idx + 1).filter(name => name !== 'cleanup'), []);
+  });
+}
+
+test('StepFailure bounds hostile, non-string, match and toString errors to the step name without leaking markers', async () => {
+  const { executeSteps, StepFailure } = await import('./e2e/steps.mjs');
+  const MARKER = 'PRIVATE-MARKER-PB068';
+  let getterCalls = 0;
+  let toStringCalls = 0;
+  const hostile = [
+    { message: 123, stack: 456 },
+    { message: ['Repertorium issuance HTTP 429.'], stack: [MARKER] },
+    { get message() { throw new Error(MARKER); }, stack: 'ignored' },
+    { message: 'ignored', get stack() { throw new Error(MARKER); } },
+    { get message() { return getterCalls++ === 0 ? 'Repertorium issuance HTTP 429.' : MARKER; } },
+    { stack: { match: () => [MARKER] } },
+    { message: { toString: () => MARKER }, stack: { toString: () => MARKER } },
+    { message: { toString: () => (toStringCalls++ === 0 ? 'Repertorium issuance HTTP 429.' : MARKER) } },
+    { toString: () => MARKER },
+  ];
+
+  for (const thrown of hostile) {
+    let clean = 0;
+    const actions = Object.fromEntries(ORDER.map(name => [name, () => {
+      if (name === 'cleanup') clean++;
+      if (name === 'scan') throw thrown;
+    }]));
+    await assert.rejects(executeSteps(actions, () => {}), err => {
+      assert.ok(err instanceof StepFailure);
+      const match = /^E2E failed at ([a-z-]+) \(([^()]+)\)$/.exec(err.message);
+      assert.ok(match, `unexpected message: ${err.message}`);
+      assert.equal(match[1], 'scan');
+      assert.ok(!err.message.includes(MARKER));
+      assert.ok(!String(err.stack ?? '').includes(MARKER));
+      assert.equal(err.cause, undefined);
+      return true;
+    });
+    assert.equal(clean, 1);
+  }
 });

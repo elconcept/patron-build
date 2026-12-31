@@ -1,5 +1,6 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -15,10 +16,13 @@ import { spawnSync } from 'node:child_process';
 
 const script = resolve('tools/publish.sh');
 const token = 'synthetic-secret-token-123';
+const repo = 'private-owner/patron';
 const tag = 'sha-' + 'a'.repeat(24);
 const backendDigest = 'sha256:' + '1'.repeat(64);
 const frontendDigest = 'sha256:' + '2'.repeat(64);
 const mismatchDigest = 'sha256:' + '3'.repeat(64);
+const expectedMain = '4'.repeat(40);
+const movedMain = '5'.repeat(40);
 
 const dockerStub = `#!/usr/bin/env bash
 set -euo pipefail
@@ -53,6 +57,8 @@ case "$cmd" in
     printf '%s\\n' "$DOCKER_CONFIG" >> "$TEST_STATE/docker-config-during.log"
     ;;
   pull)
+    test -z "\${DOCKERHUB_TOKEN:-}" || exit 47
+    jq -e --arg grant "$TEST_GRANT" '.auths["https://index.docker.io/v1/"] == {registrytoken:$grant}' "$DOCKER_CONFIG/config.json" >/dev/null || exit 48
     [[ "$2" == *"@sha256:"* ]] || exit 46
     ;;
   tag)
@@ -98,7 +104,11 @@ const curlStub = `#!/usr/bin/env bash
 set -euo pipefail
 printf 'curl %s\\n' "$*" >> "$TEST_STATE/calls.log"
 body="$(cat)"
-if [[ "$*" == *"--data-binary"* ]]; then
+if [[ "$*" == *"https://auth.docker.io/token"* ]]; then
+  [[ "$*" == *"scope=repository:private-owner/patron:pull" ]] || exit 71
+  [[ "$body" == *"Authorization: Basic "* ]] || exit 72
+  printf '{"token":"%s","expires_in":300}\\n' "$TEST_GRANT"
+elif [[ "$*" == *"--data-binary"* ]]; then
   printf '%s' "$body" > "$TEST_STATE/auth-body.json"
   printf '{"access_token":"%s"}\\n' "$TEST_STATE_TOKEN"
 elif [[ "$*" == *"--config"* ]]; then
@@ -110,6 +120,16 @@ elif [[ "$*" == *"--config"* ]]; then
   fi
 else
   exit 20
+fi
+`;
+
+const gitStub = `#!/usr/bin/env bash
+set -euo pipefail
+printf 'git %s\\n' "$*" >> "$TEST_STATE/calls.log"
+if [ "$1" = ls-remote ]; then
+  printf '%s\\trefs/heads/main\\n' "$TEST_MAIN_SHA"
+else
+  exit 30
 fi
 `;
 
@@ -131,8 +151,10 @@ printf 'smoke %s\\n' "$*" >> state/calls.log
 `);
   writeFileSync(join(bin, 'docker'), dockerStub);
   writeFileSync(join(bin, 'curl'), curlStub);
+  writeFileSync(join(bin, 'git'), gitStub);
   chmodSync(join(bin, 'docker'), 0o755);
   chmodSync(join(bin, 'curl'), 0o755);
+  chmodSync(join(bin, 'git'), 0o755);
   writeFileSync(join(state, 'calls.log'), '');
   writeFileSync(join(state, 'pushed.log'), '');
   if (backend) writeFileSync(join(state, 'have-backend'), '');
@@ -145,6 +167,11 @@ printf 'smoke %s\\n' "$*" >> state/calls.log
   };
 }
 
+function grant(actions = ['pull'], name = repo, lifetime = 300) {
+  const claims = {iat:10,exp:10+lifetime,access:[{type:'repository',name,actions}]};
+  return 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
+}
+
 function runPublish(f, overrides = {}, args = []) {
   const env = {
     PATH: join(f.bin) + ':' + process.env.PATH,
@@ -153,6 +180,7 @@ function runPublish(f, overrides = {}, args = []) {
     TEST_STATE: f.state,
     TEST_REGISTRY: 'empty',
     TEST_STATE_TOKEN: token,
+    TEST_GRANT: grant(),
     TEST_HOST_CONFIG: f.hostConfig,
     TEST_PRIVATE: f.options.privateRepo ? 'true' : 'false',
     TEST_FAIL_PUSH: f.options.failPush,
@@ -160,14 +188,18 @@ function runPublish(f, overrides = {}, args = []) {
     TEST_MISMATCH_DIGEST: mismatchDigest,
     TEST_BACKEND_DIGEST: backendDigest,
     TEST_FRONTEND_DIGEST: frontendDigest,
+    TEST_MAIN_SHA: expectedMain,
     DOCKERHUB_USERNAME: 'private-owner',
     DOCKERHUB_TOKEN: token,
     IMAGE_TAG: tag,
     DOCKER_CONFIG: f.hostConfig,
     GITHUB_OUTPUT: f.githubOutput,
-    ...overrides,
   };
-  return spawnSync('bash', [script, ...args], { cwd:f.root, env, encoding: 'utf8' });
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) delete env[key];
+    else env[key] = value;
+  }
+  return spawnSync('bash', [script, ...args], { cwd: f.root, env, encoding: 'utf8' });
 }
 
 const readLines = file => {
@@ -175,31 +207,81 @@ const readLines = file => {
   return readFileSync(file, 'utf8').split('\n').filter(Boolean);
 };
 
-test('publishes both version tags before latest and writes verified digests', t => {
+const proofFor = (values = {}) => {
+  const input = {
+    tag,
+    backendDigest,
+    frontendDigest,
+    expectedMain,
+    runId: '12345',
+    attempt: '1',
+    ...values,
+  };
+  return createHash('sha256')
+    .update([input.tag, input.backendDigest, input.frontendDigest, input.expectedMain, input.runId, input.attempt].join('\n') + '\n')
+    .digest('hex');
+};
+
+function promoteEnv(overrides = {}) {
+  const values = {
+    EXPECTED_BACKEND_DIGEST: backendDigest,
+    EXPECTED_FRONTEND_DIGEST: frontendDigest,
+    EXPECTED_MAIN: expectedMain,
+    GITHUB_RUN_ID: '12345',
+    GITHUB_RUN_ATTEMPT: '1',
+    ...overrides,
+  };
+  const proof = proofFor({
+    backendDigest: values.EXPECTED_BACKEND_DIGEST,
+    frontendDigest: values.EXPECTED_FRONTEND_DIGEST,
+    expectedMain: values.EXPECTED_MAIN,
+    runId: values.GITHUB_RUN_ID,
+    attempt: values.GITHUB_RUN_ATTEMPT,
+  });
+  return {
+    ...values,
+    E2E_PROOF: Object.prototype.hasOwnProperty.call(overrides, 'E2E_PROOF') ? overrides.E2E_PROOF : proof,
+  };
+}
+
+const pullEnv = { EXPECTED_BACKEND_DIGEST: backendDigest, EXPECTED_FRONTEND_DIGEST: frontendDigest };
+const confirmed = { EXPECTED_BACKEND_DIGEST: backendDigest, EXPECTED_FRONTEND_DIGEST: frontendDigest };
+
+test('missing or unknown mode is rejected before preflight or network', t => {
+  for (const args of [[], ['--other'], ['--check', '--stage']]) {
+    const f = fixture();
+    t.after(() => rmSync(f.root, { recursive: true, force: true }));
+
+    const result = runPublish(f, {}, args);
+    assert.notEqual(result.status, 0, JSON.stringify(args));
+    assert.match(result.stderr, /expected|unknown/i);
+    assert.deepEqual(readLines(join(f.state, 'calls.log')), []);
+    assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+    assert.ok(!(result.stdout + result.stderr).includes(token));
+  }
+});
+
+test('stage uploads both missing version tags without pulling or promoting and writes both digests', t => {
   const f = fixture();
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
 
-  const result = runPublish(f);
+  const result = runPublish(f, {}, ['--stage']);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, '');
 
   const calls = readLines(join(f.state, 'calls.log'));
   const pushes = readLines(join(f.state, 'pushed.log'));
   assert.deepEqual(pushes, [
-    `private-owner/patron:backend-${tag}`,
-    `private-owner/patron:frontend-${tag}`,
-    'private-owner/patron:backend-latest',
-    'private-owner/patron:frontend-latest',
+    `${repo}:backend-${tag}`,
+    `${repo}:frontend-${tag}`,
   ]);
-  assert.ok(calls.includes(`docker tag patron-backend:latest private-owner/patron:backend-${tag}`));
-  assert.ok(calls.includes(`docker tag patron-frontend:latest private-owner/patron:frontend-${tag}`));
+  assert.ok(calls.includes(`docker tag patron-backend:latest ${repo}:backend-${tag}`));
+  assert.ok(calls.includes(`docker tag patron-frontend:latest ${repo}:frontend-${tag}`));
   assert.ok(calls.includes('docker login --username private-owner --password-stdin'));
-  for (const ref of [
-    `private-owner/patron:backend-${tag}`,
-    `private-owner/patron:frontend-${tag}`,
-    'private-owner/patron:backend-latest',
-    'private-owner/patron:frontend-latest',
-  ]) {
+  assert.ok(!calls.some(line => line.startsWith('docker pull ')));
+  assert.ok(!calls.some(line => line.startsWith('docker buildx imagetools create')));
+  assert.ok(!calls.some(line => line.startsWith('git ')));
+  for (const ref of [`${repo}:backend-${tag}`, `${repo}:frontend-${tag}`]) {
     assert.ok(calls.includes(`docker buildx imagetools inspect --format {{.Manifest.Digest}} ${ref}`));
   }
 
@@ -228,14 +310,51 @@ test('publishes both version tags before latest and writes verified digests', t 
   assert.ok(!observable.includes(token), 'secret must not appear on argv or logs');
 });
 
-test('missing local image stops before any network call or push', () => {
+test('stage leaves existing version tags intact and still writes both digests', t => {
+  const f = fixture();
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+
+  const result = runPublish(f, { TEST_REGISTRY: 'present' }, ['--stage']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), []);
+  const calls = readLines(join(f.state, 'calls.log'));
+  assert.ok(!calls.some(line => line.startsWith('docker tag ')));
+  assert.ok(!calls.some(line => line.startsWith('docker push ')));
+  assert.ok(!calls.some(line => line.startsWith('docker pull ')));
+  assert.ok(!calls.some(line => line.startsWith('docker buildx imagetools create')));
+  assert.equal(
+    readFileSync(f.githubOutput, 'utf8'),
+    `backend_digest=${backendDigest}\nfrontend_digest=${frontendDigest}\n`,
+  );
+});
+
+test('stage uploads only the missing tag after an interrupted release', t => {
+  const f = fixture();
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+
+  const result = runPublish(f, { TEST_REGISTRY: 'partial' }, ['--stage']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), [`${repo}:frontend-${tag}`]);
+  const calls = readLines(join(f.state, 'calls.log'));
+  assert.ok(!calls.includes(`docker tag patron-backend:latest ${repo}:backend-${tag}`));
+  assert.ok(!calls.includes(`docker push ${repo}:backend-${tag}`));
+  assert.ok(calls.includes(`docker tag patron-frontend:latest ${repo}:frontend-${tag}`));
+  assert.ok(!calls.some(line => line.startsWith('docker pull ')));
+  assert.ok(!calls.some(line => line.startsWith('docker buildx imagetools create')));
+  assert.equal(
+    readFileSync(f.githubOutput, 'utf8'),
+    `backend_digest=${backendDigest}\nfrontend_digest=${frontendDigest}\n`,
+  );
+});
+
+test('stage requires both local images before any network call or push', () => {
   for (const missing of ['backend', 'frontend']) {
     const f = fixture({
       backend: missing !== 'backend',
       frontend: missing !== 'frontend',
     });
     try {
-      const result = runPublish(f);
+      const result = runPublish(f, {}, ['--stage']);
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, new RegExp(`missing required local image: patron-${missing}:latest`));
       const calls = readLines(join(f.state, 'calls.log'));
@@ -257,7 +376,7 @@ test('public repository is rejected before login or push', t => {
   const f = fixture({ privateRepo: false });
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
 
-  const result = runPublish(f);
+  const result = runPublish(f, {}, ['--stage']);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /must be private/);
   const calls = readLines(join(f.state, 'calls.log'));
@@ -270,15 +389,15 @@ test('public repository is rejected before login or push', t => {
   assert.ok(!(calls.join('\n') + result.stdout + result.stderr).includes(token));
 });
 
-test('failure of second version push does not push latest', t => {
-  const f = fixture({ failPush: `private-owner/patron:frontend-${tag}` });
+test('failed version push stops stage without promoting or writing digests', t => {
+  const f = fixture({ failPush: `${repo}:frontend-${tag}` });
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
 
-  const result = runPublish(f);
+  const result = runPublish(f, {}, ['--stage']);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, new RegExp(`failed to push private-owner/patron:frontend-${tag}`));
+  assert.match(result.stderr, new RegExp(`failed to push ${repo}:frontend-${tag}`));
   assert.deepEqual(readLines(join(f.state, 'pushed.log')), [
-    `private-owner/patron:backend-${tag}`,
+    `${repo}:backend-${tag}`,
   ]);
   const calls = readLines(join(f.state, 'calls.log'));
   assert.ok(!calls.some(line => line.includes(':backend-latest')));
@@ -287,28 +406,164 @@ test('failure of second version push does not push latest', t => {
   assert.ok(!(calls.join('\n') + result.stdout + result.stderr).includes(token));
 });
 
-test('digest mismatch blocks GITHUB_OUTPUT', t => {
-  const f = fixture({ mismatch: true });
+test('pull tests only the expected registry digests and never pushes', t => {
+  const f = fixture({ backend: false, frontend: false });
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
 
-  const result = runPublish(f);
+  const result = runPublish(f, { TEST_REGISTRY: 'present', ...pullEnv }, ['--pull']);
+  assert.equal(result.status, 0, result.stderr);
+
+  const calls = readLines(join(f.state, 'calls.log'));
+  const backend = `${repo}@${backendDigest}`;
+  const frontend = `${repo}@${frontendDigest}`;
+  assert.ok(calls.includes(`docker pull --quiet ${backend}`));
+  assert.ok(calls.includes(`docker pull --quiet ${frontend}`));
+  assert.ok(calls.includes(`smoke ${backend} ${frontend}`));
+  assert.equal(calls.filter(line => line.startsWith('smoke ')).length, 1);
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), []);
+  assert.ok(!calls.some(line => line.startsWith('docker push ')));
+  assert.ok(!calls.some(line => line.startsWith('docker tag ')));
+  assert.ok(!calls.some(line => line.startsWith('docker buildx imagetools create')));
+  assert.ok(!calls.some(line => line.startsWith('git ')));
+  assert.ok(!(calls.join('\n') + result.stdout + result.stderr).includes(token));
+});
+
+test('pull requires both expected digests matching registry versions', t => {
+  for (const env of [
+    { ...pullEnv, EXPECTED_BACKEND_DIGEST: undefined },
+    { ...pullEnv, EXPECTED_FRONTEND_DIGEST: undefined },
+    { ...pullEnv, EXPECTED_BACKEND_DIGEST: mismatchDigest },
+    { ...pullEnv, EXPECTED_FRONTEND_DIGEST: mismatchDigest },
+    { ...pullEnv, EXPECTED_BACKEND_DIGEST: 'malformed' },
+    { ...pullEnv, TEST_BACKEND_DIGEST: mismatchDigest },
+    { ...pullEnv, TEST_FRONTEND_DIGEST: mismatchDigest },
+  ]) {
+    const f = fixture({ backend: false, frontend: false });
+    t.after(() => rmSync(f.root, { recursive: true, force: true }));
+
+    const result = runPublish(f, { TEST_REGISTRY: 'present', ...env }, ['--pull']);
+    assert.notEqual(result.status, 0, JSON.stringify(env));
+    assert.match(result.stderr, /EXPECTED_|recorded/i);
+    const calls = readLines(join(f.state, 'calls.log'));
+    assert.ok(!calls.some(line => line.startsWith('docker pull ')));
+    assert.ok(!calls.some(line => line.startsWith('smoke ')));
+    assert.ok(!calls.some(line => line.startsWith('docker push ')));
+    assert.deepEqual(readLines(join(f.state, 'pushed.log')), []);
+    assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+  }
+});
+
+test('pull smoke failure blocks promotion without credentials or pushes', t => {
+  const f = fixture({ backend: false, frontend: false });
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+  writeFileSync(join(f.state, 'fail-smoke'), '');
+
+  const result = runPublish(f, { TEST_REGISTRY: 'present', ...pullEnv }, ['--pull']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /smoke/i);
+  const calls = readLines(join(f.state, 'calls.log'));
+  const backend = `${repo}@${backendDigest}`;
+  const frontend = `${repo}@${frontendDigest}`;
+  for (const ref of [backend, frontend]) assert.ok(calls.includes(`docker pull --quiet ${ref}`));
+  assert.ok(calls.includes(`smoke ${backend} ${frontend}`));
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), []);
+  assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+});
+
+test('promote verifies proof and fresh main, then promotes and verifies both aliases without local images', t => {
+  const f = fixture({ backend: false, frontend: false });
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+
+  const result = runPublish(f, { TEST_REGISTRY: 'present', ...promoteEnv() }, ['--promote']);
+  assert.equal(result.status, 0, result.stderr);
+
+  const calls = readLines(join(f.state, 'calls.log'));
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), [
+    `${repo}:backend-latest`,
+    `${repo}:frontend-latest`,
+  ]);
+  assert.ok(calls.includes(
+    `docker buildx imagetools create --prefer-index=false --tag ${repo}:backend-latest ${repo}@${backendDigest}`,
+  ));
+  assert.ok(calls.includes(
+    `docker buildx imagetools create --prefer-index=false --tag ${repo}:frontend-latest ${repo}@${frontendDigest}`,
+  ));
+  for (const ref of [`${repo}:backend-latest`, `${repo}:frontend-latest`]) {
+    assert.ok(calls.includes(`docker buildx imagetools inspect --format {{.Manifest.Digest}} ${ref}`));
+  }
+  assert.ok(calls.some(line => line.startsWith('git ls-remote') && line.includes('refs/heads/main')));
+  assert.ok(!calls.some(line => line.startsWith('docker pull ')));
+  assert.ok(!calls.some(line => line.startsWith('docker push ')));
+  assert.ok(!calls.some(line => line.startsWith('docker tag ')));
+  assert.ok(!calls.some(line => line.startsWith('docker image ')));
+  assert.ok(!calls.some(line => line.startsWith('smoke ')));
+  assert.ok(!(calls.join('\n') + result.stdout + result.stderr).includes(token));
+});
+
+test('promote rejects a moved main before publishing aliases', t => {
+  const f = fixture({ backend: false, frontend: false });
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+
+  const result = runPublish(f, {
+    TEST_REGISTRY: 'present',
+    TEST_MAIN_SHA: movedMain,
+    ...promoteEnv(),
+  }, ['--promote']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /main/i);
+  const calls = readLines(join(f.state, 'calls.log'));
+  assert.ok(!calls.some(line => line.startsWith('docker buildx imagetools create')));
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), []);
+  assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+});
+
+test('promote rejects missing or changed proof, invalid identity and mismatched digests', t => {
+  for (const overrides of [
+    { E2E_PROOF: undefined },
+    { E2E_PROOF: '0'.repeat(64) },
+    { E2E_PROOF: proofFor({ attempt: '2' }) },
+    { EXPECTED_BACKEND_DIGEST: undefined },
+    { EXPECTED_FRONTEND_DIGEST: undefined },
+    { EXPECTED_BACKEND_DIGEST: 'malformed' },
+    { EXPECTED_BACKEND_DIGEST: mismatchDigest },
+    { EXPECTED_FRONTEND_DIGEST: mismatchDigest },
+    { TEST_BACKEND_DIGEST: mismatchDigest },
+    { TEST_FRONTEND_DIGEST: mismatchDigest },
+    { EXPECTED_MAIN: undefined },
+    { EXPECTED_MAIN: 'A'.repeat(40) },
+    { EXPECTED_MAIN: 'a'.repeat(39) },
+    { GITHUB_RUN_ID: undefined },
+    { GITHUB_RUN_ID: '' },
+    { GITHUB_RUN_ID: 'abc' },
+    { GITHUB_RUN_ID: '0' },
+    { GITHUB_RUN_ATTEMPT: undefined },
+    { GITHUB_RUN_ATTEMPT: '' },
+    { GITHUB_RUN_ATTEMPT: '1.5' },
+    { GITHUB_RUN_ATTEMPT: '0' },
+  ]) {
+    const f = fixture({ backend: false, frontend: false });
+    t.after(() => rmSync(f.root, { recursive: true, force: true }));
+
+    const result = runPublish(f, { TEST_REGISTRY: 'present', ...promoteEnv(overrides) }, ['--promote']);
+    assert.notEqual(result.status, 0, JSON.stringify(overrides));
+    assert.match(result.stderr, /proof|digest|expected|main|recorded|GITHUB_RUN|acceptance/i);
+    const calls = readLines(join(f.state, 'calls.log'));
+    assert.ok(!calls.some(line => line.startsWith('docker buildx imagetools create')), JSON.stringify(overrides));
+    assert.deepEqual(readLines(join(f.state, 'pushed.log')), []);
+    assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+    assert.ok(!(calls.join('\n') + result.stdout + result.stderr).includes(token));
+  }
+});
+
+test('promote blocks when latest alias digest does not match version digest', t => {
+  const f = fixture({ backend: false, frontend: false, mismatch: true });
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+
+  const result = runPublish(f, { TEST_REGISTRY: 'present', ...promoteEnv() }, ['--promote']);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /backend latest digest does not match version digest/);
   assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
 });
-
-test('invalid tag is rejected before preflight or network', t => {
-  const f = fixture();
-  t.after(() => rmSync(f.root, { recursive: true, force: true }));
-
-  const result = runPublish(f, { IMAGE_TAG: 'latest' });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /IMAGE_TAG must be sha-/);
-  assert.deepEqual(readLines(join(f.state, 'calls.log')), []);
-  assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
-});
-
-const confirmed = {EXPECTED_BACKEND_DIGEST:backendDigest, EXPECTED_FRONTEND_DIGEST:frontendDigest};
 
 test('only two recorded versions and two matching aliases qualify as unchanged', t => {
   for (const [mode, mismatch, receipt, current] of [
@@ -317,7 +572,7 @@ test('only two recorded versions and two matching aliases qualify as unchanged',
   ]) {
     const f = fixture({backend:false, frontend:false, mismatch});
     t.after(() => rmSync(f.root, {recursive:true, force:true}));
-    const result = runPublish(f, {TEST_REGISTRY:mode,...receipt}, ['--check']);
+    const result = runPublish(f, {TEST_REGISTRY:mode, ...receipt}, ['--check']);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(readLines(join(f.state,'pushed.log')), []);
     assert.ok(readLines(f.githubOutput).includes('current=' + current));
@@ -327,68 +582,106 @@ test('only two recorded versions and two matching aliases qualify as unchanged',
 });
 
 test('missing or replaced recorded versions block checks and writes even if aliases match', t => {
-  for (const args of [[],['--check']]) {
-    for (const scenario of [
-      {TEST_REGISTRY:'partial'}, {TEST_REGISTRY:'empty'}, {TEST_BACKEND_DIGEST:mismatchDigest},
-      {TEST_FRONTEND_DIGEST:mismatchDigest}, {EXPECTED_BACKEND_DIGEST:''}, {EXPECTED_FRONTEND_DIGEST:'malformed'},
-    ]) {
-      const f = fixture();
-      t.after(() => rmSync(f.root, {recursive:true,force:true}));
-      const result = runPublish(f, {TEST_REGISTRY:'present', ...confirmed,...scenario}, args);
-      assert.notEqual(result.status, 0, JSON.stringify(scenario));
-      assert.match(result.stderr, /recorded/);
-      assert.deepEqual(readLines(join(f.state,'pushed.log')), []);
-      assert.equal(readFileSync(f.githubOutput,'utf8'),'');
-    }
-  }
-});
-
-test('complete versions without a receipt are pulled and tested before restoring evidence', t => {
-  const f = fixture();
-  t.after(() => rmSync(f.root, {recursive:true,force:true}));
-  const result = runPublish(f, {TEST_REGISTRY:'present'});
-  assert.equal(result.status,0,result.stderr);
-  const log = readLines(join(f.state,'calls.log'));
-  const smoke = log.indexOf('smoke private-owner/patron@' + backendDigest + ' private-owner/patron@' + frontendDigest);
-  assert.ok(smoke >= 0 && smoke < log.findIndex(s => s.startsWith('docker buildx imagetools create')));
-  assert.ok(!log.some(s => s.startsWith('docker push ')));
-});
-
-test('retry never overwrites an existing version and promotes the verified digest', t => {
-  const f = fixture();
-  t.after(() => rmSync(f.root, {recursive:true,force:true}));
-  const result = runPublish(f, {TEST_REGISTRY:'partial'});
-  assert.equal(result.status,0,result.stderr);
-  assert.deepEqual(readLines(join(f.state,'pushed.log')), [
-    'private-owner/patron:frontend-' + tag, 'private-owner/patron:backend-latest', 'private-owner/patron:frontend-latest',
-  ]);
-  assert.ok(readLines(join(f.state,'calls.log')).some(line =>
-    line === 'docker buildx imagetools create --prefer-index=false --tag private-owner/patron:backend-latest private-owner/patron@' + backendDigest));
-});
-
-test('a registry error cannot be mistaken for an absent version', t => {
-  for (const args of [[],['--check'],['--other']]) {
+  for (const scenario of [
+    {TEST_REGISTRY:'partial'}, {TEST_REGISTRY:'empty'}, {TEST_BACKEND_DIGEST:mismatchDigest},
+    {TEST_FRONTEND_DIGEST:mismatchDigest}, {EXPECTED_BACKEND_DIGEST:''}, {EXPECTED_FRONTEND_DIGEST:'malformed'},
+  ]) {
     const f = fixture();
-    t.after(() => rmSync(f.root, {recursive:true,force:true}));
-    const result = runPublish(f, {TEST_REGISTRY:'outage'}, args);
-    assert.notEqual(result.status,0);
+    t.after(() => rmSync(f.root, {recursive:true, force:true}));
+    const result = runPublish(f, {TEST_REGISTRY:'present', ...confirmed, ...scenario}, ['--check']);
+    assert.notEqual(result.status, 0, JSON.stringify(scenario));
+    assert.match(result.stderr, /recorded/);
     assert.deepEqual(readLines(join(f.state,'pushed.log')), []);
     assert.equal(readFileSync(f.githubOutput,'utf8'),'');
   }
 });
 
-test('interrupted release tests pulled digests without credentials, blocks aliases on failure', t => {
+test('invalid tag is rejected before preflight or network', t => {
   const f = fixture();
-  t.after(() => rmSync(f.root, {recursive:true,force:true}));
-  writeFileSync(join(f.state,'fail-smoke'),'');
-  const result = runPublish(f, {TEST_REGISTRY:'partial'});
-  assert.notEqual(result.status,0);
-  assert.match(result.stderr,/smoke/i);
-  const calls = readLines(join(f.state,'calls.log'));
-  const backend = 'private-owner/patron@' + backendDigest;
-  const frontend = 'private-owner/patron@' + frontendDigest;
-  for (const ref of [backend,frontend]) assert.ok(calls.includes('docker pull --quiet ' + ref));
-  assert.ok(calls.includes('smoke ' + backend + ' ' + frontend));
-  assert.deepEqual(readLines(join(f.state,'pushed.log')),['private-owner/patron:frontend-' + tag]);
-  assert.equal(readFileSync(f.githubOutput,'utf8'),'');
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+
+  const result = runPublish(f, { IMAGE_TAG: 'latest' }, ['--stage']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /IMAGE_TAG must be sha-/);
+  assert.deepEqual(readLines(join(f.state, 'calls.log')), []);
+  assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+});
+
+test('a registry error cannot be mistaken for an absent version', t => {
+  for (const { args, env } of [
+    { args: ['--check'], env: {} },
+    { args: ['--stage'], env: {} },
+    { args: ['--pull'], env: pullEnv },
+    { args: ['--promote'], env: promoteEnv() },
+  ]) {
+    const f = fixture();
+    t.after(() => rmSync(f.root, {recursive:true, force:true}));
+    const result = runPublish(f, { TEST_REGISTRY: 'outage', ...env }, args);
+    assert.notEqual(result.status, 0, JSON.stringify(args));
+    assert.deepEqual(readLines(join(f.state, 'pushed.log')), []);
+    assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+  }
+});
+
+test('interrupted release resumes through stage, pull and promote on the same state', t => {
+  const f = fixture();
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+  const backendVersion = `${repo}:backend-${tag}`;
+  const frontendVersion = `${repo}:frontend-${tag}`;
+  const backend = `${repo}@${backendDigest}`;
+  const frontend = `${repo}@${frontendDigest}`;
+
+  const staged = runPublish(f, { TEST_REGISTRY: 'partial' }, ['--stage']);
+  assert.equal(staged.status, 0, staged.stderr);
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), [frontendVersion]);
+  assert.equal(
+    readFileSync(f.githubOutput, 'utf8'),
+    `backend_digest=${backendDigest}\nfrontend_digest=${frontendDigest}\n`,
+  );
+  let calls = readLines(join(f.state, 'calls.log'));
+  assert.ok(!calls.includes(`docker push ${backendVersion}`));
+  assert.ok(!calls.some(line => line.startsWith('docker buildx imagetools create')));
+  assert.ok(!calls.some(line => line.startsWith('docker pull ')));
+
+  writeFileSync(join(f.state, 'calls.log'), '');
+  const pulled = runPublish(f, { TEST_REGISTRY: 'partial', ...pullEnv }, ['--pull']);
+  assert.equal(pulled.status, 0, pulled.stderr);
+  calls = readLines(join(f.state, 'calls.log'));
+  assert.ok(calls.includes(`docker pull --quiet ${backend}`));
+  assert.ok(calls.includes(`docker pull --quiet ${frontend}`));
+  assert.ok(calls.includes(`smoke ${backend} ${frontend}`));
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), [frontendVersion]);
+
+  writeFileSync(join(f.state, 'calls.log'), '');
+  const promoted = runPublish(f, { TEST_REGISTRY: 'partial', ...promoteEnv() }, ['--promote']);
+  assert.equal(promoted.status, 0, promoted.stderr);
+  calls = readLines(join(f.state, 'calls.log'));
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), [
+    frontendVersion,
+    `${repo}:backend-latest`,
+    `${repo}:frontend-latest`,
+  ]);
+  assert.ok(!calls.some(line => line.startsWith('docker push ')));
+  assert.ok(calls.some(line => line.startsWith('git ls-remote') && line.includes('refs/heads/main')));
+  assert.ok(!calls.some(line => line.startsWith('docker pull ')));
+});
+
+test('inspection and pulling use a short-lived repository pull grant, never a write login', t => {
+  for (const mode of ['--check','--pull']) {
+    const f = fixture();
+    t.after(() => rmSync(f.root,{recursive:true,force:true}));
+    for (const bad of [grant(['pull','push']),grant([]),grant(['pull'],'another/repo'),grant(['pull'],3600),grant(['pull'],repo,3600),'broken']) {
+      const result = runPublish(f,{...pullEnv,TEST_REGISTRY:'present',TEST_GRANT:bad},[mode]);
+      assert.notEqual(result.status,0);
+      assert.ok(!result.stderr.includes(bad));
+    }
+    const calls = readLines(join(f.state,'calls.log'));
+    assert.ok(!calls.some(line => line.startsWith('docker ')));
+    assert.equal(readFileSync(f.githubOutput,'utf8'),'');
+    const result = runPublish(f,{...pullEnv,TEST_REGISTRY:'present'},[mode]);
+    assert.equal(result.status,0,result.stderr);
+    const all = readLines(join(f.state,'calls.log')).join('\n') + result.stderr + result.stdout;
+    assert.doesNotMatch(all,/docker login|docker push/);
+    assert.ok(!all.includes(grant()) && !all.includes(Buffer.from('private-owner:' + token).toString('base64')));
+  }
 });

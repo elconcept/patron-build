@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 fail() {
   printf 'publish: %s\n' "$1" >&2
   exit 1
 }
 
-[[ $# == 0 || ( $# == 1 && "$1" == --check ) ]] || fail 'expected --check or no arguments'
-mode=${1:-publish}
+[[ $# == 1 ]] || fail 'expected --check, --stage, --pull or --promote'
+mode=$1
+case "$mode" in
+  --check|--stage|--pull|--promote) ;;
+  *) fail 'unknown publication mode' ;;
+esac
 
 for name in DOCKERHUB_USERNAME DOCKERHUB_TOKEN IMAGE_TAG; do
   if [ -z "${!name:-}" ]; then
@@ -24,6 +29,18 @@ recorded_frontend=${EXPECTED_FRONTEND_DIGEST:-}
 if [[ -n "$recorded_backend" || -n "$recorded_frontend" ]]; then
   [[ "$recorded_backend" =~ ^sha256:[0-9a-f]{64}$ && "$recorded_frontend" =~ ^sha256:[0-9a-f]{64}$
     && "$recorded_backend" != "$recorded_frontend" ]] || fail 'invalid recorded image pair'
+fi
+if [[ "$mode" == --pull || "$mode" == --promote ]]; then
+  [[ -n "$recorded_backend" && -n "$recorded_frontend" ]] || fail 'missing recorded image pair'
+fi
+if [[ "$mode" == --promote ]]; then
+  [[ ${EXPECTED_MAIN:-} =~ ^[0-9a-f]{40}$ && ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]*$ &&
+     ${GITHUB_RUN_ATTEMPT:-} =~ ^[1-9][0-9]*$ ]] || fail 'invalid acceptance run'
+  # This binds the output of the separate, required acceptance job to its
+  # inputs. Only the trusted workflow establishes where that output came from.
+  proof=$(printf '%s\n' "$IMAGE_TAG" "$recorded_backend" "$recorded_frontend" \
+    "$EXPECTED_MAIN" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -d' ' -f1)
+  [[ ${E2E_PROOF:-} == "$proof" ]] || fail 'missing or mismatched E2E proof'
 fi
 case "$DOCKERHUB_TOKEN" in
   *$'\n'*|*$'\r'*) fail "DOCKERHUB_TOKEN must be a single line" ;;
@@ -52,7 +69,7 @@ preflight_image() {
     fail "missing required local image: $1"
   fi
 }
-if [[ "$mode" == publish ]]; then
+if [[ "$mode" == --stage ]]; then
   preflight_image "patron-backend:latest"
   preflight_image "patron-frontend:latest"
 fi
@@ -86,7 +103,27 @@ if ! printf '%s' "$repo_response" | jq -e '.is_private == true' >/dev/null 2>&1;
   fail "repository $DOCKERHUB_USERNAME/patron must be private"
 fi
 
-if ! printf '%s\n' "$DOCKERHUB_TOKEN" |
+repo="$DOCKERHUB_USERNAME/patron"
+if [[ "$mode" == --check || "$mode" == --pull ]]; then
+  # The Hub API confirms privacy above. The Docker client receives only
+  # a short-lived grant for reading this repository, never the owner's PAT.
+  basic=$(printf '%s:%s' "$DOCKERHUB_USERNAME" "$DOCKERHUB_TOKEN" | base64 -w0)
+  unset DOCKERHUB_TOKEN token auth_response
+  if ! printf 'header = "Authorization: Basic %s"\n' "$basic" |
+    curl --fail --silent --show-error --max-time 60 --config - \
+      "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull" |
+    jq -e --arg repo "$repo" '
+      .token as $grant |
+      select(.expires_in > 0 and .expires_in <= 300) |
+      ($grant | split(".")[1] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson) |
+      select(.exp > .iat and .exp - .iat <= 300 and (.access | length) == 1 and
+        .access[0].name == $repo and .access[0].type == "repository" and .access[0].actions == ["pull"]) |
+      {auths:{"https://index.docker.io/v1/":{registrytoken:$grant}}}
+    ' >"$DOCKER_CONFIG/config.json" 2>/dev/null; then
+    fail 'cannot obtain a limited Docker Hub pull grant'
+  fi
+  unset basic
+elif ! printf '%s\n' "$DOCKERHUB_TOKEN" |
   docker login --username "$DOCKERHUB_USERNAME" --password-stdin >/dev/null; then
   fail "docker login failed"
 fi
@@ -120,7 +157,6 @@ output() {
   fi
 }
 
-repo="$DOCKERHUB_USERNAME/patron"
 backend_version="$repo:backend-$IMAGE_TAG"
 frontend_version="$repo:frontend-$IMAGE_TAG"
 backend_latest="$repo:backend-latest"
@@ -144,7 +180,7 @@ if [[ "$mode" == --check ]]; then
     exit 0
   fi
   output current true
-else
+elif [[ "$mode" == --stage ]]; then
   # A retry may find one version from a previously interrupted publication.
   # Never replace it. Promote by digest so the local rebuild cannot change it.
   if [[ -z "$backend_digest" ]]; then push_reference "patron-backend:latest" "$backend_version"; fi
@@ -157,24 +193,25 @@ else
   [[ -z "$frontend_digest" || "$frontend_digest" == "$published_frontend" ]] || fail 'frontend version changed'
   backend_digest=$published_backend
   frontend_digest=$published_frontend
+elif [[ "$mode" == --pull ]]; then
   # A resumed pair can contain layers produced by two different runs.
   # Test exactly the manifests to be promoted. No Docker login, token or
   # workflow command files are passed to the test process or its containers.
   docker pull --quiet "$repo@$backend_digest" >/dev/null
   docker pull --quiet "$repo@$frontend_digest" >/dev/null
+  rm -rf "$DOCKER_CONFIG"
   mkdir "$workdir/empty"
   env -i PATH="$PATH" HOME="$workdir/empty" bash tools/smoke.sh \
     "$repo@$backend_digest" "$repo@$frontend_digest" >"$workdir/smoke.log" 2>&1 ||
     fail 'remote image pair did not pass the smoke tests'
   echo 'Verified both pulled image digests together without external networking' >&2
-  [[ $(lookup "$backend_version") == "$backend_digest" ]] || fail 'backend version changed during smoke tests'
-  [[ $(lookup "$frontend_version") == "$frontend_digest" ]] || fail 'frontend version changed during smoke tests'
-  if [[ -n ${EXPECTED_MAIN:-} ]]; then
-    remote=$(git ls-remote --exit-code origin refs/heads/main)
-    [[ "${remote%%[[:space:]]*}" == "$EXPECTED_MAIN" ]] || fail 'main moved before promotion'
-  fi
+elif [[ "$mode" == --promote ]]; then
+  remote=$(git ls-remote --exit-code origin refs/heads/main)
+  [[ "${remote%%[[:space:]]*}" == "$EXPECTED_MAIN" ]] || fail 'main moved before promotion'
   docker buildx imagetools create --prefer-index=false --tag "$backend_latest" "$repo@$backend_digest"
   docker buildx imagetools create --prefer-index=false --tag "$frontend_latest" "$repo@$frontend_digest"
+  [[ $(lookup "$backend_version") == "$backend_digest" ]] || fail 'backend version changed during promotion'
+  [[ $(lookup "$frontend_version") == "$frontend_digest" ]] || fail 'frontend version changed during promotion'
   backend_alias=$(lookup "$backend_latest")
   frontend_alias=$(lookup "$frontend_latest")
   [[ "$backend_digest" == "$backend_alias" ]] || fail 'backend latest digest does not match version digest'

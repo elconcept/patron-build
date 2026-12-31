@@ -1,12 +1,15 @@
 ---
 id: PB-061
 title: Oddziel wysyłkę wersji od promocji po E2E
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@coordinator'
 created_date: '2026-12-29T22:00:27Z'
-updated_date: '2026-12-29T22:00:28Z'
+updated_date: '2026-12-29T22:35:42Z'
 field_updated_at:
   content: '2026-12-29T22:00:28.319Z'
+  status: '2026-12-29T22:35:42.440Z'
+  assignee: '2026-12-29T22:35:42.446Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -19,6 +22,9 @@ ordinal: 61000
 workflow_history:
   - at: '2026-12-29T22:00:27Z'
     status: To Do
+  - at: '2026-12-29T22:35:42Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

@@ -1,9 +1,14 @@
 ---
 id: PB-068
 title: Uruchom scenariusze i przerwij odbiór przy braku dowodów
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@coordinator'
 created_date: '2026-12-29T23:29:43Z'
+updated_date: '2026-12-30T00:19:50Z'
+field_updated_at:
+  status: '2026-12-30T00:19:50.163Z'
+  assignee: '2026-12-30T00:19:50.163Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -21,6 +26,9 @@ ordinal: 68000
 workflow_history:
   - at: '2026-12-29T23:29:43Z'
     status: To Do
+  - at: '2026-12-30T00:19:50Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

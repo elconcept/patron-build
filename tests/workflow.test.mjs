@@ -45,9 +45,13 @@ test('PRs can only run read-only checks without release credentials', () => {
 
 test('only a published, verified pair can write the single release file', () => {
   const record = job('record');
-  assert.match(record,/needs: \[sync, inspect, images\]/);
+  assert.match(record,/needs: \[sync, inspect, e2e, promote\]/);
   assert.match(record,/vars.PUBLISH_IMAGES == 'true'/);
-  assert.match(record,/needs.images.result == 'success'/);
+  assert.match(record,/needs.promote.result == 'success'/);
+  assert.match(record,/needs.e2e.result == 'success'/);
+  assert.doesNotMatch(record,/needs.images.outputs/);
+  assert.match(record,/needs.e2e.outputs.e2e_proof/);
+  assert.ok(record.indexOf('sha256sum') >= 0 && record.indexOf('sha256sum') < record.indexOf('node tools/receipt.mjs --write'));
   assert.match(record,/ref: \$\{\{ needs.sync.outputs.commit \}\}/);
   assert.match(record,/git ls-remote --exit-code origin refs\/heads\/main/);
   assert.match(record,/git diff --cached --name-only[\s\S]+== release.json/);
@@ -59,8 +63,10 @@ test('only a published, verified pair can write the single release file', () => 
   for (const component of ['backend','frontend']) {
     const digest = component + '_digest';
     assert.ok(job('images').includes('steps.pair.outputs.' + digest));
-    assert.ok(record.includes('needs.images.outputs.' + digest));
-    for (const name of ['inspect','images']) assert.ok(job(name).includes('EXPECTED_' + digest.toUpperCase()));
+    assert.ok(record.includes('needs.promote.outputs.' + digest));
+    assert.ok(job('promote').includes('steps.pair.outputs.' + digest));
+    for (const name of ['promote','e2e']) assert.ok(job(name).includes('needs.images.outputs.' + digest));
+    for (const name of ['inspect','images','e2e','promote']) assert.ok(job(name).includes('EXPECTED_' + digest.toUpperCase()));
   }
 });
 
@@ -104,4 +110,53 @@ test('push of runtime or compose.yaml triggers verification and stays owner-revi
   const codeowners = readFileSync('.github/CODEOWNERS', 'utf8');
   assert.match(codeowners, /^\/runtime\/ @elconcept$/m);
   assert.match(codeowners, /^\/compose\.yaml @elconcept$/m);
+});
+
+test('the candidate is pulled by digest before the separate E2E step with runtime secrets', () => {
+  const accept = job('e2e');
+  assert.match(job('images'),/bash tools\/publish.sh --stage/);
+  assert.doesNotMatch(job('images'),/--promote|--pull|AZURE_DOCUMENT|E2E_OPENROUTER/);
+  assert.match(accept,/needs: \[sync, inspect, images\]/);
+  assert.match(accept,/needs.images.result == 'success'/);
+  assert.match(accept,/npm ci --ignore-scripts/);
+  assert.match(accept,/playwright-core\/cli.js install chromium --only-shell/);
+  assert.match(accept,/docker buildx build .*--load .*runtime\/storage/);
+  assert.match(accept,/docker buildx rm/);
+  assert.doesNotMatch(accept,/system prune|builder prune|--promote|--stage/);
+  const blocks = accept.split('\n      - ');
+  const pull = blocks.find(block => block.includes('bash tools/publish.sh --pull'));
+  const check = blocks.find(block => block.includes('node tests/e2e/run.mjs'));
+  assert.ok(pull && check && blocks.indexOf(pull) < blocks.indexOf(check));
+  assert.ok(!accept.includes('--local'));
+  assert.ok(pull.includes('secrets.DOCKERHUB_TOKEN'));
+  assert.equal(accept.match(/secrets\.DOCKERHUB_TOKEN/g).length,1);
+  assert.doesNotMatch(check,/DOCKERHUB_TOKEN|GH_TOKEN|github.token/);
+  assert.match(check,/vars.PATRON_APPROVED_RECIPE/);
+  assert.match(check,/GITHUB_OUTPUT/);
+  assert.match(accept,/steps.accept.outputs.e2e_proof/);
+  for (const key of ['AZURE_DOCUMENT_ENDPOINT','AZURE_DOCUMENT_KEY','E2E_OPENROUTER_API_KEY']) {
+    assert.equal(workflow.split('secrets.' + key).length,2);
+    assert.ok(check.includes('secrets.' + key));
+    assert.ok(!pull.includes(key));
+  }
+});
+
+test('promotion requires all checks, source freshness and proof from this attempt', () => {
+  for (const name of ['e2e','promote']) {
+    const body = job(name);
+    assert.match(body,/github.event_name != 'pull_request' && github.ref == 'refs\/heads\/main'/);
+    assert.match(body,/vars.PUBLISH_IMAGES == 'true'/);
+    assert.match(body,/ref: \$\{\{ needs.sync.outputs.commit \}\}/);
+    assert.doesNotMatch(body,/contents: write|continue-on-error|always\(|pull_request_target/);
+  }
+  const promote = job('promote');
+  assert.match(promote,/needs: \[sync, inspect, images, e2e\]/);
+  assert.match(promote,/needs.e2e.result == 'success'/);
+  assert.match(promote,/E2E_PROOF: \$\{\{ needs.e2e.outputs.e2e_proof \}\}/);
+  assert.match(promote,/readSources\(\), resolveSources\(\)/);
+  assert.match(promote,/git ls-remote --exit-code origin refs\/heads\/main/);
+  assert.match(promote,/bash tools\/publish.sh --promote/);
+  assert.ok(promote.indexOf('resolveSources()') < promote.indexOf('secrets.DOCKERHUB_TOKEN'));
+  assert.doesNotMatch(promote,/AZURE_DOCUMENT|E2E_OPENROUTER|tests\/e2e\/run|--pull|--stage/);
+  assert.equal(workflow.match(/bash tools\/publish.sh --promote/g).length,1);
 });

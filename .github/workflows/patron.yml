@@ -228,7 +228,7 @@ jobs:
           assert.deepEqual(readSources(), resolveSources(), 'Sources changed while building');
           JS
           git diff --exit-code HEAD
-      - name: Publish to private Docker Hub and verify both aliases
+      - name: Upload missing candidate versions without moving latest
         id: pair
         if: vars.PUBLISH_IMAGES == 'true'
         env:
@@ -238,7 +238,123 @@ jobs:
           EXPECTED_FRONTEND_DIGEST: ${{ needs.inspect.outputs.recorded_frontend }}
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: bash tools/publish.sh
+        run: bash tools/publish.sh --stage
+
+  e2e:
+    name: Accept the two registry manifests on a fresh stack
+    needs: [sync, inspect, images]
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      vars.PUBLISH_IMAGES == 'true' && needs.images.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs:
+      e2e_proof: ${{ steps.accept.outputs.e2e_proof }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.commit }}
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Build pinned MinIO and discard only its temporary build cache
+        run: |
+          df -h / /tmp
+          builder="patron-minio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker buildx create --name "$builder" --driver docker-container
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'docker buildx rm "$builder"; echo "::$marker::"; df -h / /tmp' EXIT
+          docker buildx build --builder "$builder" --load -t patron-build-minio:2025-10-15 runtime/storage
+      - name: Pull and smoke test the exact candidate pair
+        env:
+          EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
+          IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
+          EXPECTED_BACKEND_DIGEST: ${{ needs.images.outputs.backend_digest }}
+          EXPECTED_FRONTEND_DIGEST: ${{ needs.images.outputs.frontend_digest }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_MAIN" ]]
+          [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
+          bash tools/publish.sh --pull
+          df -h / /tmp
+      - name: Install the pinned browser runner without project lifecycle scripts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/playwright-core/cli.js install chromium --only-shell --with-deps
+          git diff --exit-code HEAD
+          df -h / /tmp
+      - name: Verify both profiles and every required Patron scenario
+        id: accept
+        env:
+          EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
+          IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
+          EXPECTED_BACKEND_DIGEST: ${{ needs.images.outputs.backend_digest }}
+          EXPECTED_FRONTEND_DIGEST: ${{ needs.images.outputs.frontend_digest }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          PATRON_APPROVED_RECIPE: ${{ vars.PATRON_APPROVED_RECIPE }}
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+          AZURE_DOCUMENT_ENDPOINT: ${{ secrets.AZURE_DOCUMENT_ENDPOINT }}
+          AZURE_DOCUMENT_KEY: ${{ secrets.AZURE_DOCUMENT_KEY }}
+          E2E_OPENROUTER_API_KEY: ${{ secrets.E2E_OPENROUTER_API_KEY }}
+        run: |
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'echo "::$marker::"; df -h / /tmp' EXIT
+          node tests/e2e/run.mjs
+          grep -Exq 'e2e_proof=[0-9a-f]{64}' "$GITHUB_OUTPUT"
+
+  promote:
+    name: Promote the accepted digest pair
+    needs: [sync, inspect, images, e2e]
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      vars.PUBLISH_IMAGES == 'true' && needs.e2e.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      backend_digest: ${{ steps.pair.outputs.backend_digest }}
+      frontend_digest: ${{ steps.pair.outputs.frontend_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.commit }}
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Require unchanged main, recipe and live source revisions
+        env:
+          EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
+          APPROVED: ${{ vars.PATRON_APPROVED_RECIPE }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_MAIN" ]]
+          [[ "$(node tools/guard.mjs --recipe)" == "$APPROVED" ]]
+          [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readSources, resolveSources } from './tools/sources.mjs';
+          assert.deepEqual(readSources(), resolveSources(), 'Sources changed during E2E');
+          JS
+      - name: Require the proof for this run and verify both aliases
+        id: pair
+        env:
+          EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
+          IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
+          EXPECTED_BACKEND_DIGEST: ${{ needs.images.outputs.backend_digest }}
+          EXPECTED_FRONTEND_DIGEST: ${{ needs.images.outputs.frontend_digest }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          E2E_PROOF: ${{ needs.e2e.outputs.e2e_proof }}
+        run: bash tools/publish.sh --promote
       - name: Record published digests
         if: steps.pair.outcome == 'success'
         env:
@@ -253,10 +369,10 @@ jobs:
 
   record:
     name: Record the verified release
-    needs: [sync, inspect, images]
+    needs: [sync, inspect, e2e, promote]
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
-      vars.PUBLISH_IMAGES == 'true' && needs.images.result == 'success'
+      vars.PUBLISH_IMAGES == 'true' && needs.e2e.result == 'success' && needs.promote.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -275,11 +391,15 @@ jobs:
         env:
           EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
           IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
-          BACKEND_DIGEST: ${{ needs.images.outputs.backend_digest }}
-          FRONTEND_DIGEST: ${{ needs.images.outputs.frontend_digest }}
+          E2E_PROOF: ${{ needs.e2e.outputs.e2e_proof }}
+          BACKEND_DIGEST: ${{ needs.promote.outputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ needs.promote.outputs.frontend_digest }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$EXPECTED_MAIN" ]]
           [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
+          proof=$(printf '%s\n' "$IMAGE_TAG" "$BACKEND_DIGEST" "$FRONTEND_DIGEST" \
+            "$EXPECTED_MAIN" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -d' ' -f1)
+          [[ "$proof" == "$E2E_PROOF" ]]
           node tools/receipt.mjs --write
           git add -- release.json
           [[ "$(git diff --cached --name-only)" == release.json ]]
