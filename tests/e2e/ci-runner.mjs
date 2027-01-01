@@ -364,6 +364,15 @@ try {
       const item = await createCase('Sprawa pobierania', 'CI-DL');
       const pdf = await makePdf('<h1>Patron Download</h1><p>Test pobierania PDF przez przegladarke.</p>');
       const doc = await uploadPdf({ page, origin, item, pdf, shot: async () => {} });
+      try {
+        const meta = await (await api(`/single-documents/${doc.id}/url`)).json();
+        const u = new URL(meta.url);
+        const signedOrigin = `${u.protocol}//${u.host}`;
+        console.log(`Signed download URL host: ${signedOrigin}`);
+        notes.push(`Signed URL points to ${signedOrigin}`);
+      } catch (err) {
+        notes.push(`Could not inspect signed URL host (${err.message})`);
+      }
       const { size } = await checkDownload({ page, origin, item, document: doc, pdf, shot });
       notes.push(`Browser downloaded ${size} bytes matching uploaded PDF`);
       break;

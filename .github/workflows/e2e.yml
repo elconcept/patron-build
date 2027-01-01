@@ -41,8 +41,47 @@ env:
   PATRON_EDGE_NETWORK: cf_edge_apps
 
 jobs:
+  cache-public-images:
+    name: Cache public upstream images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      cache_key: ${{ steps.key.outputs.cache_key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compute public image cache key
+        id: key
+        env:
+          OWNER_PREFIX: ${{ vars.DOCKERHUB_USERNAME }}/
+        run: |
+          images=$(PATRON_PUBLIC_URL=https://cache-key.invalid docker compose -f compose.yaml config --format json |
+            jq -r --arg p "$OWNER_PREFIX" '[.services[].image | select(startswith($p) | not)] | unique | sort | .[]')
+          printf '%s\n' "$images" > "$RUNNER_TEMP/public-images.list"
+          hash=$(sha256sum "$RUNNER_TEMP/public-images.list" | cut -c1-16)
+          echo "cache_key=public-images-$hash" >> "$GITHUB_OUTPUT"
+          echo "Public images ($hash):"
+          cat "$RUNNER_TEMP/public-images.list"
+      - name: Check Actions cache for public images
+        id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/public-images.tar.zst
+          key: ${{ steps.key.outputs.cache_key }}
+      - name: Pull public images anonymously and save archive
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          command -v zstd >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          mapfile -t imgs < "$RUNNER_TEMP/public-images.list"
+          printf '%s\n' "${imgs[@]}" | xargs -P 4 -n 1 docker pull -q
+          docker save "${imgs[@]}" | zstd -1 -T0 -o "$RUNNER_TEMP/public-images.tar.zst"
+          ls -lh "$RUNNER_TEMP/public-images.tar.zst"
+
   e2e:
     name: e2e (${{ matrix.scenario }})
+    needs: cache-public-images
+    if: always() && !cancelled() && needs.cache-public-images.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -149,14 +188,23 @@ jobs:
             echo "AZURE_DOCUMENT_ENDPOINT=$AZURE_ENDPOINT" >> "$GITHUB_ENV"
             echo "AZURE_DOCUMENT_KEY=$AZURE_KEY" >> "$GITHUB_ENV"
           fi
-      - name: Pull images from Docker Hub
+      - name: Restore public upstream images from cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/public-images.tar.zst
+          key: ${{ needs.cache-public-images.outputs.cache_key }}
+          fail-on-cache-miss: true
+      - name: Load public images and pull only private Patron images
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_READ_TOKEN || secrets.DOCKERHUB_TOKEN }}
         run: |
+          command -v zstd >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          zstd -dc "$RUNNER_TEMP/public-images.tar.zst" | docker load -q
+          rm -f "$RUNNER_TEMP/public-images.tar.zst"
           cd "$RUNNER_TEMP/stack"
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-          docker compose --parallel 6 pull --quiet
+          docker compose --parallel 4 pull --quiet prepare minio backend frontend
           docker logout
       - name: Start fresh greenfield stack
         run: |
@@ -214,9 +262,6 @@ jobs:
 
           const outDir = 'docs/e2e';
           const shotsDir = join(outDir, 'screenshots');
-          rmSync(shotsDir, { recursive: true, force: true });
-          mkdirSync(shotsDir, { recursive: true });
-
           const order = [
             'bootstrap-auth',
             'case-files',
@@ -230,13 +275,14 @@ jobs:
           ];
 
           const results = new Map();
+          const pngFiles = [];
           const base = process.env.ARTIFACTS_DIR;
           if (existsSync(base)) {
             for (const folder of readdirSync(base)) {
               const full = join(base, folder);
               for (const file of readdirSync(full)) {
                 if (file.endsWith('.png')) {
-                  copyFileSync(join(full, file), join(shotsDir, file));
+                  pngFiles.push([join(full, file), file]);
                 } else if (file.endsWith('.json')) {
                   try {
                     const data = JSON.parse(readFileSync(join(full, file), 'utf8'));
@@ -245,6 +291,17 @@ jobs:
                 }
               }
             }
+          }
+
+          if (results.size === 0) {
+            console.log('No scenario JSON artifacts downloaded; keeping existing docs/e2e unchanged.');
+            process.exit(0);
+          }
+
+          rmSync(shotsDir, { recursive: true, force: true });
+          mkdirSync(shotsDir, { recursive: true });
+          for (const [src, file] of pngFiles) {
+            copyFileSync(src, join(shotsDir, file));
           }
 
           const lines = [
@@ -286,8 +343,8 @@ jobs:
           JS
           git add docs/e2e
           if ! git diff --cached --quiet; then
-            git pull --rebase origin main
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
               commit -m "Update E2E screenshots and report [skip ci]" -- docs/e2e
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
