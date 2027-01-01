@@ -409,7 +409,22 @@ try {
       });
       assert.equal(signIn.status, 200, 'Original generated password stopped working after restart');
       assert.equal((await signIn.json()).user.id, user.id);
-      notes.push('Bind mounts + direct host port + auto-generated password + per-install publishable key + models.toml edit/comment survived recreate + zero 401s');
+
+      // Verify /signup is enabled with auto-confirm by default (DISABLE_SIGNUP=false, ENABLE_EMAIL_AUTOCONFIRM=true).
+      const newEmail = `newuser-${randomBytes(4).toString('hex')}@patron.local`;
+      const newPass = randomBytes(16).toString('hex');
+      const signedUp = await fetch(gateway() + '/auth/v1/signup', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+        headers: { apikey, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: newEmail, password: newPass }),
+      });
+      assert.equal(signedUp.status, 200, `Expected /auth/v1/signup HTTP 200, got ${signedUp.status}`);
+      const signedUpJson = await signedUp.json();
+      assert.ok(signedUpJson?.access_token && signedUpJson?.user?.email === newEmail,
+        'Expected immediate access_token on signup (ENABLE_EMAIL_AUTOCONFIRM=true)');
+      console.log('Verified /auth/v1/signup creates confirmed user immediately without SMTP.');
+
+      notes.push('Bind mounts + direct port 28471 + auto password + models.toml edit survived recreate + /signup autoconfirm + zero 401s');
       break;
     }
 

@@ -3,9 +3,9 @@
 #   - PATRON_PUBLIC_URL  (np. https://patron.example.com lub http://192.168.10.20:28471)
 #   - PATRON_DATA_DIR    (bazowy katalog na hoście dla wszystkich bind mountów i models.toml, np. /srv/patron)
 # Brama patron-web publikuje port bezpośrednio na hoście (${PATRON_BIND_ADDR:-0.0.0.0}:${PATRON_PORT:-28471}:8080).
-x-setup: &setup ${PATRON_SETUP_IMAGE:-concept5400/patron:setup-53155916850-1}
-x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron:backend-sha-eb57d923e99d81c20e98cb06}
-x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron:frontend-sha-eb57d923e99d81c20e98cb06}
+x-setup: &setup ${PATRON_SETUP_IMAGE:-concept5400/patron-server:setup-53170057599-1}
+x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron-server:backend-sha-eb57d923e99d81c20e98cb06}
+x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron-server:frontend-sha-eb57d923e99d81c20e98cb06}
 x-ready: &ready
   interval: 5s
   timeout: 5s
@@ -38,6 +38,8 @@ services:
       PATRON_PUBLIC_URL: ${PATRON_PUBLIC_URL:?Set PATRON_PUBLIC_URL (e.g. https://patron.example.com)}
       PATRON_ADMIN_EMAIL: ${PATRON_ADMIN_EMAIL:-admin@patron.local}
       PATRON_ADMIN_PASSWORD: ${PATRON_ADMIN_PASSWORD:-}
+      PATRON_DISABLE_SIGNUP: ${PATRON_DISABLE_SIGNUP:-false}
+      PATRON_EMAIL_AUTOCONFIRM: ${PATRON_EMAIL_AUTOCONFIRM:-true}
     volumes:
       - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}:/data
 
@@ -247,7 +249,7 @@ services:
       test: [CMD-SHELL, "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'"]
 
   minio:
-    image: concept5400/patron:minio-2025-10-15
+    image: concept5400/patron-server:minio-2025-10-15
     restart: unless-stopped
     networks:
       default:

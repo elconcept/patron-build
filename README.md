@@ -1,13 +1,13 @@
 # Patron — gotowy Docker Compose (Portainer / Docker Standalone)
 
-[**Pobierz surowy `compose.yaml`**](https://raw.githubusercontent.com/elconcept/patron-build/main/compose.yaml) · [Wzór `.env.example`](.env.example) · [Obrazy Docker Hub (`concept5400/patron`)](https://hub.docker.com/r/concept5400/patron) · [Wyniki E2E i zrzuty z Chromium](docs/e2e/README.md)
+[**Pobierz surowy `compose.yaml`**](https://raw.githubusercontent.com/elconcept/patron-build/main/compose.yaml) · [Wzór `.env.example`](.env.example) · [Publiczne obrazy Docker Hub (`concept5400/patron-server`)](https://hub.docker.com/r/concept5400/patron-server) · [Wyniki E2E i zrzuty z Chromium](docs/e2e/README.md)
 
 Jeden plik `compose.yaml` uruchamia pełny serwerowy stos [Patrona](https://github.com/matematicsolutions/patron):
 - **Patron backend + frontend** (z 7 zbundlowanymi serwerami MCP, korpusem UE, embedderem `multilingual-e5-small`, lokalnym OCR Tesseract PL/EN + opcjonalnym Azure Document Intelligence oraz domyślnie włączonym Repertorium),
 - **pełny oficjalny stos Supabase** (11 usług: PostgreSQL 17 + pgvector, Auth, PostgREST, Realtime, Storage, imgproxy, Edge Functions, Supavisor, postgres-meta, Studio, brama Envoy),
 - **MinIO** (prywatny bucket `patron`) oraz bramę WWW **`patron-web`** wystawiającą port bezpośrednio na hoście / w zaufanym VLAN-ie.
 
-Cała trwałość stosu (baza, pliki MinIO, Supabase, konfiguracja konektorów i edytowalny plik `models.toml`) zapisuje się przez **bind mounty w jednym bazowym katalogu na hoście (`PATRON_DATA_DIR`)** — bez named volumes i bez klonowania repozytorium. Wymagania sprzętowe upstreamu: Linux `amd64`, ok. **11 GB RAM**.
+Cała trwałość stosu (baza, pliki MinIO, Supabase, konfiguracja konektorów i edytowalny plik `models.toml`) zapisuje się przez **bind mounty w jednym bazowym katalogu na hoście (`PATRON_DATA_DIR`)** — bez named volumes i bez klonowania repozytorium. Obrazy `concept5400/patron-server` są **publiczne** (nie wymagają logowania do Docker Hub). Wymagania sprzętowe upstreamu: Linux `amd64`, ok. **11 GB RAM**.
 
 ---
 
@@ -19,9 +19,9 @@ Cała trwałość stosu (baza, pliki MinIO, Supabase, konfiguracja konektorów i
 #   - PATRON_PUBLIC_URL  (np. https://patron.example.com lub http://192.168.10.20:28471)
 #   - PATRON_DATA_DIR    (bazowy katalog na hoście dla wszystkich bind mountów i models.toml, np. /srv/patron)
 # Brama patron-web publikuje port bezpośrednio na hoście (${PATRON_BIND_ADDR:-0.0.0.0}:${PATRON_PORT:-28471}:8080).
-x-setup: &setup ${PATRON_SETUP_IMAGE:-concept5400/patron:setup-53155916850-1}
-x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron:backend-sha-eb57d923e99d81c20e98cb06}
-x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron:frontend-sha-eb57d923e99d81c20e98cb06}
+x-setup: &setup ${PATRON_SETUP_IMAGE:-concept5400/patron-server:setup-53170057599-1}
+x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron-server:backend-sha-eb57d923e99d81c20e98cb06}
+x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron-server:frontend-sha-eb57d923e99d81c20e98cb06}
 x-ready: &ready
   interval: 5s
   timeout: 5s
@@ -54,6 +54,8 @@ services:
       PATRON_PUBLIC_URL: ${PATRON_PUBLIC_URL:?Set PATRON_PUBLIC_URL (e.g. https://patron.example.com)}
       PATRON_ADMIN_EMAIL: ${PATRON_ADMIN_EMAIL:-admin@patron.local}
       PATRON_ADMIN_PASSWORD: ${PATRON_ADMIN_PASSWORD:-}
+      PATRON_DISABLE_SIGNUP: ${PATRON_DISABLE_SIGNUP:-false}
+      PATRON_EMAIL_AUTOCONFIRM: ${PATRON_EMAIL_AUTOCONFIRM:-true}
     volumes:
       - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}:/data
 
@@ -263,7 +265,7 @@ services:
       test: [CMD-SHELL, "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'"]
 
   minio:
-    image: concept5400/patron:minio-2025-10-15
+    image: concept5400/patron-server:minio-2025-10-15
     restart: unless-stopped
     networks:
       default:
@@ -414,7 +416,8 @@ Stos wystartuje w pełni sprawny z wartościami domyślnymi, jednak w docelowym 
 | `AZURE_DOCUMENT_ENDPOINT`<br>`AZURE_DOCUMENT_KEY` | *(puste)* | Opcjonalny OCR w chmurze **Azure Document Intelligence** (`prebuilt-read`, `api-version=2024-11-30`). Endpoint musi pasować do `https://<zasób>.cognitiveservices.azure.com`. Bez tych zmiennych działa wbudowany lokalny **Tesseract (`pol+eng`)**. |
 | `ANTHROPIC_BASE_URL`<br>`GOOGLE_GEMINI_BASE_URL`<br>`OPENAI_BASE_URL`<br>`OPENROUTER_BASE_URL` | *(domyślne URL-e upstreamu)* | Własne adresy bazowe API dostawców (np. do skierowania ruchu przez lokalne proxy / CLIProxyAPI na `http://host.docker.internal:8317`). |
 | `PATRON_MODELS`<br>`PATRON_DEFAULT_MODEL` | *(puste — używa `models.toml`)* | Awaryjne nadpisanie listy modeli (CSV) i domyślnego modelu czatu z poziomu env. Gdy są ustawione, mają pierwszeństwo nad `${PATRON_DATA_DIR}/models.toml`. Na co dzień edytuj `models.toml`. |
-| `PATRON_SETUP_IMAGE`<br>`PATRON_BACKEND_IMAGE`<br>`PATRON_FRONTEND_IMAGE` | *(zweryfikowane wydanie `:latest`)* | Nadpisanie konkretnych tagów obrazów, np. `concept5400/patron:backend-dev` i `concept5400/patron:frontend-dev`. |
+| `PATRON_DISABLE_SIGNUP`<br>`PATRON_EMAIL_AUTOCONFIRM` | `false`<br>`true` | Sterowanie rejestracją nowych użytkowników w ekranie `/signup`. Domyślnie rejestracja jest włączona z automatycznym potwierdzeniem konta (bez wymogu serwera SMTP — zakładając dostęp chroniony przez Cloudflare Zero Trust lub zaufany VLAN). Ustaw `PATRON_DISABLE_SIGNUP=true`, aby zablokować zakładanie nowych kont. |
+| `PATRON_SETUP_IMAGE`<br>`PATRON_BACKEND_IMAGE`<br>`PATRON_FRONTEND_IMAGE` | *(zweryfikowane wydanie `:latest`)* | Nadpisanie konkretnych tagów obrazów, np. `concept5400/patron-server:backend-dev` i `concept5400/patron-server:frontend-dev`. |
 
 #### Logika silnika OCR (`changes/ocr.cjs`)
 1. Pliki PDF posiadające warstwę tekstową nie są kierowane do OCR.

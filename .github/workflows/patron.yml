@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REPO: ${{ vars.DOCKERHUB_USERNAME }}/patron
+  REPO: ${{ vars.DOCKERHUB_USERNAME }}/patron-server
   PLACEHOLDER_ORIGIN: https://patron-origin.invalid
   PLACEHOLDER_KEY: sb_publishable_patron_origin_placeholder
 
@@ -226,8 +226,8 @@ jobs:
     permissions:
       contents: write
     with:
-      backend_image: ${{ vars.DOCKERHUB_USERNAME }}/patron:backend-${{ needs.sources.outputs.tag }}
-      frontend_image: ${{ vars.DOCKERHUB_USERNAME }}/patron:frontend-${{ needs.sources.outputs.tag }}
+      backend_image: ${{ vars.DOCKERHUB_USERNAME }}/patron-server:backend-${{ needs.sources.outputs.tag }}
+      frontend_image: ${{ vars.DOCKERHUB_USERNAME }}/patron-server:frontend-${{ needs.sources.outputs.tag }}
       image_tag: ${{ needs.sources.outputs.tag }}
     secrets: inherit
 

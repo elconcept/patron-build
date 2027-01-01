@@ -17,7 +17,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true'
     runs-on: ubuntu-24.04
     env:
-      IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron:minio-2025-10-15
+      IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron-server:minio-2025-10-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -31,7 +31,7 @@ jobs:
         run: |
           docker buildx build --load --cache-from type=local,src=/tmp/buildx-minio -t "$IMAGE" runtime/storage
           docker run --rm "$IMAGE" --version
-      - name: Publish MinIO to the same private repository
+      - name: Publish MinIO to the public patron-server repository
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |

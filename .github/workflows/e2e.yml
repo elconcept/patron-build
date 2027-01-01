@@ -220,10 +220,16 @@ jobs:
           zstd -dc "$RUNNER_TEMP/public-images.tar.zst" | docker load -q
           rm -f "$RUNNER_TEMP/public-images.tar.zst"
           cd "$RUNNER_TEMP/stack"
+          # Confirm public images are anonymously inspectable without Docker Hub credentials.
+          docker logout || true
+          for svc in prepare minio backend frontend; do
+            img=$(docker compose --env-file "$E2E_ENV_FILE" config --format json | jq -r --arg s "$svc" '.services[$s].image')
+            docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$img" >/dev/null
+          done
           if [ -n "$DOCKERHUB_TOKEN" ]; then
             printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
           fi
-          # Pull private Patron images plus digest-pinned nginx (docker save strips RepoDigests) while logged in.
+          # Pull Patron images plus digest-pinned nginx (logged in when token is provided to avoid shared Azure IP pull limits).
           docker compose --env-file "$E2E_ENV_FILE" --parallel 5 pull --quiet prepare minio backend frontend patron-web
           docker logout || true
       - name: Start fresh greenfield stack
