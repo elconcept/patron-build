@@ -168,3 +168,52 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m "Publish Patron $IMAGE_TAG" -- release.json
           git push origin HEAD:main
+
+  e2e:
+    needs: [sources, dev]
+    uses: ./.github/workflows/e2e.yml
+    permissions:
+      contents: write
+    with:
+      backend_image: ${{ vars.DOCKERHUB_USERNAME }}/patron:backend-${{ needs.sources.outputs.tag }}
+      frontend_image: ${{ vars.DOCKERHUB_USERNAME }}/patron:frontend-${{ needs.sources.outputs.tag }}
+      image_tag: ${{ needs.sources.outputs.tag }}
+    secrets: inherit
+
+  promote:
+    needs: [sources, dev, e2e]
+    if: needs.e2e.result == 'success' && vars.PUBLISH_IMAGES == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Promote the verified pair to latest
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          TAG: ${{ needs.sources.outputs.tag }}
+        run: |
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "${REPO%/*}" --password-stdin
+          for service in backend frontend; do
+            docker buildx imagetools create --prefer-index=false \
+              --tag "$REPO:$service-latest" "$REPO:$service-$TAG"
+            digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REPO:$service-latest")
+            echo "Promoted $REPO:$service-latest ($REPO:$service-$TAG) $digest"
+          done
+      - name: Update compose.yaml defaults to the promoted pair
+        env:
+          TAG: ${{ needs.sources.outputs.tag }}
+        run: |
+          git pull --rebase origin main
+          sed -i -E \
+            -e "s|(PATRON_BACKEND_IMAGE:-$REPO:backend-)[^}]+|\1$TAG|" \
+            -e "s|(PATRON_FRONTEND_IMAGE:-$REPO:frontend-)[^}]+|\1$TAG|" \
+            compose.yaml
+          if ! git diff --quiet -- compose.yaml; then
+            git add compose.yaml
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Promote Patron $TAG in compose.yaml" -- compose.yaml
+            git push origin HEAD:main
+          fi
