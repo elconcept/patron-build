@@ -1,0 +1,39 @@
+name: MinIO for Patron
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/minio.yml
+      - runtime/storage/Dockerfile
+      - runtime/storage/.dockerignore
+
+permissions:
+  contents: read
+
+jobs:
+  minio:
+    if: github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron:minio-2025-10-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: /tmp/buildx-minio
+          key: buildx-minio-v1-${{ hashFiles('runtime/storage/Dockerfile', 'runtime/storage/.dockerignore') }}
+      - name: Build MinIO for the standalone stack
+        run: |
+          docker buildx build --load --cache-from type=local,src=/tmp/buildx-minio -t "$IMAGE" runtime/storage
+          docker run --rm "$IMAGE" --version
+      - name: Publish MinIO to the same private repository
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "${IMAGE%/*}" --password-stdin
+          docker push "$IMAGE"
