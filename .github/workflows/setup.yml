@@ -17,6 +17,7 @@ permissions:
 
 env:
   REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/patron
+  SETUP_IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron:setup-${{ github.run_id }}-${{ github.run_attempt }}
 
 jobs:
   package:
@@ -49,8 +50,8 @@ jobs:
       - name: Bundle setup files for the web editor
         env:
           PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
-          PUBLIC_ORIGIN: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          PUBLIC_API: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+          PUBLIC_ORIGIN: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          PUBLIC_API: ${{ secrets.NEXT_PUBLIC_API_BASE_URL }}
         run: |
           node --input-type=module <<'JS'
           import {publicConfig} from './tools/public-config.mjs'
@@ -62,16 +63,27 @@ jobs:
           cd "$RUNNER_TEMP/package"
           docker buildx build --load \
             --secret id=web,env=PUBLIC_KEY --secret id=origin,env=PUBLIC_ORIGIN \
-            -t "$REPOSITORY:setup-8516526-2" -f portainer/Dockerfile .
-          docker run --rm --entrypoint sh "$REPOSITORY:setup-8516526-2" -ec '
+            -t "$SETUP_IMAGE" -f portainer/Dockerfile .
+      - name: Exercise setup with disposable volumes and no network
+        run: |
+          outputs=$(docker compose --env-file /dev/null -p test config --no-interpolate --format json |
+            jq -r '.services.prepare.volumes[] | if type == "string" then split(":")[1] else .target end | select(startswith("/out/"))')
+          docker run --rm --network none --tmpfs /tmp --tmpfs /out --tmpfs /state \
+            -e OUTPUTS="$outputs" --entrypoint sh "$SETUP_IMAGE" -ec '
             command -v openssl
             mc --version
             test -s supabase/utils/generate-keys.sh
             test -s supabase/volumes/functions/main/index.ts
-            test -s schema.sql'
+            test -s schema.sql
+            mkdir -p $OUTPUTS
+            sh ./prepare.sh
+            su -s /bin/sh node -c "test -r /out/functions-code/main/events/index.ts"
+            test -s /out/rest/postgrest.conf
+            test -s /out/db/schema.sql'
       - name: Publish the setup image
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "${REPOSITORY%/*}" --password-stdin
-          docker push "$REPOSITORY:setup-8516526-2"
+          docker push "$SETUP_IMAGE"
+          printf 'Setup image for compose.yaml: `%s`\n' "$SETUP_IMAGE" >> "$GITHUB_STEP_SUMMARY"

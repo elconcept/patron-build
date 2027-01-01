@@ -4,9 +4,9 @@ title: Portainer — jeden Compose z Patronem, całym Supabase i MinIO
 status: In Progress
 assignee: []
 created_date: '2027-01-01T06:56:12Z'
-updated_date: '2027-01-01T08:09:41Z'
+updated_date: '2027-01-01T08:38:13Z'
 field_updated_at:
-  content: '2027-01-01T08:09:41.908Z'
+  content: '2027-01-01T08:38:13.579Z'
 labels:
   - portainer
   - greenfield
@@ -42,6 +42,7 @@ modified_files:
   - .github/workflows/setup.yml
   - docs/reports/58-portainer.md
   - docs/reports/README.md
+  - .github/workflows/patron.yml
 priority: high
 ordinal: 79000
 workflow_history:
@@ -104,4 +105,6 @@ README na main zaczyna się od jednego YAML, ustawień w Portainerze i logowania
 GitHub Actions 53110538532, commit cd95e8e. Pełny start z samego compose.yaml na nowym runnerze powiódł się. Wszystkie 11 usług Supabase, MinIO, obie usługi Patrona i brama gotowe. Inicjalizacja, utworzenie bucketa i operatora zakończone. Trwa próba przeglądarkowa i trwałości danych.
 
 2027-01-01. Actions 53110538532 zakończone sukcesem na cd95e8e. Na świeżej maszynie z samym YAML wszystkie 15 usług uzyskało healthy, a prepare, bucket i operator zakończyły pracę. Chromium zalogowało się przez Supabase i założyło sprawę. Zapisany przez Patrona PDF został odczytany przez podgląd z MinIO. PostgreSQL zapisał wektor o 384 wymiarach. Po odtworzeniu kontenerów zachowano sesję, sprawę i treść PDF. Widoczne 3 skille i 8 wpisów MCP. eu-sparql zaakceptowany przez API operatora. Repertorium oczekuje na decyzję operatora. Bez zmian w linkach pobrania MinIO. Próba przycisku Pobierz po wdrożeniu w PB-080. Nie wykonywano wdrożenia w homelabie.
+
+2027-01-01. Niezależny przegląd po starcie na cd95e8e. Potwierdzono widoczność hosta w logu Actions i ponowną próbę zakładania konta po zmianie hasła. W realizacji są maskowanie adresów, dedykowane nazwy DNS bramy, jednokrotna inicjalizacja operatora i osobna wersja pakietu dla każdego przebiegu. Studio działa jako UID 0, więc nie odtworzono błędu dostępu. Sprawdzę czytelność wejść Edge Functions jako nieuprzywilejowany użytkownik. Bez zmian Patrona, MinIO i zatwierdzeń MCP.
 <!-- SECTION:NOTES:END -->

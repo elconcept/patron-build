@@ -2,6 +2,11 @@
 # Use a private, short-lived Patron process for the normal operator API.
 # Restart only this process when Patron requests it. No Docker socket.
 set -eu
+# The supplied password is only for a new operator. Supabase owns it afterwards.
+if [ -f "$HOME/.patron/first-start" ]; then
+  echo 'Patron operator already provisioned.'
+  exit 0
+fi
 . /run/patron/env
 . /run/account/env
 export PATRON_HOST=127.0.0.1
@@ -23,17 +28,15 @@ stop() {
 trap 'stop' EXIT
 start
 node /run/account/account.mjs account
-if [ ! -f "$HOME/.patron/first-start" ]; then
-  for stage in enable approve; do
-    result=0
-    node /run/account/account.mjs "$stage" || result=$?
-    case "$result" in
-      0) ;;
-      10) stop; start ;;
-      *) exit "$result" ;;
-    esac
-  done
-  mkdir -p "$HOME/.patron"
-  touch "$HOME/.patron/first-start"
-fi
+for stage in enable approve; do
+  result=0
+  node /run/account/account.mjs "$stage" || result=$?
+  case "$result" in
+    0) ;;
+    10) stop; start ;;
+    *) exit "$result" ;;
+  esac
+done
+mkdir -p "$HOME/.patron"
+touch "$HOME/.patron/first-start"
 echo 'Patron operator ready.'

@@ -45,6 +45,11 @@ for (const file of ['envoy.yaml','cds.yaml','lds.template.yaml','docker-entrypoi
 copy('realtime', 'docker-entrypoint.sh', upstream + 'realtime/docker-entrypoint.sh');
 copy('supavisor', 'pooler.exs', upstream + 'pooler/pooler.exs');
 cpSync(upstream + 'functions', '/out/functions-code', { recursive: true, force: false });
+// The generator runs under umask 077. Only the shipped public function
+// directories need traversal from Studio and the Edge Runtime.
+for (const dir of ['main', 'main/events', 'hello']) {
+  chmodSync(join('/out/functions-code', dir), 0o755);
+}
 copy('web', 'nginx.conf', root + '/nginx.conf');
 copy('account', 'connectors.mjs', root + '/connectors.mjs');
 copy('account', 'account.mjs', root + '/account.mjs');
