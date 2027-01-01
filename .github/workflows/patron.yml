@@ -133,7 +133,7 @@ jobs:
           EXPECTED_BACKEND_DIGEST: ${{ steps.receipt.outputs.backend_digest }}
           EXPECTED_FRONTEND_DIGEST: ${{ steps.receipt.outputs.frontend_digest }}
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_READ_TOKEN || secrets.DOCKERHUB_TOKEN }}
         run: bash tools/publish.sh --check
       - name: Record verified unchanged pair
         if: steps.remote.outputs.current == 'true'
@@ -148,7 +148,7 @@ jobs:
           echo "Verified unchanged $TAG, backend $BACKEND, frontend $FRONTEND"
 
   verify:
-    name: Run repository and Patron tests
+    name: Verify (${{ matrix.name }})
     needs: [sync, inspect]
     if: >-
       always() && !cancelled() &&
@@ -156,7 +156,18 @@ jobs:
        (needs.sync.result == 'success' && needs.inspect.result == 'success' &&
         needs.inspect.outputs.current != 'true'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - { name: repo, mode: repo }
+          - { name: patron-backend-1, mode: backend, shard: '1/4' }
+          - { name: patron-backend-2, mode: backend, shard: '2/4' }
+          - { name: patron-backend-3, mode: backend, shard: '3/4' }
+          - { name: patron-backend-4, mode: backend, shard: '4/4' }
+          - { name: patron-frontend, mode: frontend }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -172,28 +183,62 @@ jobs:
         run: |
           actual=$(git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests runtime compose.yaml changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1)
           [[ "$actual" == "$APPROVED" ]] || { echo '::error::HARDGATE unreviewed recipe'; exit 1; }
-      - name: Run repository tests without registry or deployment credentials
+      - name: Verify submodule URL and initialize Patron
         run: |
           [[ "$(git config -f .gitmodules submodule.patron.url)" == https://github.com/matematicsolutions/patron.git ]]
           git submodule update --init --checkout --depth=1 -- patron
-          npm run verify
-      - name: Compile and run Patron tests in disposable containers
+      - name: Run repository tests without registry or deployment credentials
+        if: matrix.mode == 'repo'
+        run: npm run verify
+      - name: Restore npm cache for Patron suite
+        id: npm-cache
+        if: matrix.mode != 'repo'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/patron-npm-cache
+          key: npm-v1-${{ matrix.mode }}-${{ hashFiles(format('patron/{0}/package-lock.json', matrix.mode)) }}
+          restore-keys: npm-v1-${{ matrix.mode }}-
+      - name: Compile and run Patron backend shard in a disposable container
+        if: matrix.mode == 'backend'
+        env:
+          PATRON_NPM_CACHE_DIR: /tmp/patron-npm-cache
         run: |
+          mkdir -p /tmp/patron-npm-cache
           df -h / /tmp
           marker=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$marker"
-          trap 'echo "::$marker::"' EXIT
-          bash tools/test-patron.sh
+          trap 'echo "::$marker::"; df -h / /tmp' EXIT
+          bash tools/test-patron.sh backend "${{ matrix.shard }}"
+      - name: Compile and run Patron frontend suite in a disposable container
+        if: matrix.mode == 'frontend'
+        env:
+          PATRON_NPM_CACHE_DIR: /tmp/patron-npm-cache
+        run: |
+          mkdir -p /tmp/patron-npm-cache
+          df -h / /tmp
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'echo "::$marker::"; df -h / /tmp' EXIT
+          bash tools/test-patron.sh frontend
+      - name: Save npm cache on main only
+        if: >-
+          matrix.mode != 'repo' &&
+          github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+          steps.npm-cache.outputs.cache-hit != 'true' &&
+          (matrix.mode == 'frontend' || matrix.shard == '1/4')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/patron-npm-cache
+          key: npm-v1-${{ matrix.mode }}-${{ hashFiles(format('patron/{0}/package-lock.json', matrix.mode)) }}
 
-  images:
-    name: Build and verify the image pair
+  image_backend:
+    name: Build, smoke test and stage backend image
     needs: [sync, inspect, verify]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.inspect.outputs.current != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 40
     outputs:
-      backend_digest: ${{ steps.pair.outputs.backend_digest }}
-      frontend_digest: ${{ steps.pair.outputs.frontend_digest }}
+      digest: ${{ steps.pair.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -204,19 +249,52 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Build and test both images with only public build inputs
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+      - name: Restore backend Buildx layer cache
+        id: buildx-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/buildx-backend
+          key: buildx-backend-v1-${{ hashFiles('patron/backend/Dockerfile', 'patron/backend/package-lock.json', 'changes/docker.patch', 'sources.lock.json') }}
+          restore-keys: buildx-backend-v1-
+      - name: Restore MCP npm cache
+        id: mcp-npm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/mcp-npm-cache
+          key: mcp-npm-v1-${{ hashFiles('sources.lock.json') }}
+          restore-keys: mcp-npm-v1-
+      - name: Build and smoke test backend without registry credentials
         env:
-          IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
-          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+          PATRON_BUILDX_BUILDER: ${{ steps.buildx.outputs.name }}
+          PATRON_BUILD_CACHE_IN: /tmp/buildx-backend
+          PATRON_BUILD_CACHE_OUT: /tmp/buildx-backend-new
+          PATRON_NPM_CACHE_DIR: /tmp/mcp-npm-cache
+          PATRON_MCP_JOBS: '4'
         run: |
-          [[ "$(node tools/edition.mjs)" == "$IMAGE_TAG" ]]
+          mkdir -p /tmp/mcp-npm-cache
           df -h / /tmp
           marker=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$marker"
           trap 'echo "::$marker::"; df -h / /tmp' EXIT
-          bash tools/build.sh
+          bash tools/build.sh --backend
+      - name: Rotate backend Buildx cache directory
+        run: |
+          rm -rf /tmp/buildx-backend
+          mv /tmp/buildx-backend-new /tmp/buildx-backend
+      - name: Save backend Buildx layer cache before registry login
+        if: steps.buildx-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/buildx-backend
+          key: buildx-backend-v1-${{ hashFiles('patron/backend/Dockerfile', 'patron/backend/package-lock.json', 'changes/docker.patch', 'sources.lock.json') }}
+      - name: Save MCP npm cache before registry login
+        if: steps.mcp-npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/mcp-npm-cache
+          key: mcp-npm-v1-${{ hashFiles('sources.lock.json') }}
       - name: Reject stale source pointers before Docker Hub login
         env:
           EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
@@ -228,24 +306,200 @@ jobs:
           assert.deepEqual(readSources(), resolveSources(), 'Sources changed while building');
           JS
           git diff --exit-code HEAD
-      - name: Upload missing candidate versions without moving latest
+      - name: Restore trusted staged backend digest receipt
+        id: staged-receipt
+        if: vars.PUBLISH_IMAGES == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/staged-backend-digest
+          key: staged-digest-v1-${{ needs.inspect.outputs.tag }}-backend
+      - name: Stage backend candidate version without moving latest
+        id: pair
+        if: vars.PUBLISH_IMAGES == 'true'
+        env:
+          EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
+          IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
+          RECORDED_BACKEND_DIGEST: ${{ needs.inspect.outputs.recorded_backend }}
+          EXPECTED_FRONTEND_DIGEST: ${{ needs.inspect.outputs.recorded_frontend }}
+          STAGED_CACHE_HIT: ${{ steps.staged-receipt.outputs.cache-hit }}
+          REQUIRE_EXPECTED_EXISTING: '1'
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          expected_backend="$RECORDED_BACKEND_DIGEST"
+          if [[ -z "$expected_backend" && "$STAGED_CACHE_HIT" == "true" ]]; then
+            f=/tmp/staged-backend-digest/digest
+            [[ -f "$f" && ! -L "$f" && "$(stat -c %s "$f")" == "71" ]] || { echo 'Invalid cached staged backend digest' >&2; exit 1; }
+            expected_backend=$(<"$f")
+            [[ "$expected_backend" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Invalid cached staged backend digest' >&2; exit 1; }
+          fi
+          EXPECTED_BACKEND_DIGEST="$expected_backend" bash tools/publish.sh --stage-backend
+      - name: Prepare trusted staged backend digest receipt
+        if: vars.PUBLISH_IMAGES == 'true' && steps.staged-receipt.outputs.cache-hit != 'true'
+        env:
+          DIGEST: ${{ steps.pair.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir -p /tmp/staged-backend-digest
+          printf '%s' "$DIGEST" > /tmp/staged-backend-digest/digest
+      - name: Persist trusted staged backend digest across runs
+        if: vars.PUBLISH_IMAGES == 'true' && steps.staged-receipt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/staged-backend-digest
+          key: staged-digest-v1-${{ needs.inspect.outputs.tag }}-backend
+
+  image_frontend:
+    name: Build, smoke test and stage frontend image
+    needs: [sync, inspect, verify]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.inspect.outputs.current != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.pair.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.commit }}
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+      - name: Restore frontend Buildx layer cache
+        id: buildx-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/buildx-frontend
+          key: buildx-frontend-v1-${{ hashFiles('patron/frontend/Dockerfile', 'patron/frontend/package-lock.json', 'changes/docker.patch', 'changes/models.patch', 'changes/catalog.ts') }}
+          restore-keys: buildx-frontend-v1-
+      - name: Build and smoke test frontend with only public build inputs
+        env:
+          IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
+          PATRON_BUILDX_BUILDER: ${{ steps.buildx.outputs.name }}
+          PATRON_BUILD_CACHE_IN: /tmp/buildx-frontend
+          PATRON_BUILD_CACHE_OUT: /tmp/buildx-frontend-new
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+        run: |
+          [[ "$(node tools/edition.mjs)" == "$IMAGE_TAG" ]]
+          df -h / /tmp
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'echo "::$marker::"; df -h / /tmp' EXIT
+          bash tools/build.sh --frontend
+      - name: Rotate frontend Buildx cache directory
+        run: |
+          rm -rf /tmp/buildx-frontend
+          mv /tmp/buildx-frontend-new /tmp/buildx-frontend
+      - name: Save frontend Buildx layer cache before registry login
+        if: steps.buildx-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/buildx-frontend
+          key: buildx-frontend-v1-${{ hashFiles('patron/frontend/Dockerfile', 'patron/frontend/package-lock.json', 'changes/docker.patch', 'changes/models.patch', 'changes/catalog.ts') }}
+      - name: Reject stale source pointers before Docker Hub login
+        env:
+          EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
+        run: |
+          [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readSources, resolveSources } from './tools/sources.mjs';
+          assert.deepEqual(readSources(), resolveSources(), 'Sources changed while building');
+          JS
+          git diff --exit-code HEAD
+      - name: Restore trusted staged frontend digest receipt
+        id: staged-receipt
+        if: vars.PUBLISH_IMAGES == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/staged-frontend-digest
+          key: staged-digest-v1-${{ needs.inspect.outputs.tag }}-frontend
+      - name: Stage frontend candidate version without moving latest
         id: pair
         if: vars.PUBLISH_IMAGES == 'true'
         env:
           EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
           IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
           EXPECTED_BACKEND_DIGEST: ${{ needs.inspect.outputs.recorded_backend }}
-          EXPECTED_FRONTEND_DIGEST: ${{ needs.inspect.outputs.recorded_frontend }}
+          RECORDED_FRONTEND_DIGEST: ${{ needs.inspect.outputs.recorded_frontend }}
+          STAGED_CACHE_HIT: ${{ steps.staged-receipt.outputs.cache-hit }}
+          REQUIRE_EXPECTED_EXISTING: '1'
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: bash tools/publish.sh --stage
+        run: |
+          expected_frontend="$RECORDED_FRONTEND_DIGEST"
+          if [[ -z "$expected_frontend" && "$STAGED_CACHE_HIT" == "true" ]]; then
+            f=/tmp/staged-frontend-digest/digest
+            [[ -f "$f" && ! -L "$f" && "$(stat -c %s "$f")" == "71" ]] || { echo 'Invalid cached staged frontend digest' >&2; exit 1; }
+            expected_frontend=$(<"$f")
+            [[ "$expected_frontend" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Invalid cached staged frontend digest' >&2; exit 1; }
+          fi
+          EXPECTED_FRONTEND_DIGEST="$expected_frontend" bash tools/publish.sh --stage-frontend
+      - name: Prepare trusted staged frontend digest receipt
+        if: vars.PUBLISH_IMAGES == 'true' && steps.staged-receipt.outputs.cache-hit != 'true'
+        env:
+          DIGEST: ${{ steps.pair.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir -p /tmp/staged-frontend-digest
+          printf '%s' "$DIGEST" > /tmp/staged-frontend-digest/digest
+      - name: Persist trusted staged frontend digest across runs
+        if: vars.PUBLISH_IMAGES == 'true' && steps.staged-receipt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/staged-frontend-digest
+          key: staged-digest-v1-${{ needs.inspect.outputs.tag }}-frontend
+
+  minio_cache:
+    name: Populate pinned MinIO Buildx cache
+    needs: [sync, inspect, verify]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.inspect.outputs.current != 'true' && vars.PUBLISH_IMAGES == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.commit }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+      - name: Restore MinIO Buildx cache
+        id: minio-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/buildx-minio
+          key: buildx-minio-v1-${{ hashFiles('runtime/storage/Dockerfile', 'runtime/storage/.dockerignore') }}
+      - name: Build pinned MinIO cache layers when missing
+        if: steps.minio-cache.outputs.cache-hit != 'true'
+        run: |
+          df -h / /tmp
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'echo "::$marker::"; df -h / /tmp' EXIT
+          docker buildx build --builder "${{ steps.buildx.outputs.name }}" \
+            --cache-to type=local,dest=/tmp/buildx-minio-new,mode=max runtime/storage
+          rm -rf /tmp/buildx-minio
+          mv /tmp/buildx-minio-new /tmp/buildx-minio
+      - name: Save MinIO Buildx cache
+        if: steps.minio-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/buildx-minio
+          key: buildx-minio-v1-${{ hashFiles('runtime/storage/Dockerfile', 'runtime/storage/.dockerignore') }}
 
   e2e:
     name: Accept the two registry manifests on a fresh stack
-    needs: [sync, inspect, images]
+    needs: [sync, inspect, image_backend, image_frontend, minio_cache]
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
-      vars.PUBLISH_IMAGES == 'true' && needs.images.result == 'success'
+      vars.PUBLISH_IMAGES == 'true' &&
+      needs.image_backend.result == 'success' && needs.image_frontend.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     outputs:
@@ -260,41 +514,68 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Build pinned MinIO and discard only its temporary build cache
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+      - name: Restore MinIO Buildx cache
+        id: minio-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/buildx-minio
+          key: buildx-minio-v1-${{ hashFiles('runtime/storage/Dockerfile', 'runtime/storage/.dockerignore') }}
+      - name: Build pinned MinIO from cache and discard temporary builder cache
         run: |
           df -h / /tmp
-          builder="patron-minio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          docker buildx create --name "$builder" --driver docker-container
           marker=$(cat /proc/sys/kernel/random/uuid)
           echo "::stop-commands::$marker"
-          trap 'docker buildx rm "$builder"; echo "::$marker::"; df -h / /tmp' EXIT
-          docker buildx build --builder "$builder" --load -t patron-build-minio:2025-10-15 runtime/storage
+          trap 'docker buildx rm "${{ steps.buildx.outputs.name }}" 2>/dev/null || true; echo "::$marker::"; df -h / /tmp' EXIT
+          cache_args=()
+          if [[ -f /tmp/buildx-minio/index.json ]]; then
+            cache_args=(--cache-from type=local,src=/tmp/buildx-minio)
+          fi
+          docker buildx build --builder "${{ steps.buildx.outputs.name }}" "${cache_args[@]}" \
+            --load -t patron-build-minio:2025-10-15 runtime/storage
       - name: Pull and smoke test the exact candidate pair
         env:
           EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
           IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
-          EXPECTED_BACKEND_DIGEST: ${{ needs.images.outputs.backend_digest }}
-          EXPECTED_FRONTEND_DIGEST: ${{ needs.images.outputs.frontend_digest }}
+          EXPECTED_BACKEND_DIGEST: ${{ needs.image_backend.outputs.digest }}
+          EXPECTED_FRONTEND_DIGEST: ${{ needs.image_frontend.outputs.digest }}
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_READ_TOKEN || secrets.DOCKERHUB_TOKEN }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$EXPECTED_MAIN" ]]
           [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
           bash tools/publish.sh --pull
           df -h / /tmp
+      - name: Restore npm cache for E2E runner
+        id: npm-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/e2e-npm-cache
+          key: npm-v1-e2e-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-v1-e2e-
       - name: Install the pinned browser runner without project lifecycle scripts
+        env:
+          npm_config_cache: /tmp/e2e-npm-cache
         run: |
+          mkdir -p /tmp/e2e-npm-cache
           npm ci --ignore-scripts --no-audit --no-fund
           node node_modules/playwright-core/cli.js install chromium --only-shell --with-deps
           git diff --exit-code HEAD
           df -h / /tmp
+      - name: Save npm cache for E2E runner
+        if: steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/e2e-npm-cache
+          key: npm-v1-e2e-${{ hashFiles('package-lock.json') }}
       - name: Verify both profiles and every required Patron scenario
         id: accept
         env:
           EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
           IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
-          EXPECTED_BACKEND_DIGEST: ${{ needs.images.outputs.backend_digest }}
-          EXPECTED_FRONTEND_DIGEST: ${{ needs.images.outputs.frontend_digest }}
+          EXPECTED_BACKEND_DIGEST: ${{ needs.image_backend.outputs.digest }}
+          EXPECTED_FRONTEND_DIGEST: ${{ needs.image_frontend.outputs.digest }}
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           PATRON_APPROVED_RECIPE: ${{ vars.PATRON_APPROVED_RECIPE }}
           NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
@@ -312,10 +593,12 @@ jobs:
 
   promote:
     name: Promote the accepted digest pair
-    needs: [sync, inspect, images, e2e]
+    needs: [sync, inspect, image_backend, image_frontend, e2e]
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
-      vars.PUBLISH_IMAGES == 'true' && needs.e2e.result == 'success'
+      vars.PUBLISH_IMAGES == 'true' &&
+      needs.image_backend.result == 'success' && needs.image_frontend.result == 'success' &&
+      needs.e2e.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -349,13 +632,13 @@ jobs:
         env:
           EXPECTED_MAIN: ${{ needs.sync.outputs.commit }}
           IMAGE_TAG: ${{ needs.inspect.outputs.tag }}
-          EXPECTED_BACKEND_DIGEST: ${{ needs.images.outputs.backend_digest }}
-          EXPECTED_FRONTEND_DIGEST: ${{ needs.images.outputs.frontend_digest }}
+          EXPECTED_BACKEND_DIGEST: ${{ needs.image_backend.outputs.digest }}
+          EXPECTED_FRONTEND_DIGEST: ${{ needs.image_frontend.outputs.digest }}
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           E2E_PROOF: ${{ needs.e2e.outputs.e2e_proof }}
         run: bash tools/publish.sh --promote
-      - name: Record published digests
+      - name: Record promoted aliases
         if: steps.pair.outcome == 'success'
         env:
           TAG: ${{ needs.inspect.outputs.tag }}
@@ -363,9 +646,9 @@ jobs:
           BACKEND: ${{ steps.pair.outputs.backend_digest }}
           FRONTEND: ${{ steps.pair.outputs.frontend_digest }}
         run: |
-          printf '### Published %s\n\nPatron %s\n\n* backend-%s — %s\n* frontend-%s — %s\n' \
+          printf '### Promoted %s\n\nPatron %s\n\n* backend-%s — %s\n* frontend-%s — %s\n' \
             "$TAG" "$PATRON_SHA" "$TAG" "$BACKEND" "$TAG" "$FRONTEND" >> "$GITHUB_STEP_SUMMARY"
-          echo "Published $TAG, backend $BACKEND, frontend $FRONTEND"
+          echo "Promoted $TAG, backend $BACKEND, frontend $FRONTEND"
 
   record:
     name: Record the verified release
@@ -397,6 +680,11 @@ jobs:
         run: |
           [[ "$(git rev-parse HEAD)" == "$EXPECTED_MAIN" ]]
           [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$EXPECTED_MAIN" ]]
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readSources, resolveSources } from './tools/sources.mjs';
+          assert.deepEqual(readSources(), resolveSources(), 'Sources changed during promotion');
+          JS
           proof=$(printf '%s\n' "$IMAGE_TAG" "$BACKEND_DIGEST" "$FRONTEND_DIGEST" \
             "$EXPECTED_MAIN" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -d' ' -f1)
           [[ "$proof" == "$E2E_PROOF" ]]
@@ -409,9 +697,15 @@ jobs:
       - name: Fast-forward the verified release manifest
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.inspect.outputs.tag }}
+          PATRON_SHA: ${{ needs.sync.outputs.upstream }}
+          BACKEND: ${{ needs.promote.outputs.backend_digest }}
+          FRONTEND: ${{ needs.promote.outputs.frontend_digest }}
         run: |
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git push origin HEAD:refs/heads/main
-          echo "[release.json](https://github.com/elconcept/patron-build/blob/$(git rev-parse HEAD)/release.json)" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Published %s\n\nPatron %s\n\n* backend-%s — %s\n* frontend-%s — %s\n\n[release.json](https://github.com/elconcept/patron-build/blob/%s/release.json)\n' \
+            "$TAG" "$PATRON_SHA" "$TAG" "$BACKEND" "$TAG" "$FRONTEND" "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $TAG, backend $BACKEND, frontend $FRONTEND"

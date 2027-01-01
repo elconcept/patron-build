@@ -1,7 +1,7 @@
 project_name: "Patron build"
 backlog_data_version: "v2.0.2"
 default_status: "To Do"
-statuses: ["To Do", "In Progress", "Done"]
+statuses: ["To Do", "In Progress", "Do odbioru Tomka", "Done"]
 labels: []
 date_format: "yyyy-mm-dd"
 max_column_width: 20
@@ -14,6 +14,6 @@ filesystem_only: false
 zero_padded_ids: 3
 bypass_git_hooks: false
 auto_assign_document_ids: true
-check_active_branches: false
+check_active_branches: true
 active_branch_days: 0
 task_prefix: "PB"

@@ -4,9 +4,9 @@ title: Połącz próby na jednej odizolowanej parze
 status: To Do
 assignee: []
 created_date: '2026-12-29T22:00:27Z'
-updated_date: '2026-12-29T23:29:44Z'
+updated_date: '2027-01-01T00:33:50Z'
 field_updated_at:
-  content: '2026-12-29T23:29:44.516Z'
+  content: '2027-01-01T00:33:50.584Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -43,3 +43,9 @@ tests/e2e/run.mjs, tests/e2e/steps.mjs, tests/run.test.mjs, runtime/up.mjs, test
 <!-- DOD:BEGIN -->
 - [ ] #1 Uruchom na parze lokalnej, sprawdź negatywne ścieżki bez ujawniania danych oraz zajętość dysku.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2027-01-01: czeka na odblokowanie PB-035/PB-040 (zgoda właściciela na nowy hash definicji Repertorium ddd01130...) oraz przekazanie zmiennych E2E (E2E_OPENROUTER_API_KEY, AZURE_DOCUMENT_ENDPOINT, AZURE_DOCUMENT_KEY) lub wykonanie E2E bezpośrednio w Actions (PB-043).
+<!-- SECTION:NOTES:END -->
