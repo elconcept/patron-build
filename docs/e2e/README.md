@@ -1,32 +1,23 @@
 # Wyniki E2E i zrzuty z Chromium (GitHub Actions)
 
-- Data (UTC): 2027-01-01T16:29:03.706Z
-- Commit: `9acedfec`
+- Data (UTC): 2027-01-01T16:38:18.364Z
+- Commit: `01418235`
 - Tag obrazów: `sha-eb57d923e99d81c20e98cb06`
-- Przebieg Actions: [GitHub Actions run](https://github.com/elconcept/patron-build/actions/runs/53161744080)
+- Przebieg Actions: [GitHub Actions run](https://github.com/elconcept/patron-build/actions/runs/53166235274)
 
 Wszystkie testy uruchamiane są równolegle na osobnych maszynach VM (po jednej na scenariusz) na świeżym stosie `compose.yaml` z bind mountami w `PATRON_DATA_DIR`, bezpośrednim portem hosta i danymi syntetycznymi.
 
 | Scenariusz | Opis | Wynik | Czas | Uwagi |
 |---|---|---|---:|---|
 | `bootstrap-auth` | Bind mounts, direct host port, auto-generated .env password, models.toml edit/persistence and restart | **PASS** | 59s | Bind mounts + direct host port + auto-generated password + per-install publishable key + models.toml edit/comment survived recreate + zero 401s |
-| `case-files` | Case create, PDF upload, preview, PDF delete and case delete | **PASS** | 20s | Create case, UI-I18N-PL + HIDE-MCP-WARNING-BANNER + CLOUD-CONSENT-UI, upload/preview/delete PDF, delete case OK |
-| `pdf-download` | Real browser PDF download via MINIO-DOWNLOAD-PROXY + 403 negative checks | **PASS** | 16s | Negative 403 guards passed; Chromium downloaded 15039 bytes matching PDF |
-| `chat-main` | OpenRouter inference on main /assistant screen | **PASS** | 12s | Main assistant OpenRouter chat 509b5b13 returned 425; upstream: upstream 500 /backend/chat/:id/generate-title |
-| `chat-case` | OpenRouter inference querying uploaded case PDF | **PASS** | 31s | Case OpenRouter chat 26852235 read uploaded PDF (76983, 4287); upstream: upstream 500 /backend/chat/:id/generate-title |
-| `docx-skills` | DOCX create/edit/accept cycle and 3-stage draft refine skills | **FAIL** | 623s | fetch failed |
+| `case-files` | Case create, PDF upload, preview, PDF delete and case delete | **PASS** | 14s | Create case, UI-I18N-PL + HIDE-MCP-WARNING-BANNER + CLOUD-CONSENT-UI, upload/preview/delete PDF, delete case OK |
+| `pdf-download` | Real browser PDF download via MINIO-DOWNLOAD-PROXY + 403 negative checks | **PASS** | 17s | Negative 403 guards passed; Chromium downloaded 15039 bytes matching PDF |
+| `chat-main` | OpenRouter inference on main /assistant screen | **PASS** | 13s | Main assistant OpenRouter chat 7d2cfe9e returned 425; upstream: upstream 500 /backend/chat/:id/generate-title |
+| `chat-case` | OpenRouter inference querying uploaded case PDF | **PASS** | 47s | Case OpenRouter chat 67b89372 read uploaded PDF (76983, 4287); upstream: upstream 500 /backend/chat/:id/generate-title |
+| `docx-skills` | — | **NO RESULT** | — | Brak artefaktu |
 | `ocr-azure-embed` | Azure Document Intelligence OCR + E5 384D index and retrieval | **PASS** | 31s | Azure Document Intelligence (no fallback) + 384D E5 + semantic/BM25 retrieval after restart |
-| `ocr-tesseract-embed` | Local Tesseract PL/EN OCR + Azure-unavailable fallback + E5 384D retrieval | **PASS** | 18s | Tesseract without credentials + unreachable-Azure fallback -> Tesseract + 384D E5 + retrieval after restart |
-| `mcp-tools` | All 7 bundled MCP connectors + Repertorium live reads | **PASS (WARN)** | 42s | 6/7 bundled MCP OK + Repertorium=true; WARN (external outage): 1 |
-
-## Szczegóły błędów (pełna, nieucięta diagnostyka)
-
-### `docx-skills`
-
-```text
-fetch failed
-```
-
+| `ocr-tesseract-embed` | Local Tesseract PL/EN OCR + Azure-unavailable fallback + E5 384D retrieval | **PASS** | 27s | Tesseract without credentials + unreachable-Azure fallback -> Tesseract + 384D E5 + retrieval after restart |
+| `mcp-tools` | All 7 bundled MCP connectors + Repertorium live reads | **PASS (WARN)** | 55s | 6/7 bundled MCP OK + Repertorium=true; WARN (external outage): 1 |
 
 ## Ostrzeżenia (zewnętrzne awarie portali publicznych)
 
@@ -66,10 +57,6 @@ nsa__get_judgment -> WARN (external outage): external_outage (after 3 attempts):
 ### chat-main-assistant-main
 
 ![chat-main-assistant-main](screenshots/chat-main-assistant-main.png)
-
-### docx-skills-docx-case
-
-![docx-skills-docx-case](screenshots/docx-skills-docx-case.png)
 
 ### mcp-tools-connectors
 
