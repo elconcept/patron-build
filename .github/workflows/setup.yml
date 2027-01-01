@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 env:
-  REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/patron
-  SETUP_IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron:setup-${{ github.run_id }}-${{ github.run_attempt }}
+  REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/patron-server
+  SETUP_IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/patron-server:setup-${{ github.run_id }}-${{ github.run_attempt }}
 
 jobs:
   package:
@@ -174,6 +174,8 @@ jobs:
             grep -q "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=.sb_publishable_" /data/runtime/frontend/env
             grep -q "PUBLIC_KEY=.sb_publishable_" /data/runtime/account/env
             grep -q "PATRON_ADMIN_PASSWORD=" /data/runtime/account/env
+            grep -q "GOTRUE_DISABLE_SIGNUP=.false." /data/runtime/auth/env
+            grep -q "GOTRUE_MAILER_AUTOCONFIRM=.true." /data/runtime/auth/env
             grep -q "https://ci.example.invalid/s3/patron/" /data/runtime/web/nginx.conf
             ! grep -q "__PATRON_PUBLIC_" /data/runtime/web/nginx.conf
             test -s /data/models.toml

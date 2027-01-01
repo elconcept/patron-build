@@ -113,7 +113,9 @@ fi
 
 export SUPABASE_PUBLIC_URL="$PATRON_PUBLIC_URL"
 export SITE_URL="$PATRON_PUBLIC_URL" API_EXTERNAL_URL="$PATRON_PUBLIC_URL/auth/v1"
-export DISABLE_SIGNUP=true ENABLE_ANONYMOUS_USERS=false STUDIO_DEFAULT_PROJECT=Patron
+export DISABLE_SIGNUP="${PATRON_DISABLE_SIGNUP:-false}"
+export ENABLE_EMAIL_AUTOCONFIRM="${PATRON_EMAIL_AUTOCONFIRM:-true}"
+export ENABLE_ANONYMOUS_USERS=false STUDIO_DEFAULT_PROJECT=Patron
 # Only render the official config. No host files, Docker socket or nested daemon.
 docker-compose --project-name supabase -f docker-compose.yml --env-file .env config --format json > /tmp/settings.json
 node /opt/stack/volumes.mjs
