@@ -1,7 +1,7 @@
 # Patron · Portainer / Docker Standalone · Linux amd64
 # Set PATRON_ADMIN_PASSWORD in the stack environment. Login defaults to admin@patron.local.
 # Only patron-web joins the tunnel network. All other services and data stay on this stack.
-x-setup: &setup concept5400/patron:setup-8516526-2
+x-setup: &setup concept5400/patron:setup-53114591247-1
 x-backend: &backend concept5400/patron:backend-sha-eff251f79814db4586f83bf5
 x-ready: &ready
   interval: 5s
@@ -225,7 +225,7 @@ services:
       rest: {condition: service_healthy}
     networks:
       default:
-        aliases: [envoy, kong]
+        aliases: [envoy, kong, patron-internal-supabase]
     dns_opt: ["ndots:1"]
     dns_search: .
     volumes: [envoy-settings:/run/patron:ro]
@@ -288,6 +288,9 @@ services:
     image: *backend
     init: true
     restart: unless-stopped
+    networks:
+      default:
+        aliases: [patron-internal-backend]
     depends_on:
       operator: {condition: service_completed_successfully}
     volumes:
@@ -314,6 +317,9 @@ services:
   frontend:
     image: concept5400/patron:frontend-sha-eff251f79814db4586f83bf5
     restart: unless-stopped
+    networks:
+      default:
+        aliases: [patron-internal-frontend]
     depends_on:
       backend: {condition: service_healthy}
     volumes: [frontend-settings:/run/patron:ro]

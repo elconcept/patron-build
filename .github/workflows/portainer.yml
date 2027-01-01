@@ -43,6 +43,10 @@ jobs:
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
           docker compose --parallel 5 pull --quiet
           docker logout
+          # Other tunnel clients can have the same default Compose service names.
+          docker run -d --rm --name unrelated-app --network cf_edge_apps \
+            --network-alias backend --network-alias frontend --network-alias api-gw \
+            --entrypoint sleep "$(docker compose config --format json | jq -r '.services["patron-web"].image')" 1800
       - name: Start using only the Portainer YAML and operator credentials
         run: |
           cd "$RUNNER_TEMP/stack"
@@ -52,19 +56,17 @@ jobs:
           docker compose logs --no-log-prefix operator | grep -E '^(Operator logged in|Patron operator ready|eu-sparql |repertorium |Repertorium unavailable)' || true
       - name: Sign in, create a case, store a PDF and reopen it after restart
         env:
-          SITE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SITE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node tests/e2e/portainer.mjs
-      - name: Report only service states and startup errors
+      - name: Report service states without container logs
         if: failure()
         run: |
           cd "$RUNNER_TEMP/stack"
           docker compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}'
-          docker compose logs --tail 80 --no-color 2>&1 |
-            grep -Ei '([[:space:]]|^)(error:|failed|ENOENT|EACCES|invalid|unhealthy|permission denied|not found|[Pp]atron did not start|GoTrue login HTTP|operator setup failed|cannot create operator|patron profile HTTP|syntax error|fatal:|panic:|cannot open|cannot create|no such file|not permitted|connection refused|cannot read|no such host|not recognized|exception|unknown option|missing required|undefined variable|exec:|bad substitution|bad configuration|unsupported|not available)' |
-            grep -Eiv 'eyJ|token|key=|secret|password=|postgres(ql)?://|authorization|apikey|@patron|://[^ ]+/mcp/|sb_(secret|publishable)|Bearer' |
-            cut -c1-220 | tail -35 || true
       - name: Stop this runner’s containers
         if: always() && env.COMPOSE_FILE != ''
-        run: docker compose down --timeout 15
+        run: |
+          docker compose down --timeout 15
+          docker stop unrelated-app >/dev/null 2>&1 || true

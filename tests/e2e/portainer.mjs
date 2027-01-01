@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { X509Certificate, createHash } from 'node:crypto';
+import { X509Certificate, createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:https';
 import { request } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -54,7 +54,8 @@ try {
   stage = 'Supabase sign-in';
   const [login] = await Promise.all([response('POST','/auth/v1/token'),page.locator('form button[type=submit]').click()]);
   assert.equal(login.status(), 200);
-  const token = (await login.json()).access_token;
+  const {access_token: token, user} = await login.json();
+  const apikey = await login.request().headerValue('apikey');
   assert.ok(token);
   await page.waitForURL(origin + '/assistant');
   console.log('Chromium signed in through the web gateway and Supabase Auth.');
@@ -111,6 +112,9 @@ try {
   console.log('PostgreSQL contains a 384-dimensional document vector.');
   stage = 'restarting the stack on the same volumes';
   compose('down','--timeout','15');
+  // The initial password can become stale in Portainer. A redeploy must
+  // neither reset the stored operator nor require that password to match.
+  process.env.PATRON_ADMIN_PASSWORD = randomBytes(24).toString('hex');
   compose('up','--pull','never','--no-build','-d','--wait','--wait-timeout','420');
   ip = docker('inspect','-f','{{ (index .NetworkSettings.Networks "cf_edge_apps").IPAddress }}',compose('ps','-q','patron-web'));
   assert.match(ip,/^\d+\.\d+\.\d+\.\d+$/);
@@ -121,6 +125,15 @@ try {
   await page.reload();
   await page.getByText('CI-079',{exact:false}).first().waitFor({state:'visible'});
   console.log('Session, case and PDF survived recreation of the containers.');
+  stage = 'checking the stored operator password after the stack variable changed';
+  assert.ok(apikey);
+  const signIn = await fetch(gateway() + '/auth/v1/token?grant_type=password', {
+    method:'POST', redirect:'error', signal:AbortSignal.timeout(15000),
+    headers:{apikey, 'content-type':'application/json'}, body: JSON.stringify({email,password}),
+  });
+  assert.equal(signIn.status,200);
+  assert.equal((await signIn.json()).user.id,user.id);
+  console.log('Supabase retained the original account and password after the stack variable changed.');
 } catch (error) {
   console.error('Failed during ' + stage, error.name, typeof error.actual === 'number' ? 'HTTP ' + error.actual : '',
     error.message.match(/net::[A-Z_]+|ECONNREFUSED|ECONNRESET|ENOTFOUND|Timeout [0-9]+ms|executable doesn't exist|Index not ready|not found|unhealthy/i)?.[0] ?? '');
