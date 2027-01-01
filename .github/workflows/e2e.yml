@@ -1,0 +1,293 @@
+name: Patron E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend_image:
+        description: Override backend image tag (empty = compose.yaml default)
+        required: false
+        type: string
+      frontend_image:
+        description: Override frontend image tag (empty = compose.yaml default)
+        required: false
+        type: string
+      setup_image:
+        description: Override setup image tag (empty = compose.yaml default)
+        required: false
+        type: string
+      image_tag:
+        description: Logical image tag recorded in docs/e2e/README.md
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      backend_image:
+        required: false
+        type: string
+      frontend_image:
+        required: false
+        type: string
+      setup_image:
+        required: false
+        type: string
+      image_tag:
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  PATRON_EDGE_NETWORK: cf_edge_apps
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.scenario }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include:
+          - scenario: bootstrap-auth
+            label: Auto-generated .env password, login and restart persistence
+            needs_llm: false
+            needs_azure: false
+            auto_password: true
+          - scenario: case-files
+            label: Case create, PDF upload, preview, PDF delete and case delete
+            needs_llm: false
+            needs_azure: false
+            auto_password: false
+          - scenario: pdf-download
+            label: Real browser PDF download from case storage
+            needs_llm: false
+            needs_azure: false
+            auto_password: false
+          - scenario: chat-main
+            label: OpenRouter inference on main /assistant screen
+            needs_llm: true
+            needs_azure: false
+            auto_password: false
+          - scenario: chat-case
+            label: OpenRouter inference querying uploaded case PDF
+            needs_llm: true
+            needs_azure: false
+            auto_password: false
+          - scenario: docx-skills
+            label: DOCX create/edit/accept cycle and 3-stage draft refine skills
+            needs_llm: true
+            needs_azure: false
+            auto_password: false
+          - scenario: ocr-azure-embed
+            label: Azure Document Intelligence OCR + E5 384D index and retrieval
+            needs_llm: false
+            needs_azure: true
+            auto_password: false
+          - scenario: ocr-tesseract-embed
+            label: Local Tesseract PL/EN OCR + E5 384D index and retrieval
+            needs_llm: false
+            needs_azure: false
+            auto_password: false
+          - scenario: mcp-tools
+            label: All 7 bundled MCP connectors live reads (+ Repertorium status)
+            needs_llm: false
+            needs_azure: false
+            auto_password: false
+    env:
+      COMPOSE_PROJECT_NAME: patron-${{ matrix.scenario }}
+      PATRON_ADMIN_EMAIL: operator@patron.local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare isolated stack directory
+        env:
+          SITE_URL: ${{ secrets.PATRON_PUBLIC_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          OPENROUTER_KEY: ${{ secrets.E2E_OPENROUTER_API_KEY }}
+          AZURE_ENDPOINT: ${{ secrets.AZURE_DOCUMENT_ENDPOINT }}
+          AZURE_KEY: ${{ secrets.AZURE_DOCUMENT_KEY }}
+          IN_SETUP: ${{ inputs.setup_image }}
+          IN_BACKEND: ${{ inputs.backend_image }}
+          IN_FRONTEND: ${{ inputs.frontend_image }}
+        run: |
+          if [ -z "$SITE_URL" ]; then
+            echo "Missing PATRON_PUBLIC_URL secret" >&2
+            exit 1
+          fi
+          echo "::add-mask::$SITE_URL"
+          echo "PATRON_PUBLIC_URL=$SITE_URL" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/stack" "$RUNNER_TEMP/e2e-out"
+          cp compose.yaml "$RUNNER_TEMP/stack/"
+          docker network create "$PATRON_EDGE_NETWORK"
+          echo "COMPOSE_FILE=$RUNNER_TEMP/stack/compose.yaml" >> "$GITHUB_ENV"
+          echo "E2E_SCREENSHOT_DIR=$RUNNER_TEMP/e2e-out" >> "$GITHUB_ENV"
+          echo "E2E_RESULT_FILE=$RUNNER_TEMP/e2e-out/${{ matrix.scenario }}.json" >> "$GITHUB_ENV"
+          if [ -n "$IN_SETUP" ]; then echo "PATRON_SETUP_IMAGE=$IN_SETUP" >> "$GITHUB_ENV"; fi
+          if [ -n "$IN_BACKEND" ]; then echo "PATRON_BACKEND_IMAGE=$IN_BACKEND" >> "$GITHUB_ENV"; fi
+          if [ -n "$IN_FRONTEND" ]; then echo "PATRON_FRONTEND_IMAGE=$IN_FRONTEND" >> "$GITHUB_ENV"; fi
+          if [ "${{ matrix.auto_password }}" != "true" ]; then
+            password=$(openssl rand -hex 24)
+            echo "::add-mask::$password"
+            echo "PATRON_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          fi
+          if [ "${{ matrix.needs_llm }}" = "true" ]; then
+            if [ -z "$OPENROUTER_KEY" ]; then
+              echo "Missing E2E_OPENROUTER_API_KEY secret" >&2
+              exit 1
+            fi
+            echo "OPENROUTER_API_KEY=$OPENROUTER_KEY" >> "$GITHUB_ENV"
+            echo "PATRON_MODELS=openrouter/openrouter/free" >> "$GITHUB_ENV"
+            echo "PATRON_DEFAULT_MODEL=openrouter/openrouter/free" >> "$GITHUB_ENV"
+          fi
+          if [ "${{ matrix.needs_azure }}" = "true" ]; then
+            if [ -z "$AZURE_ENDPOINT" ] || [ -z "$AZURE_KEY" ]; then
+              echo "Missing AZURE_DOCUMENT_ENDPOINT or AZURE_DOCUMENT_KEY secret" >&2
+              exit 1
+            fi
+            echo "AZURE_DOCUMENT_ENDPOINT=$AZURE_ENDPOINT" >> "$GITHUB_ENV"
+            echo "AZURE_DOCUMENT_KEY=$AZURE_KEY" >> "$GITHUB_ENV"
+          fi
+      - name: Pull images from Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_READ_TOKEN || secrets.DOCKERHUB_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/stack"
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          docker compose --parallel 6 pull --quiet
+          docker logout
+      - name: Start fresh greenfield stack
+        run: |
+          cd "$RUNNER_TEMP/stack"
+          docker compose up --pull never --no-build -d --wait --wait-timeout 420
+          docker compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
+      - name: Install Playwright
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run E2E scenario (${{ matrix.scenario }})
+        env:
+          E2E_SCENARIO_LABEL: ${{ matrix.label }}
+        run: node tests/e2e/ci-runner.mjs "${{ matrix.scenario }}"
+      - name: Report service states on failure
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/stack"
+          docker compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}'
+      - name: Upload screenshots and scenario result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/e2e-out/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Stop containers
+        if: always() && env.COMPOSE_FILE != ''
+        run: docker compose down --timeout 15 || true
+
+  publish-screenshots:
+    name: Save E2E screenshots and report to repo
+    needs: e2e
+    if: always() && !cancelled() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90db75c81e90 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/artifacts
+          pattern: e2e-*
+      - name: Update docs/e2e/screenshots and docs/e2e/README.md
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IMAGE_TAG: ${{ inputs.image_tag || 'compose.yaml defaults' }}
+          SOURCE_SHA: ${{ github.sha }}
+          ARTIFACTS_DIR: ${{ runner.temp }}/artifacts
+        run: |
+          node --input-type=module <<'JS'
+          import { existsSync, mkdirSync, readdirSync, readFileSync, copyFileSync, rmSync, writeFileSync } from 'node:fs';
+          import { join } from 'node:path';
+
+          const outDir = 'docs/e2e';
+          const shotsDir = join(outDir, 'screenshots');
+          rmSync(shotsDir, { recursive: true, force: true });
+          mkdirSync(shotsDir, { recursive: true });
+
+          const order = [
+            'bootstrap-auth',
+            'case-files',
+            'pdf-download',
+            'chat-main',
+            'chat-case',
+            'docx-skills',
+            'ocr-azure-embed',
+            'ocr-tesseract-embed',
+            'mcp-tools',
+          ];
+
+          const results = new Map();
+          const base = process.env.ARTIFACTS_DIR;
+          if (existsSync(base)) {
+            for (const folder of readdirSync(base)) {
+              const full = join(base, folder);
+              for (const file of readdirSync(full)) {
+                if (file.endsWith('.png')) {
+                  copyFileSync(join(full, file), join(shotsDir, file));
+                } else if (file.endsWith('.json')) {
+                  try {
+                    const data = JSON.parse(readFileSync(join(full, file), 'utf8'));
+                    results.set(data.scenario, data);
+                  } catch {}
+                }
+              }
+            }
+          }
+
+          const lines = [
+            '# Wyniki E2E i zrzuty z Chromium (GitHub Actions)',
+            '',
+            `- Data (UTC): ${new Date().toISOString()}`,
+            `- Commit: \`${process.env.SOURCE_SHA.slice(0, 8)}\``,
+            `- Tag obrazów: \`${process.env.IMAGE_TAG}\``,
+            `- Przebieg Actions: [GitHub Actions run](${process.env.RUN_URL})`,
+            '',
+            'Wszystkie testy uruchamiane są równolegle na osobnych maszynach VM (po jednej na scenariusz) na świeżym stosie `compose.yaml` z danymi syntetycznymi.',
+            '',
+            '| Scenariusz | Opis | Wynik | Czas | Uwagi |',
+            '|---|---|---|---:|---|',
+          ];
+
+          for (const scenario of order) {
+            const r = results.get(scenario);
+            if (!r) {
+              lines.push(`| \`${scenario}\` | — | **NO RESULT** | — | Brak artefaktu |`);
+              continue;
+            }
+            const status = r.status === 'pass' ? 'PASS' : 'FAIL';
+            const sec = typeof r.durationMs === 'number' ? `${Math.round(r.durationMs / 1000)}s` : '—';
+            const note = [r.notes, r.error].filter(Boolean).join('; ').replaceAll('|', '/').replaceAll('\n', ' ').slice(0, 180) || '—';
+            lines.push(`| \`${scenario}\` | ${r.label || scenario} | **${status}** | ${sec} | ${note} |`);
+          }
+
+          const pngs = readdirSync(shotsDir).filter(f => f.endsWith('.png')).sort();
+          if (pngs.length) {
+            lines.push('', '## Zrzuty ekranu', '');
+            for (const png of pngs) {
+              const title = png.replace(/\.png$/, '');
+              lines.push(`### ${title}`, '', `![${title}](screenshots/${png})`, '');
+            }
+          }
+
+          writeFileSync(join(outDir, 'README.md'), lines.join('\n') + '\n');
+          JS
+          git add docs/e2e
+          if ! git diff --cached --quiet; then
+            git pull --rebase origin main
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Update E2E screenshots and report [skip ci]" -- docs/e2e
+            git push origin HEAD:main
+          fi
