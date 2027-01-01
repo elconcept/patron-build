@@ -1,16 +1,18 @@
-// Portainer receives one YAML. Make the upstream env and bind files available
-// on per-service volumes, without a shared copy of the installation secrets.
+// Portainer / Compose receives one YAML and one host PATRON_DATA_DIR bind mount.
+// Render per-service runtime files under /data/runtime/<service>, without sharing
+// the full installation secret bundle across containers.
 import { readFileSync, writeFileSync, cpSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
 const root = '/opt/stack';
 const upstream = root + '/supabase/volumes/';
+const runtimeRoot = '/data/runtime';
 const { services } = JSON.parse(readFileSync('/tmp/settings.json', 'utf8'));
-const env = parseEnv(readFileSync('/state/install.env', 'utf8'));
+const env = parseEnv(readFileSync('/data/install/install.env', 'utf8'));
 const quote = v => "'" + String(v).replaceAll("'", "'\\''") + "'";
 function write(service, file, text, mode = 0o444) {
-  const path = join('/out', service, file);
+  const path = join(runtimeRoot, service, file);
   writeFileSync(path, text);
   chmodSync(path, mode);
 }
@@ -19,9 +21,13 @@ function profile(name, values) {
   write(name, 'env', entries.join('\n') + '\n');
 }
 function copy(service, file, source) {
-  const target = join('/out', service, file);
+  const target = join(runtimeRoot, service, file);
   cpSync(source, target, { recursive: true });
   chmodSync(target, 0o444);
+}
+const publishableKey = env.SUPABASE_PUBLISHABLE_KEY || env.ANON_KEY;
+if (!publishableKey) {
+  throw new Error('Missing SUPABASE_PUBLISHABLE_KEY in /data/install/install.env');
 }
 // The upstream Realtime healthcheck interpolates ANON_KEY from its .env.
 services.realtime.environment.ANON_KEY = env.ANON_KEY;
@@ -44,16 +50,19 @@ for (const file of ['envoy.yaml','cds.yaml','lds.template.yaml','docker-entrypoi
 }
 copy('realtime', 'docker-entrypoint.sh', upstream + 'realtime/docker-entrypoint.sh');
 copy('supavisor', 'pooler.exs', upstream + 'pooler/pooler.exs');
-cpSync(upstream + 'functions', '/out/functions-code', { recursive: true, force: false });
+cpSync(upstream + 'functions', '/data/supabase/functions', { recursive: true, force: false });
 // The generator runs under umask 077. Only the shipped public function
 // directories need traversal from Studio and the Edge Runtime.
 for (const dir of ['main', 'main/events', 'hello']) {
-  chmodSync(join('/out/functions-code', dir), 0o755);
+  chmodSync(join('/data/supabase/functions', dir), 0o755);
 }
+const siteUrl = new URL(process.env.SITE_URL);
+const scheme = siteUrl.protocol.replace(':', '');
 const nginxConf = readFileSync(root + '/nginx.conf', 'utf8')
-  .replaceAll('__PATRON_PUBLIC_URL__', process.env.SITE_URL);
-if (nginxConf.includes('__PATRON_PUBLIC_URL__')) {
-  throw new Error('Unresolved PATRON_PUBLIC_URL placeholder in nginx.conf');
+  .replaceAll('__PATRON_PUBLIC_URL__', siteUrl.origin)
+  .replaceAll('__PATRON_PUBLIC_SCHEME__', scheme);
+if (nginxConf.includes('__PATRON_PUBLIC_URL__') || nginxConf.includes('__PATRON_PUBLIC_SCHEME__')) {
+  throw new Error('Unresolved placeholder in nginx.conf');
 }
 write('web', 'nginx.conf', nginxConf);
 copy('account', 'connectors.mjs', root + '/connectors.mjs');
@@ -64,15 +73,16 @@ profile('minio', { MINIO_ROOT_USER, MINIO_ROOT_PASSWORD });
 profile('backend', {
   R2_ACCESS_KEY_ID: MINIO_ROOT_USER, R2_SECRET_ACCESS_KEY: MINIO_ROOT_PASSWORD,
   DOWNLOAD_SIGNING_SECRET, USER_API_KEYS_ENCRYPTION_SECRET, SUPABASE_SECRET_KEY: SERVICE_ROLE_KEY,
-  FRONTEND_URL: process.env.SITE_URL,
+  FRONTEND_URL: siteUrl.origin,
 });
 profile('frontend', {
   SUPABASE_SECRET_KEY: SERVICE_ROLE_KEY,
-  PATRON_PUBLIC_URL: process.env.SITE_URL,
+  PATRON_PUBLIC_URL: siteUrl.origin,
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: publishableKey,
 });
 profile('account', {
   SERVICE_ROLE_KEY,
-  PUBLIC_KEY: process.env.SUPABASE_PUBLISHABLE_KEY,
+  PUBLIC_KEY: publishableKey,
   PATRON_ADMIN_EMAIL: env.PATRON_ADMIN_EMAIL ?? process.env.PATRON_ADMIN_EMAIL ?? 'admin@patron.local',
   PATRON_ADMIN_EMAILS: env.PATRON_ADMIN_EMAIL ?? process.env.PATRON_ADMIN_EMAIL ?? 'admin@patron.local',
   PATRON_ADMIN_PASSWORD: env.PATRON_ADMIN_PASSWORD ?? '',

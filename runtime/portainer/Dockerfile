@@ -1,4 +1,5 @@
 # Only deployment inputs. The two Patron application images are used unchanged.
+# Zero secrets or installation domains are baked into this image.
 FROM golang:1.24.13-bookworm AS client
 WORKDIR /src
 RUN git init -q && git fetch -q --no-tags --depth=1 https://github.com/minio/mc.git 7394ce0dd2a80935aded936b09fa12cbb3cb8096 \
@@ -11,10 +12,6 @@ WORKDIR /opt/stack
 COPY --from=client /mc /usr/local/bin/mc
 COPY --from=compose /docker-compose /usr/local/bin/docker-compose
 COPY supabase/ ./supabase/
-COPY schema.sql initialize.sh connectors.mjs ./
+COPY schema.sql initialize.sh connectors.mjs models.default.toml ./
 COPY portainer/ ./
-# Only the public Supabase anon/publishable key is bundled; PATRON_PUBLIC_URL is set at runtime.
-RUN --mount=type=secret,id=web,required=true \
-    cp /run/secrets/web public-key \
-    && chmod 0444 public-key
 ENTRYPOINT ["/bin/sh", "/opt/stack/prepare.sh"]

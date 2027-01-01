@@ -10,6 +10,7 @@ on:
       - runtime/db/initialize.sh
       - runtime/connectors.mjs
       - changes/schema.patch
+      - changes/catalog.ts
       - release.json
 
 permissions:
@@ -28,6 +29,10 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: supabase/supabase
@@ -35,59 +40,159 @@ jobs:
           path: upstream
           sparse-checkout: docker
           persist-credentials: false
-      - name: Collect the official Supabase Docker distribution and the Patron schema
+      - name: Collect the official Supabase Docker distribution, Patron schema and upstream models.default.toml
         run: |
           dir="$RUNNER_TEMP/package"
           mkdir -p "$dir/patron" "$dir/supabase"
-          git -C patron archive "$(jq -r .sources.patron release.json)" backend/schema.sql | tar -C "$dir/patron" -x
+          sha="$(jq -r .sources.patron release.json)"
+          git -C patron archive "$sha" backend/schema.sql frontend/src/app/components/assistant/ModelToggle.tsx | tar -C "$dir/patron" -x
           git -C "$dir/patron" apply "$GITHUB_WORKSPACE/changes/schema.patch"
           mv "$dir/patron/backend/schema.sql" "$dir/"
+          node --input-type=module - "$dir/patron/frontend/src/app/components/assistant/ModelToggle.tsx" "$dir/models.default.toml" <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { stripTypeScriptTypes } from 'node:module';
+          import vm from 'node:vm';
+
+          const [togglePath, outPath] = process.argv.slice(2);
+          const src = readFileSync(togglePath, 'utf8');
+          const start = src.indexOf('export const MODELS');
+          const end = src.indexOf('export const ALLOWED_MODEL_IDS');
+          if (start < 0 || end <= start) throw new Error('Cannot locate MODELS in ModelToggle.tsx');
+          const snippet = stripTypeScriptTypes(src.slice(start, end).replace(/^export /gm, ''));
+          const { MODELS, DEFAULT_MODEL_ID } = vm.runInNewContext(snippet + '\n({ MODELS, DEFAULT_MODEL_ID })', {});
+          if (!Array.isArray(MODELS) || MODELS.length < 1 || typeof DEFAULT_MODEL_ID !== 'string') {
+            throw new Error('Failed to extract upstream MODELS/DEFAULT_MODEL_ID');
+          }
+
+          const byGroup = new Map();
+          for (const m of MODELS) {
+            if (!byGroup.has(m.group)) byGroup.set(m.group, []);
+            byGroup.get(m.group).push(m);
+          }
+
+          const lines = [
+            '# Patron — katalog modeli (utworzony automatycznie przy pierwszym uruchomieniu).',
+            '#',
+            '# Możesz swobodnie dodawać, usuwać, komentować (#) i odkomentowywać modele.',
+            '# Restart ani przebudowa kontenerów NIE nadpisze tego pliku.',
+            '# Aby przywrócić domyślną listę z upstreamu, usuń ten plik i uruchom stos ponownie.',
+            '#',
+            '# Obsługiwane prefiksy ID:',
+            '#   - openrouter/<vendor>/<model>      (jeden klucz OPENROUTER_API_KEY)',
+            '#   - ollama/[namespace/]<model>[:tag] (lokalna Ollama, zero egress)',
+            '#   - claude-<model>                   (własny klucz ANTHROPIC_API_KEY)',
+            '#   - gemini-<model>                   (własny klucz GEMINI_API_KEY)',
+            '#   - gpt-<model>                      (własny klucz OPENAI_API_KEY)',
+            '#',
+            '# Uwaga: jawne ustawienie PATRON_MODELS lub PATRON_DEFAULT_MODEL w Compose/.env',
+            '# ma pierwszeństwo nad tym plikiem.',
+            '',
+            `default_chat_model = ${JSON.stringify(DEFAULT_MODEL_ID)}`,
+            '',
+            'models = [',
+          ];
+          for (const [group, items] of byGroup) {
+            lines.push(`  # ${group}`);
+            for (const m of items) {
+              lines.push(`  ${JSON.stringify(m.id)}, # ${m.label}`);
+            }
+            lines.push('');
+          }
+          if (lines[lines.length - 1] === '') lines.pop();
+          lines.push(']', '');
+          const toml = lines.join('\n');
+
+          // Sanity-check generated TOML structure and every extracted model ID.
+          const catalogSrc = stripTypeScriptTypes(
+            readFileSync('changes/catalog.ts', 'utf8').replace(/^export /gm, '')
+          );
+          const { parseCatalog, parseChatDefault } = vm.runInNewContext(
+            catalogSrc + '\n({ parseCatalog, parseChatDefault })',
+            {}
+          );
+          const parsedCatalog = parseCatalog(MODELS.map(m => m.id).join(','));
+          if (!parsedCatalog || parsedCatalog.length !== MODELS.length) {
+            throw new Error(`Catalog validation mismatch: ${parsedCatalog?.length} vs ${MODELS.length}`);
+          }
+          if (parseChatDefault(DEFAULT_MODEL_ID)?.id !== DEFAULT_MODEL_ID) {
+            throw new Error(`Invalid DEFAULT_MODEL_ID: ${DEFAULT_MODEL_ID}`);
+          }
+
+          writeFileSync(outPath, toml);
+          console.log(`Generated models.default.toml with ${MODELS.length} upstream models (default=${DEFAULT_MODEL_ID}).`);
+          JS
           cp -a "upstream/docker/." "$dir/supabase/"
           cp "upstream/LICENSE" "$dir/supabase/LICENSE"
           cp -R runtime/portainer "$dir/"
           cp runtime/db/initialize.sh runtime/connectors.mjs "$dir/"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-      - name: Bundle setup files for the web editor
-        env:
-          PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+      - name: Build secret-free setup image
         run: |
-          node --input-type=module <<'JS'
-          import {publicConfig} from './tools/public-config.mjs'
-          publicConfig({NEXT_PUBLIC_SUPABASE_URL: 'https://patron-origin.invalid', NEXT_PUBLIC_API_BASE_URL: 'https://patron-origin.invalid/backend',
-            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: process.env.PUBLIC_KEY})
-          JS
           cd "$RUNNER_TEMP/package"
-          docker buildx build --load \
-            --secret id=web,env=PUBLIC_KEY \
-            -t "$SETUP_IMAGE" -f portainer/Dockerfile .
-      - name: Exercise setup with disposable volumes and no network
+          docker buildx build --load -t "$SETUP_IMAGE" -f portainer/Dockerfile .
+      - name: Audit setup image for zero baked secrets or installation domains
+        env:
+          FORBIDDEN_DOMAIN: ${{ secrets.PATRON_PUBLIC_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          FORBIDDEN_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
         run: |
-          outputs=$(docker compose --env-file /dev/null -p test config --no-interpolate --format json |
-            jq -r '.services.prepare.volumes[] | if type == "string" then split(":")[1] else .target end | select(startswith("/out/"))')
-          mkdir -p "$RUNNER_TEMP/web-check"
-          docker run --rm --network none --tmpfs /tmp --tmpfs /out --tmpfs /state \
+          echo "::add-mask::$FORBIDDEN_DOMAIN"
+          echo "::add-mask::$FORBIDDEN_KEY"
+          docker run --rm --network none \
+            -e "FORBIDDEN_DOMAIN=$FORBIDDEN_DOMAIN" -e "FORBIDDEN_KEY=$FORBIDDEN_KEY" \
+            --entrypoint sh "$SETUP_IMAGE" -ec '
+            test ! -e /opt/stack/public-key
+            test ! -e /opt/stack/.env
+            test -s /opt/stack/models.default.toml
+            if [ -n "${FORBIDDEN_DOMAIN:-}" ]; then
+              host=$(node -e "console.log(new URL(process.env.FORBIDDEN_DOMAIN).hostname)")
+              ! grep -rnF "$host" /opt/stack
+            fi
+            if [ -n "${FORBIDDEN_KEY:-}" ]; then
+              ! grep -rnF "$FORBIDDEN_KEY" /opt/stack
+            fi
+          '
+          echo "Setup image leak audit: CLEAN"
+      - name: Exercise /data bind-mount setup, models.toml preservation and nginx -t
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-data" "$RUNNER_TEMP/web-check"
+          # 1. First run: creates all dirs, keys, .env and models.toml
+          docker run --rm --network none --tmpfs /tmp \
+            -v "$RUNNER_TEMP/test-data:/data" \
             -v "$RUNNER_TEMP/web-check:/check" \
-            -e OUTPUTS="$outputs" -e PATRON_PUBLIC_URL=https://ci.example.invalid --entrypoint sh "$SETUP_IMAGE" -ec '
+            -e PATRON_PUBLIC_URL=https://ci.example.invalid --entrypoint sh "$SETUP_IMAGE" -ec '
             command -v openssl
             mc --version
             test -s supabase/utils/generate-keys.sh
             test -s supabase/volumes/functions/main/index.ts
             test -s schema.sql
-            mkdir -p $OUTPUTS
+            test -s models.default.toml
             sh ./prepare.sh
-            grep -q "^PATRON_ADMIN_PASSWORD=.\+" /state/.env
-            grep -q "^PATRON_PUBLIC_URL=https://ci.example.invalid$" /state/.env
-            grep -q "PATRON_PUBLIC_URL=.https://ci.example.invalid." /out/frontend/env
-            grep -q "PATRON_ADMIN_PASSWORD=" /out/account/env
-            grep -q "https://ci.example.invalid/s3/patron/" /out/web/nginx.conf
-            ! grep -q "__PATRON_PUBLIC_URL__" /out/web/nginx.conf
-            cp /out/web/nginx.conf /check/nginx.conf
-            su -s /bin/sh node -c "test -r /out/functions-code/main/events/index.ts"
-            test -s /out/rest/postgrest.conf
-            test -s /out/db/schema.sql'
+            grep -q "^PATRON_ADMIN_PASSWORD=.\+" /data/install/.env
+            grep -q "^PATRON_PUBLIC_URL=https://ci.example.invalid$" /data/install/.env
+            grep -q "^SUPABASE_PUBLISHABLE_KEY=sb_publishable_" /data/install/install.env
+            grep -q "PATRON_PUBLIC_URL=.https://ci.example.invalid." /data/runtime/frontend/env
+            grep -q "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=.sb_publishable_" /data/runtime/frontend/env
+            grep -q "PUBLIC_KEY=.sb_publishable_" /data/runtime/account/env
+            grep -q "PATRON_ADMIN_PASSWORD=" /data/runtime/account/env
+            grep -q "https://ci.example.invalid/s3/patron/" /data/runtime/web/nginx.conf
+            ! grep -q "__PATRON_PUBLIC_" /data/runtime/web/nginx.conf
+            test -s /data/models.toml
+            test -s /data/runtime/backend/models.toml
+            cp /data/runtime/web/nginx.conf /check/nginx.conf
+            su -s /bin/sh node -c "test -r /data/supabase/functions/main/events/index.ts && test -w /data/minio"
+            test -s /data/runtime/rest/postgrest.conf
+            test -s /data/runtime/db/schema.sql
+
+            # 2. Simulate user editing models.toml and re-running prepare.sh (container rebuild/recreate).
+            printf "\n# USER-CUSTOM-MARKER\n" >> /data/models.toml
+            sh ./prepare.sh
+            grep -q "# USER-CUSTOM-MARKER" /data/models.toml
+            grep -q "# USER-CUSTOM-MARKER" /data/runtime/backend/models.toml
+          '
           nginx_img=$(docker compose --env-file /dev/null -p test config --no-interpolate --format json | jq -r '.services["patron-web"].image')
           docker run --rm --network none --tmpfs /tmp -v "$RUNNER_TEMP/web-check/nginx.conf:/etc/nginx/test.conf:ro" \
             "$nginx_img" nginx -t -c /etc/nginx/test.conf
+          sudo rm -rf "$RUNNER_TEMP/test-data" "$RUNNER_TEMP/web-check"
       - name: Publish the setup image
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
