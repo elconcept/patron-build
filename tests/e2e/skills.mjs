@@ -95,7 +95,11 @@ export async function verifySkills(instance, item, inventory) {
     const after = refine.retryAfter === undefined ? '' : ' Retry after ' + refine.retryAfter + 's.';
     throw new Error('Refine rate limited.' + after);
   }
-  assert.equal(refine.status, 200, 'POST /draft/refine status');
+  assert.equal(
+    refine.status,
+    200,
+    `POST /draft/refine status${refine.data?.detail ? ': ' + String(refine.data.detail).slice(0, 400) : ''}`,
+  );
   const result = refine.data;
   assert.ok(Array.isArray(result.stages) && result.stages.length === STAGES.length, 'Stage count');
   assert.deepEqual(result.stages.map(stage => stage.stage), STAGES, 'Stage order');

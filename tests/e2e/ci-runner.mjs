@@ -521,14 +521,14 @@ try {
       await page.goto(`${origin}/projects/${item.id}`);
       await page.getByText(docx.filename, { exact: false }).first().waitFor({ state: 'visible', timeout: 30000 });
       await shot('docx-case');
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      for (let attempt = 1; attempt <= 4; attempt++) {
         try {
           await verifySkills(instance, item, { skills: ['recenzent', 'adwokat', 'pisz-po-ludzku'] });
           break;
         } catch (err) {
-          if (attempt === 3 || !/Empty stage result|Refine rate limited|429|RESOURCE_EXHAUSTED|fetch failed|timed out|socket hang up/.test(String(err.message))) throw err;
-          console.log(`Retrying verifySkills (attempt ${attempt + 1}/3) after transient LLM error: ${err.message}`);
-          await delay(10000);
+          if (attempt === 4 || !/Empty stage result|Refine rate limited|429|RESOURCE_EXHAUSTED|503|UNAVAILABLE|overloaded|fetch failed|timed out|socket hang up/.test(String(err.message))) throw err;
+          console.log(`Retrying verifySkills (attempt ${attempt + 1}/4) after transient LLM error: ${err.message}`);
+          await delay(20000);
         }
       }
       await page.goto(`${origin}/workflows`);
