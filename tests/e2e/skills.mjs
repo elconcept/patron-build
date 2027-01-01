@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { request as httpRequest } from 'node:http';
 import { accounts, loopback } from '../../runtime/accounts.mjs';
 import { model as MODEL } from './chat.mjs';
 
@@ -6,24 +7,47 @@ const STAGES = ['recenzent', 'adwokat', 'pisz-po-ludzku'];
 const UUID_RE = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
 // Only the stack handles the external connection to OpenRouter.
+// Use node:http directly so undici's 300s default headersTimeout never aborts
+// a multi-stage /draft/refine call that is allowed up to 585s (matching nginx 600s).
 function backendRequest(config, token) {
-  const base = loopback(config.SUPABASE_PORT || '8800') + '/backend';
-  return async (path, method = 'GET', body) => {
+  const baseUrl = new URL(loopback(config.SUPABASE_PORT || '8800'));
+  return (path, method = 'GET', body) => {
     if (!path.startsWith('/') || path.startsWith('//')) throw new Error('Invalid API path');
-    const response = await fetch(base + path, {
-      method,
-      redirect: 'error',
-      signal: AbortSignal.timeout(585000),
-      headers: {
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        authorization: 'Bearer ' + token,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
+    const payload = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
+    return new Promise((resolve, reject) => {
+      const req = httpRequest({
+        hostname: baseUrl.hostname,
+        port: Number(baseUrl.port),
+        method,
+        path: '/backend' + path,
+        timeout: 585_000,
+        headers: {
+          authorization: 'Bearer ' + token,
+          ...(payload ? { 'content-type': 'application/json', 'content-length': payload.length } : {}),
+        },
+      }, (res) => {
+        if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400) {
+          res.resume();
+          return reject(new Error(`Unexpected redirect HTTP ${res.statusCode}`));
+        }
+        const chunks = [];
+        res.on('data', chunk => chunks.push(chunk));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let data = null;
+          try { data = JSON.parse(text); } catch {}
+          const retry = res.headers['retry-after'];
+          const retryStr = Array.isArray(retry) ? retry[0] : retry;
+          const retryAfter = /^\d{1,8}$/.test(retryStr ?? '') ? Number(retryStr) : undefined;
+          resolve({ status: res.statusCode ?? 0, data, retryAfter });
+        });
+        res.on('error', reject);
+      });
+      req.on('timeout', () => req.destroy(new Error('Refine request timed out after 585s')));
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
     });
-    const data = await response.json().catch(() => null);
-    const retry = response.headers.get('retry-after');
-    const retryAfter = /^\d{1,8}$/.test(retry ?? '') ? Number(retry) : undefined;
-    return { status: response.status, data, retryAfter };
   };
 }
 

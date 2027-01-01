@@ -506,13 +506,13 @@ try {
       await page.goto(`${origin}/projects/${item.id}`);
       await page.getByText(docx.filename, { exact: false }).first().waitFor({ state: 'visible', timeout: 30000 });
       await shot('docx-case');
-      for (let attempt = 1; attempt <= 2; attempt++) {
+      for (let attempt = 1; attempt <= 3; attempt++) {
         try {
           await verifySkills(instance, item, { skills: ['recenzent', 'adwokat', 'pisz-po-ludzku'] });
           break;
         } catch (err) {
-          if (attempt === 2 || !/Empty stage result|Refine rate limited|fetch failed/.test(String(err.message))) throw err;
-          console.log(`Retrying verifySkills after transient OpenRouter free error: ${err.message}`);
+          if (attempt === 3 || !/Empty stage result|Refine rate limited|fetch failed|timed out|socket hang up/.test(String(err.message))) throw err;
+          console.log(`Retrying verifySkills (attempt ${attempt + 1}/3) after transient OpenRouter free error: ${err.message}`);
           await delay(5000);
         }
       }
