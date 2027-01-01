@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const operations = {
   saos__get_judgment: {id:244282},
@@ -12,6 +13,15 @@ const operations = {
 };
 
 const bundled = Object.freeze(['saos', 'nsa', 'isap', 'krs', 'eu-compliance', 'eureka', 'eu-sparql']);
+// External Polish/EU public portals whose live uptime is outside our control.
+// Local eu-compliance corpus and Repertorium are never treated as external outages.
+const externalPublicPortals = Object.freeze(['saos', 'nsa', 'isap', 'krs', 'eureka', 'eu-sparql']);
+
+const OUTAGE_RE = /\[upstream_error\]|socket disconnected|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR_|fetch failed|empty reply|ERR_EMPTY_RESPONSE|timed?\s*out|abort(?:ed)?|HTTP\s*50[234]\b|\b50[234]\s+(?:Bad Gateway|Service Unavailable|Gateway Timeout)/i;
+
+function isExternalOutage(server, message) {
+  return externalPublicPortals.includes(server) && OUTAGE_RE.test(String(message ?? ''));
+}
 
 function redact(text) {
   return String(text ?? '')
@@ -80,32 +90,51 @@ function verifyRead(name, result) {
   }
 }
 
-async function probe(mcp, targetOperations = operations) {
+async function probe(mcp, targetOperations = operations, { retries = 3, backoffMs = 2000, includeDiagnostics = false } = {}) {
   const available = (await mcp.getMcpTools()).map(tool => tool.function.name);
   const status = {};
   const errors = {};
+  const kinds = {};
   for (const [name,args] of Object.entries(targetOperations)) {
     const [server] = name.split('__');
     const registeredCount = available.filter(tool => tool === name).length;
     if (registeredCount !== 1) {
       status[name] = false;
+      kinds[name] = 'tool_not_registered';
       const serverTools = available.filter(t => t.startsWith(server + '__'));
       const gw = typeof mcp.getGatewayState === 'function' ? mcp.getGatewayState(server) : null;
       const gwInfo = gw ? ` gateway=${gw.gatewayAction}/${gw.approval}/registered=${gw.registered}` : '';
       errors[name] = `tool_not_registered: expected 1 registration for ${name}, found ${registeredCount} (server tools: [${serverTools.join(', ')}]${gwInfo})`;
       continue;
     }
+    const maxAttempts = externalPublicPortals.includes(server) ? Math.max(1, retries) : 1;
     let result;
-    try {
-      result = await mcp.runMcpTool(name,args);
-    } catch (err) {
+    let callErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      callErr = null;
+      try {
+        result = await mcp.runMcpTool(name,args);
+      } catch (err) {
+        callErr = err;
+        break;
+      }
+      if (!result?.isError) break;
+      const detail = redact(result.text || JSON.stringify(result.structured ?? {}));
+      if (!isExternalOutage(server, detail) || attempt === maxAttempts) break;
+      await delay(backoffMs * attempt);
+    }
+    if (callErr) {
       status[name] = false;
-      errors[name] = `call_threw: ${err?.name || 'Error'}: ${redact(err?.message)}`;
+      kinds[name] = 'call_threw';
+      errors[name] = `call_threw: ${callErr?.name || 'Error'}: ${redact(callErr?.message)}`;
       continue;
     }
     if (result?.isError) {
+      const detail = redact(result.text || JSON.stringify(result.structured ?? {}));
+      const outage = isExternalOutage(server, detail);
       status[name] = false;
-      errors[name] = `external_isError: ${redact(result.text || JSON.stringify(result.structured ?? {}))}`;
+      kinds[name] = outage ? 'external_outage' : 'external_isError';
+      errors[name] = `${kinds[name]} (after ${maxAttempts} attempt${maxAttempts > 1 ? 's' : ''}): ${detail}`;
       continue;
     }
     try {
@@ -113,18 +142,21 @@ async function probe(mcp, targetOperations = operations) {
       status[name] = true;
     } catch (err) {
       status[name] = false;
+      kinds[name] = 'verify_failed';
       errors[name] = `verify_failed: ${redact(err?.message)}`;
     }
   }
-  if (Object.keys(errors).length) status._errors = errors;
+  if (includeDiagnostics && Object.keys(errors).length) status._errors = errors;
+  if (includeDiagnostics && Object.keys(kinds).length) status._kinds = kinds;
   return status;
 }
 
-module.exports = {operations,probe,verifyRead,bundled};
+module.exports = {operations,probe,verifyRead,bundled,externalPublicPortals,isExternalOutage};
 if ((process.argv[1] === '-' || process.argv[1]?.endsWith('reads.cjs')) && ['--reads','--report'].includes(process.argv[2])) {
   for (const key of ['log','warn','info','debug','error']) console[key] = () => {};
-  probe(require('./dist/lib/mcp')).then(status => {
-    const ok = process.argv[2] === '--report' || Object.keys(operations).every(k => status[k] === true);
+  const reportMode = process.argv[2] === '--report';
+  probe(require('./dist/lib/mcp'), operations, { includeDiagnostics: reportMode }).then(status => {
+    const ok = reportMode || Object.keys(operations).every(k => status[k] === true);
     process.stdout.write(JSON.stringify(status)+'\n', () => process.exit(ok ? 0 : 1));
   },() => process.exit(1));
 }

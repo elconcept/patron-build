@@ -338,17 +338,20 @@ jobs:
           ];
 
           const failures = [];
+          const warned = [];
           for (const scenario of order) {
             const r = results.get(scenario);
             if (!r) {
               lines.push(`| \`${scenario}\` | — | **NO RESULT** | — | Brak artefaktu |`);
               continue;
             }
-            const status = r.status === 'pass' ? 'PASS' : 'FAIL';
+            const hasWarnings = Array.isArray(r.warnings) && r.warnings.length > 0;
+            const status = r.status === 'pass' ? (hasWarnings ? 'PASS (WARN)' : 'PASS') : 'FAIL';
             const sec = typeof r.durationMs === 'number' ? `${Math.round(r.durationMs / 1000)}s` : '—';
             const note = [r.notes, r.error].filter(Boolean).join('; ').replaceAll('|', '/').replaceAll('\n', ' ').slice(0, 240) || '—';
             lines.push(`| \`${scenario}\` | ${r.label || scenario} | **${status}** | ${sec} | ${note} |`);
             if (r.status !== 'pass') failures.push(r);
+            else if (hasWarnings) warned.push(r);
           }
 
           if (failures.length) {
@@ -357,6 +360,16 @@ jobs:
               lines.push(`### \`${r.scenario}\``, '');
               if (r.error) lines.push('```text', String(r.error), '```', '');
               if (r.notes) lines.push(`Uwagi: ${r.notes}`, '');
+            }
+          }
+
+          if (warned.length) {
+            lines.push('', '## Ostrzeżenia (zewnętrzne awarie portali publicznych)', '');
+            for (const r of warned) {
+              lines.push(`### \`${r.scenario}\``, '');
+              for (const w of r.warnings) {
+                lines.push('```text', String(w), '```', '');
+              }
             }
           }
 

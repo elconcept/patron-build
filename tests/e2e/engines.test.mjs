@@ -264,6 +264,74 @@ test('checkMcp verifies all 7 bundled connectors and reports Repertorium separat
   assert.equal(Object.keys(result.bundled).length, 7);
   assert.ok(Object.values(result.bundled).every(v => v === true));
   assert.equal(result.repertorium, true);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('checkMcp records WARN (external outage) for 1-2 external public portals without failing', async () => {
+  const reportData = {
+    saos__get_judgment: true,
+    nsa__get_judgment: false,
+    isap__get_act: true,
+    krs__get_entity: true,
+    'eu-compliance__eu_article': true,
+    eureka__get_interpretation: true,
+    'eu-sparql__search_by_celex': true,
+    repertorium__search_law: true,
+    _kinds: { nsa__get_judgment: 'external_outage' },
+    _errors: {
+      nsa__get_judgment: 'external_outage (after 3 attempts): [upstream_error] Blad komunikacji z CBOSA (orzeczenia.nsa.gov.pl): socket disconnected',
+    },
+  };
+  const instance = { pipe() { return JSON.stringify(reportData) + '\n'; } };
+  const result = await checkMcp({ instance, page: { async goto() {} }, origin: 'http://127.0.0.1:3100', shot: async () => {} });
+  assert.equal(result.bundled.nsa__get_judgment, false);
+  assert.equal(result.repertorium, true);
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0], /WARN \(external outage\).*CBOSA/);
+});
+
+test('checkMcp still hard-fails when eu-compliance, repertorium, tool_not_registered, or >2 portals fail', async () => {
+  const base = {
+    saos__get_judgment: true,
+    nsa__get_judgment: true,
+    isap__get_act: true,
+    krs__get_entity: true,
+    'eu-compliance__eu_article': true,
+    eureka__get_interpretation: true,
+    'eu-sparql__search_by_celex': true,
+    repertorium__search_law: true,
+  };
+  const run = report => checkMcp({
+    instance: { pipe() { return JSON.stringify(report) + '\n'; } },
+    page: { async goto() {} },
+    origin: 'http://127.0.0.1:3100',
+    shot: async () => {},
+  });
+  // Local eu-compliance cannot be downgraded to external_outage.
+  await assert.rejects(
+    () => run({ ...base, 'eu-compliance__eu_article': false, _kinds: { 'eu-compliance__eu_article': 'external_outage' }, _errors: { 'eu-compliance__eu_article': 'err' } }),
+    /MCP connector read failed: eu-compliance__eu_article/,
+  );
+  // Repertorium cannot be downgraded to external_outage.
+  await assert.rejects(
+    () => run({ ...base, repertorium__search_law: false, _kinds: { repertorium__search_law: 'external_outage' }, _errors: { repertorium__search_law: 'err' } }),
+    /MCP connector read failed: repertorium__search_law/,
+  );
+  // Registration failure on NSA is always a hard fail.
+  await assert.rejects(
+    () => run({ ...base, nsa__get_judgment: false, _kinds: { nsa__get_judgment: 'tool_not_registered' }, _errors: { nsa__get_judgment: 'tool_not_registered: missing' } }),
+    /tool_not_registered/,
+  );
+  // >2 external portals down at once is a hard fail (egress outage).
+  await assert.rejects(
+    () => run({
+      ...base,
+      saos__get_judgment: false, nsa__get_judgment: false, isap__get_act: false,
+      _kinds: { saos__get_judgment: 'external_outage', nsa__get_judgment: 'external_outage', isap__get_act: 'external_outage' },
+      _errors: { saos__get_judgment: 'out1', nsa__get_judgment: 'out2', isap__get_act: 'out3' },
+    }),
+    /Too many external MCP portals unreachable \(3\/6\)/,
+  );
 });
 
 test('checkMcp rejects when Repertorium fails and surfaces full error diagnostics', async () => {

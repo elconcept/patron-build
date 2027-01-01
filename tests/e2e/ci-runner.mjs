@@ -136,6 +136,7 @@ await Promise.all([
 
 const screenshots = [];
 const notes = [];
+const warnings = [];
 const browserErrors = [];
 const requestLog = [];
 const upstreamNotices = [];
@@ -498,7 +499,13 @@ try {
     case 'mcp-tools': {
       await verifyPerimeterBar();
       const res = await checkMcp({ instance, page, origin, shot });
-      notes.push(`7/7 bundled MCP + Repertorium live read=${res.repertorium}`);
+      const passedCount = Object.values(res.bundled).filter(Boolean).length;
+      if (res.warnings?.length) {
+        warnings.push(...res.warnings);
+        notes.push(`${passedCount}/7 bundled MCP OK + Repertorium=${res.repertorium}; WARN (external outage): ${res.warnings.length}`);
+      } else {
+        notes.push(`7/7 bundled MCP OK + Repertorium=${res.repertorium}`);
+      }
       break;
     }
 
@@ -530,6 +537,7 @@ try {
         status,
         error: failureMessage || null,
         notes: notes.join('; ') || null,
+        warnings,
         browserErrors: [...new Set(browserErrors)],
         screenshots,
         durationMs: Date.now() - startTime,

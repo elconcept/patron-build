@@ -131,12 +131,26 @@ export async function checkMcp({ instance, page, origin, shot }) {
 
   const bundledResults = {};
   const failedOps = [];
+  const outageWarnings = [];
+  const externalPortals = new Set(reads.externalPublicPortals ?? []);
+
   for (const op of bundledOps) {
     assert.ok(Object.hasOwn(report, op), `Missing bundled MCP operation: ${op}`);
     const passed = report[op] === true;
     bundledResults[op] = passed;
-    console.log(`${op}: ${passed}${!passed && report._errors?.[op] ? ' (' + report._errors[op] + ')' : ''}`);
-    if (!passed) failedOps.push(op);
+    const [server] = op.split('__');
+    const kind = report._kinds?.[op];
+    const errDetail = report._errors?.[op];
+    if (passed) {
+      console.log(`${op}: true`);
+    } else if (kind === 'external_outage' && externalPortals.has(server) && errDetail) {
+      const warn = `${op} -> WARN (external outage): ${errDetail}`;
+      outageWarnings.push(warn);
+      console.warn(warn);
+    } else {
+      console.log(`${op}: false${errDetail ? ' (' + errDetail + ')' : ''}`);
+      failedOps.push(op);
+    }
   }
 
   const repertoriumOp = 'repertorium__search_law';
@@ -148,6 +162,11 @@ export async function checkMcp({ instance, page, origin, shot }) {
   await page.goto(origin + '/account/connectors');
   await shot('connectors');
 
+  // If >2 external portals fail simultaneously, treat as a runner/egress outage rather than a single portal issue.
+  if (outageWarnings.length > 2) {
+    throw new Error(`Too many external MCP portals unreachable (${outageWarnings.length}/6): ${outageWarnings.join(' | ')}`);
+  }
+
   if (failedOps.length) {
     const details = failedOps.map(op => report._errors?.[op] ? `${op} -> ${report._errors[op]}` : op).join(' | ');
     throw new Error(`MCP connector read failed: ${details}`);
@@ -156,5 +175,6 @@ export async function checkMcp({ instance, page, origin, shot }) {
   return {
     bundled: bundledResults,
     repertorium: repertoriumPassed,
+    warnings: outageWarnings,
   };
 }
