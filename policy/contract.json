@@ -24,15 +24,15 @@
     "backend/src/lib/mcp/index.ts": "f0a75b84a431372bfca787ee0974814f539e59ec17dc506325978c8fe913a110"
   },
   "changes": {
-    "catalog.ts": "3d8ecf72a0e6484f67206d82459837ff8aa15e4bea78624d14625787b1724676",
+    "catalog.ts": "83d7911aa8bbe50f8115adb48dd560024ef5b379562832f293ff6932e9328ffb",
     "docker.patch": "97ce1be4a6dba2e51045d326e93be7ed9e9757e8809d917ce336bb291e9a9929",
-    "models.patch": "4c48ebab92d5ccec053dd947444b8ae82ef184493293232ead54f20e5d91327c",
+    "models.patch": "d9b1a5c1cb563f6a36ef0a64ab3aa551ebf7f8ecf74b9e7461c1220cac543efe",
     "url.patch": "8242e53572e157b878261fec1d7bffba19249b8a9f863677f451413ac091e587",
     "schema.patch": "d5615c7a4032883ee5a6318196eff65a7e8a96b267c66097cb10576f760a272b",
     "ocr.cjs": "540151380fc26656badb8b2fa5625f15d2df1379eefb58778c3514ced31734df",
     "index.patch": "c6ae747d18cb17b24af3052769493ff32c321a3987d144af07121472acc00c39",
     "server-index.ts": "3351f857d62aa731b409aaf018f92d802d8bcd976ba9fbb3369d09ffadee6031",
-    "public-origin.cjs": "970fa6a4adefc532a06a74d7c7c5f25d913022d2c5d018c39c88af38f2aac2b7",
+    "public-origin.cjs": "0fa65ec51a565c9cad45c8af2caa246e2b1757d4dee3b2414b7f515af5e15949",
     "status-auth.patch": "16f2b89ee4a6df81dddfc28ab5df86053d975e7c1d0b9281ebd2abbd92b1844f",
     "repertorium.patch": "a87da5fefc121539d147c6823ec244fa51a6f02efe264b8f89a13fefd7b74747"
   },

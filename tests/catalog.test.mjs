@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from 'node:module';
 const source = readFileSync(new URL('../changes/catalog.ts', import.meta.url), 'utf8');
 const js = stripTypeScriptTypes(source, { mode: 'strip' });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`;
-const { parseCatalog } = await import(moduleUrl);
+const { parseCatalog, parseModelsToml } = await import(moduleUrl);
 
 const GROUPS = ['OpenRouter', 'Anthropic', 'Google', 'OpenAI', 'Lokalny'];
 
@@ -210,6 +210,40 @@ test('rejects non-string raw values without leaking them', () => {
       },
     );
   }
+});
+
+test('parseModelsToml supports comments, add/remove/comment/uncomment, and default_chat_model', () => {
+  const toml = `
+# Katalog modeli
+default_chat_model = "openrouter/google/gemini-3-flash-preview" # inline comment
+
+models = [
+  # "ollama/SpeakLeash/bielik-11b-v2.3-instruct:Q4_K_M",
+  "openrouter/google/gemini-3-flash-preview",
+  "claude-sonnet-5-5", # komentarz
+  "gpt-5.5",
+]
+`;
+  const parsed = parseModelsToml(toml);
+  assert.equal(parsed.defaultChatModel?.id, 'openrouter/google/gemini-3-flash-preview');
+  assert.deepEqual(parsed.models.map(m => m.id), [
+    'openrouter/google/gemini-3-flash-preview',
+    'claude-sonnet-5-5',
+    'gpt-5.5',
+  ]);
+
+  const commentedAll = parseModelsToml(`
+# default_chat_model = "gpt-5.5"
+models = [
+  # "gpt-5.5",
+]
+`);
+  assert.equal(commentedAll.models, null);
+  assert.equal(commentedAll.defaultChatModel, undefined);
+
+  assert.throws(() => parseModelsToml('unknown_key = "x"'), /PATRON_MODELS/);
+  assert.throws(() => parseModelsToml('models = ["bad-provider-id"]'), /PATRON_MODELS/);
+  assert.throws(() => parseModelsToml('default_chat_model = "bad-id"'), /PATRON_DEFAULT_MODEL/);
 });
 
 test('parser source has no runtime imports or environment access', () => {

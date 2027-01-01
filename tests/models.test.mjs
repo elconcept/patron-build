@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
+import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { stripTypeScriptTypes } from 'node:module';
+import { tmpdir } from 'node:os';
 import vm from 'node:vm';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 function load(path, source = readFileSync(path, 'utf8')) {
   const script = stripTypeScriptTypes(source.replace(/^import .*$/gm, '').replace(/^export /gm, ''));
@@ -142,4 +143,67 @@ test('chat default is explicit, never the first ID, and never overrides a saved 
   for (const value of ['invalid','gpt-ok,gpt-other','gemini-error?key=private']) {
     assert.throws(() => pair(csv,value), /PATRON_DEFAULT_MODEL/);
   }
+});
+
+test('PATRON_MODELS_FILE loads TOML, reflects edits dynamically, and yields to explicit env vars', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'patron-toml-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tomlPath = join(dir, 'models.toml');
+  writeFileSync(tomlPath, [
+    '# Patron models',
+    'default_chat_model = "openrouter/anthropic/claude-sonnet-5.5"',
+    'models = [',
+    '  "openrouter/anthropic/claude-sonnet-5.5",',
+    '  # "gpt-5.4-mini",',
+    '  "gpt-6.3-astra",',
+    ']',
+    '',
+  ].join('\n'));
+
+  const runBackend = (env) => vm.runInNewContext(
+    parser + backend + '\n({resolveModel, DEFAULT_MAIN_MODEL, getRuntimeModels, getChatDefault})',
+    { fs, console, process: { env } },
+  );
+
+  // 1. Reads TOML when env overrides are unset.
+  const b1 = runBackend({ PATRON_MODELS_FILE: tomlPath });
+  assert.deepEqual(Array.from(b1.getRuntimeModels(), m => m.id), [
+    'openrouter/anthropic/claude-sonnet-5.5',
+    'gpt-6.3-astra',
+  ]);
+  assert.equal(b1.getChatDefault()?.id, 'openrouter/anthropic/claude-sonnet-5.5');
+  assert.equal(b1.DEFAULT_MAIN_MODEL, 'openrouter/anthropic/claude-sonnet-5.5');
+  assert.equal(b1.resolveModel('gpt-6.3-astra', 'fallback'), 'gpt-6.3-astra');
+
+  // 2. Dynamic edit (uncomment + add new custom model) is picked up without restart.
+  writeFileSync(tomlPath, [
+    'default_chat_model = "openrouter/openrouter/free"',
+    'models = [',
+    '  "openrouter/openrouter/free",',
+    '  "gpt-5.4-mini",',
+    '  "claude-custom-9",',
+    ']',
+    '',
+  ].join('\n'));
+  assert.deepEqual(Array.from(b1.getRuntimeModels(), m => m.id), [
+    'openrouter/openrouter/free',
+    'gpt-5.4-mini',
+    'claude-custom-9',
+  ]);
+  assert.equal(b1.getChatDefault()?.id, 'openrouter/openrouter/free');
+  assert.equal(b1.resolveModel('claude-custom-9', 'fallback'), 'claude-custom-9');
+
+  // 3. Explicit PATRON_MODELS / PATRON_DEFAULT_MODEL override TOML.
+  const b2 = runBackend({
+    PATRON_MODELS_FILE: tomlPath,
+    PATRON_MODELS: 'gpt-override',
+    PATRON_DEFAULT_MODEL: 'gpt-override',
+  });
+  assert.deepEqual(Array.from(b2.getRuntimeModels(), m => m.id), ['gpt-override']);
+  assert.equal(b2.getChatDefault()?.id, 'gpt-override');
+
+  // 4. Missing TOML file falls back safely to upstream defaults.
+  const b3 = runBackend({ PATRON_MODELS_FILE: join(dir, 'missing.toml') });
+  assert.equal(b3.getRuntimeModels(), null);
+  assert.equal(b3.getChatDefault(), undefined);
 });

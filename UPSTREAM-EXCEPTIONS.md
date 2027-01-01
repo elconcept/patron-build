@@ -9,7 +9,7 @@ Instrukcje postępowania są w [AGENTS.md](AGENTS.md).
 | ID | Zgoda użytkownika (UTC) | Co wolno | Granica |
 |---|---|---|---|
 | URL | 2026-12-28, zlecenie projektu | Odczytać w runtime z env bazy Anthropic, OpenAI, Gemini i OpenRouter, w tym wspólną bazę czatu i kredytów OpenRouter. | Wyłącznie baza URL. Zachowaj SDK, ścieżki, klucze, protokoły, obsługę narzędzi i upstreamowe wartości przy braku ustawień. |
-| MODELS | 2026-12-28, zlecenie projektu i późniejsza zgoda na osobne PATRON_DEFAULT_MODEL dla czatu. 2026-12-29, zgoda na ukrycie automatycznie dodanego Bielika | Odczytać listę modeli z env w runtime i spójnie udostępnić ją selektorowi i backendowi. Wyłącznie dla czatu wolno ustawić osobny domyślny model przez PATRON_DEFAULT_MODEL. Bez automatycznego wyboru pierwszej pozycji i bez zmiany domyślnych modeli tytułów lub tabel. W ModelToggle.tsx przy liście wyłącznie chmurowej ukryj automatyczną pozycję Bielika wraz z pustą grupą. | Zachowaj klasyfikację dostawców, politykę egress, autoryzację, aliasy, obsługę Ollama, zasady wyboru modeli i cennik. Zgoda z 29 grudnia dotyczy tylko prezentacji. Zachowaj zapisane wybory, jawny model domyślny i listy mieszane. Bez konfiguracji obowiązuje upstream. |
+| MODELS | 2026-12-28, zlecenie projektu i późniejsza zgoda na osobne PATRON_DEFAULT_MODEL dla czatu. 2026-12-29, zgoda na ukrycie automatycznie dodanego Bielika. 2027-01-01, polecenie obsługi pliku TOML (`models.toml`) w katalogu danych stosu | Odczytać listę modeli w runtime z env (`PATRON_MODELS`, `PATRON_DEFAULT_MODEL`) lub z pliku TOML (`PATRON_MODELS_FILE`, generowanego przy pierwszym starcie z modeli upstreamu w `${PATRON_DATA_DIR}/models.toml`, bez nadpisywania przy rebuildzie/restarcie) i spójnie udostępnić ją selektorowi i backendowi. Wyłącznie dla czatu wolno ustawić osobny domyślny model. W ModelToggle.tsx przy liście wyłącznie chmurowej ukryj automatyczną pozycję Bielika wraz z pustą grupą. | Zachowaj klasyfikację dostawców, politykę egress, autoryzację, aliasy, obsługę Ollama, zasady wyboru modeli i cennik. Env (`PATRON_MODELS`/`PATRON_DEFAULT_MODEL`) ma pierwszeństwo nad plikiem TOML; bez konfiguracji obowiązuje upstream. |
 | NODE | 2026-12-28, odpowiedź na błąd npm ci przy 8516526 | W dwóch etapach backendu zastąpić node:20-bookworm-slim przez node:22-bookworm-slim. Użytkownik dopuścił python3, make i g++ wyłącznie na czas instalacji, jeżeli okażą się konieczne. | Tylko backend. Sam Node 22 wystarczył dla obu npm ci, więc narzędzia nie są dodawane. Bez zmiany zależności ani lockfile. |
 | WORKFLOWS | 2026-12-28, zgoda po potwierdzeniu błędu upstreamu | Wyłącznie dla importu w teście parytetu skopiować niezmieniony backend/src/lib/builtinWorkflows.ts do tymczasowego kontekstu i pod /backend/src/lib/builtinWorkflows.ts w etapie builder frontendu. | Potwierdzono TS2307 na czystym main 8516526. Test z 4588598 czyta poza kontekstem frontend/. Bez zmiany testów, tsconfig, Node 20 lub plików obrazu końcowego. |
 | SCHEMA | 2026-12-29, zgoda na trzy zmiany i polecenie poprawienia kodu źródłowego schematu | W poprawce do `backend/schema.sql` przenieś niezmienioną definicję `mutation_approvals` wraz z trzema indeksami za `chats`, dodaj `openrouter` do CHECK dostawców i nadaj `service_role` tylko wymagane prawa na wskazanych obiektach Patron. | Wyłącznie inicjalizacja **nowej pustej bazy Compose**. Wykonaj poprawiony skrypt w jednej transakcji z zatrzymaniem na błędzie. Bez migracji, napraw po uruchomieniu, usuwania kluczy obcych, nadawania praw `anon` i `authenticated` ani zmian RLS. |
@@ -58,10 +58,13 @@ Dla testów odrzuć wyłącznie nową bazę i wolumeny odizolowanego stosu.
 - **PUBLIC-URL.** Na polecenie właściciela z 2027-01-01 domena instalacji
   ma pochodzić z wymaganej zmiennej Compose `PATRON_PUBLIC_URL` bez wartości
   domyślnej. Actions przekazuje ją z Secrets wyłącznie przy uruchomieniu.
-  Dla Next.js wolno zastąpić techniczny znacznik adresu w wygenerowanych
-  zasobach i polityce CSP podczas startu kontenera. Adres Supabase pozostaje
-  wspólny z interfejsem, a adres API ma prefiks `/backend`. Bez ingerencji
-  w treść aplikacji, adresy dostawców, inne reguły CSP, MinIO i podpisane URL.
+  Dla Next.js wolno zastąpić techniczny znacznik adresu oraz techniczny znacznik
+  klucza publicznego Supabase (`sb_publishable_patron_origin_placeholder`)
+  w wygenerowanych zasobach i polityce CSP podczas startu kontenera wartościami
+  z runtime danej instalacji (aby obrazy `frontend` i `setup` nie zawierały
+  żadnych sekretów ani kluczy i mogły być publiczne na Docker Hub). Adres
+  Supabase pozostaje wspólny z interfejsem, a adres API ma prefiks `/backend`.
+  Bez ingerencji w treść aplikacji, adresy dostawców i inne reguły CSP.
 - **Hasło operatora.** Właściciel zlecił losowanie przy braku
   `PATRON_ADMIN_PASSWORD` i zapis w prywatnym pliku `.env` instalacji.
   Nie wolno resetować hasła istniejącego konta ani publikować danych logowania.

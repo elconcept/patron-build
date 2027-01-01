@@ -37,9 +37,6 @@ on:
 permissions:
   contents: read
 
-env:
-  PATRON_EDGE_NETWORK: cf_edge_apps
-
 jobs:
   cache-public-images:
     name: Cache public upstream images
@@ -56,7 +53,7 @@ jobs:
         env:
           OWNER_PREFIX: ${{ vars.DOCKERHUB_USERNAME }}/
         run: |
-          images=$(PATRON_PUBLIC_URL=https://cache-key.invalid docker compose -f compose.yaml config --format json |
+          images=$(PATRON_PUBLIC_URL=https://cache-key.invalid PATRON_DATA_DIR=/tmp/patron-cache-key docker compose -f compose.yaml config --format json |
             jq -r --arg p "$OWNER_PREFIX" '[.services[].image | select(startswith($p) | not)] | unique | sort | .[]')
           printf '%s\n' "$images" > "$RUNNER_TEMP/public-images.list"
           hash=$(sha256sum "$RUNNER_TEMP/public-images.list" | cut -c1-16)
@@ -90,7 +87,7 @@ jobs:
       matrix:
         include:
           - scenario: bootstrap-auth
-            label: Auto-generated .env password, login and restart persistence
+            label: Bind mounts, direct host port, auto-generated .env password, models.toml edit/persistence and restart
             needs_llm: false
             needs_azure: false
             auto_password: true
@@ -137,11 +134,13 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: patron-${{ matrix.scenario }}
       PATRON_ADMIN_EMAIL: operator@patron.local
+      PATRON_BIND_ADDR: 127.0.0.1
+      PATRON_PORT: "18080"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Prepare isolated stack directory and ephemeral .env
+      - name: Prepare isolated stack directory, bind-mount data dir and ephemeral .env
         env:
           SITE_URL: ${{ secrets.PATRON_PUBLIC_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
           OPENROUTER_KEY: ${{ secrets.E2E_OPENROUTER_API_KEY }}
@@ -156,18 +155,21 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$SITE_URL"
-          mkdir -p "$RUNNER_TEMP/stack" "$RUNNER_TEMP/e2e-out"
+          data_dir="$RUNNER_TEMP/patron-data"
+          mkdir -p "$RUNNER_TEMP/stack" "$RUNNER_TEMP/e2e-out" "$data_dir"
           cp compose.yaml "$RUNNER_TEMP/stack/"
-          docker network create "$PATRON_EDGE_NETWORK"
           env_file="$RUNNER_TEMP/stack/.env"
           umask 077
           : > "$env_file"
           {
             printf 'PATRON_PUBLIC_URL=%s\n' "$SITE_URL"
+            printf 'PATRON_DATA_DIR=%s\n' "$data_dir"
+            printf 'PATRON_BIND_ADDR=%s\n' "$PATRON_BIND_ADDR"
+            printf 'PATRON_PORT=%s\n' "$PATRON_PORT"
             printf 'PATRON_ADMIN_EMAIL=%s\n' "$PATRON_ADMIN_EMAIL"
-            printf 'PATRON_EDGE_NETWORK=%s\n' "$PATRON_EDGE_NETWORK"
           } >> "$env_file"
           echo "PATRON_PUBLIC_URL=$SITE_URL" >> "$GITHUB_ENV"
+          echo "PATRON_DATA_DIR=$data_dir" >> "$GITHUB_ENV"
           echo "COMPOSE_FILE=$RUNNER_TEMP/stack/compose.yaml" >> "$GITHUB_ENV"
           echo "E2E_ENV_FILE=$env_file" >> "$GITHUB_ENV"
           echo "E2E_SCREENSHOT_DIR=$RUNNER_TEMP/e2e-out" >> "$GITHUB_ENV"
@@ -209,7 +211,7 @@ jobs:
           path: ${{ runner.temp }}/public-images.tar.zst
           key: ${{ needs.cache-public-images.outputs.cache_key }}
           fail-on-cache-miss: true
-      - name: Load public images and pull only private Patron images
+      - name: Load public images and pull Patron images
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_READ_TOKEN || secrets.DOCKERHUB_TOKEN }}
@@ -218,16 +220,18 @@ jobs:
           zstd -dc "$RUNNER_TEMP/public-images.tar.zst" | docker load -q
           rm -f "$RUNNER_TEMP/public-images.tar.zst"
           cd "$RUNNER_TEMP/stack"
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          if [ -n "$DOCKERHUB_TOKEN" ]; then
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          fi
           docker compose --env-file "$E2E_ENV_FILE" --parallel 4 pull --quiet prepare minio backend frontend
-          docker logout
+          docker logout || true
           # docker save strips RepoDigests for digest-pinned images on classic storage; pull tiny nginx anonymously.
           docker compose --env-file "$E2E_ENV_FILE" pull --quiet patron-web
       - name: Start fresh greenfield stack
         run: |
           cd "$RUNNER_TEMP/stack"
           docker compose --env-file "$E2E_ENV_FILE" up --pull never --no-build -d --wait --wait-timeout 420
-          docker compose --env-file "$E2E_ENV_FILE" ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
+          docker compose --env-file "$E2E_ENV_FILE" ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.Ports}}'
       - name: Install Playwright
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run E2E scenario (${{ matrix.scenario }})
@@ -247,11 +251,12 @@ jobs:
           path: ${{ runner.temp }}/e2e-out/
           if-no-files-found: warn
           retention-days: 30
-      - name: Stop containers and remove ephemeral .env
+      - name: Stop containers and remove ephemeral .env and bind-mount data
         if: always() && env.COMPOSE_FILE != ''
         run: |
           docker compose --env-file "${E2E_ENV_FILE:-/dev/null}" down --timeout 15 || true
           rm -f "$RUNNER_TEMP/stack/.env"
+          sudo rm -rf "$RUNNER_TEMP/patron-data"
 
   publish-screenshots:
     name: Save E2E screenshots and report to repo
@@ -331,7 +336,7 @@ jobs:
             `- Tag obrazów: \`${process.env.IMAGE_TAG}\``,
             `- Przebieg Actions: [GitHub Actions run](${process.env.RUN_URL})`,
             '',
-            'Wszystkie testy uruchamiane są równolegle na osobnych maszynach VM (po jednej na scenariusz) na świeżym stosie `compose.yaml` z danymi syntetycznymi.',
+            'Wszystkie testy uruchamiane są równolegle na osobnych maszynach VM (po jednej na scenariusz) na świeżym stosie `compose.yaml` z bind mountami w `PATRON_DATA_DIR`, bezpośrednim portem hosta i danymi syntetycznymi.',
             '',
             '| Scenariusz | Opis | Wynik | Czas | Uwagi |',
             '|---|---|---|---:|---|',

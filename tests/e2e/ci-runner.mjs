@@ -1,12 +1,13 @@
 // Unified greenfield E2E runner for compose.yaml on GitHub Actions.
-// Each scenario runs independently on its own VM and saves synthetic UI screenshots.
+// Each scenario runs independently on its own VM against the directly published host port
+// and bind-mounted PATRON_DATA_DIR, saving synthetic UI screenshots.
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { X509Certificate, createHash, randomBytes } from 'node:crypto';
 import { createServer as createHttpsServer } from 'node:https';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -23,8 +24,10 @@ const origin = process.env.PATRON_PUBLIC_URL;
 assert.ok(origin, 'PATRON_PUBLIC_URL is required');
 const host = new URL(origin).hostname;
 const email = process.env.PATRON_ADMIN_EMAIL || 'admin@patron.local';
-const edgeNetwork = process.env.PATRON_EDGE_NETWORK || 'cf_edge_apps';
-const projectName = process.env.COMPOSE_PROJECT_NAME || '';
+const dataDir = process.env.PATRON_DATA_DIR || '';
+assert.ok(dataDir, 'PATRON_DATA_DIR is required');
+const gatewayHost = process.env.PATRON_BIND_ADDR || '127.0.0.1';
+const gatewayPort = Number(process.env.PATRON_PORT || 8080);
 const envFile = process.env.E2E_ENV_FILE || '';
 const screenshotDir = resolve(process.env.E2E_SCREENSHOT_DIR || 'screenshots');
 const resultFile = process.env.E2E_RESULT_FILE || '';
@@ -64,9 +67,8 @@ function sanitize(value) {
 function readGeneratedEnv() {
   const cfg = JSON.parse(compose('config', '--format', 'json'));
   const setupImage = cfg.services?.prepare?.image;
-  const project = projectName || cfg.name;
-  assert.ok(setupImage && project, 'Cannot locate setup image or compose project name');
-  const raw = docker('run', '--rm', '--entrypoint', 'sh', '-v', `${project}_install:/state:ro`, setupImage, '-c', 'cat /state/.env');
+  assert.ok(setupImage, 'Cannot locate setup image in compose config');
+  const raw = docker('run', '--rm', '--entrypoint', 'sh', '-v', `${join(dataDir, 'install')}:/state:ro`, setupImage, '-c', 'cat /state/.env');
   const map = {};
   for (const line of raw.split(/\r?\n/)) {
     const idx = line.indexOf('=');
@@ -78,21 +80,18 @@ function readGeneratedEnv() {
 if (!password) {
   const generated = readGeneratedEnv();
   assert.ok(generated.PATRON_ADMIN_PASSWORD && generated.PATRON_ADMIN_PASSWORD.length >= 32,
-    'Auto-generated PATRON_ADMIN_PASSWORD missing or too short in /state/.env');
+    'Auto-generated PATRON_ADMIN_PASSWORD missing or too short in PATRON_DATA_DIR/install/.env');
   password = generated.PATRON_ADMIN_PASSWORD;
-  console.log('Loaded auto-generated operator password from install volume .env (length ' + password.length + ').');
+  console.log('Loaded auto-generated operator password from bind-mounted install/.env (length ' + password.length + ').');
 }
 
-function webIp() {
-  const id = compose('ps', '-q', 'patron-web');
-  assert.ok(id, 'patron-web container not running');
-  const raw = docker('inspect', '-f', `{{ (index .NetworkSettings.Networks "${edgeNetwork}").IPAddress }}`, id);
-  assert.match(raw, /^\d+\.\d+\.\d+\.\d+$/, `Invalid patron-web IP on ${edgeNetwork}`);
-  return raw;
-}
+const gateway = () => `http://${gatewayHost}:${gatewayPort}`;
 
-let ip = webIp();
-const gateway = () => `http://${ip}:8080`;
+// Confirm direct host-port exposure is reachable before opening Chromium.
+{
+  const health = await fetch(gateway() + '/backend/health', { signal: AbortSignal.timeout(15000) });
+  assert.equal(health.status, 200, `Direct host port ${gateway()}/backend/health returned HTTP ${health.status}`);
+}
 
 // Self-signed TLS proxy pinned by SPKI so Chromium visits the exact configured HTTPS origin locally.
 const tlsDir = mkdtempSync(join(tmpdir(), 'patron-tls-'));
@@ -108,7 +107,7 @@ const pin = createHash('sha256')
 
 const httpsProxy = createHttpsServer({ cert, key: readFileSync(join(tlsDir, 'key')) }, (req, res) => {
   if (req.headers.host !== host || req.socket.servername !== host) return res.writeHead(403).end();
-  const upstream = httpRequest({ hostname: ip, port: 8080, method: req.method, path: req.url, headers: req.headers }, r => {
+  const upstream = httpRequest({ hostname: gatewayHost, port: gatewayPort, method: req.method, path: req.url, headers: req.headers }, r => {
     res.writeHead(r.statusCode, r.headers);
     r.on('error', () => res.destroy()).pipe(res);
   });
@@ -118,7 +117,7 @@ const httpsProxy = createHttpsServer({ cert, key: readFileSync(join(tlsDir, 'key
 
 // Plain loopback forwarders for legacy modules (docx.mjs / skills.mjs) using runtime/accounts.mjs.
 const forward = (prefix = '') => createHttpServer((req, res) => {
-  const upstream = httpRequest({ hostname: ip, port: 8080, method: req.method, path: prefix + req.url, headers: req.headers }, r => {
+  const upstream = httpRequest({ hostname: gatewayHost, port: gatewayPort, method: req.method, path: prefix + req.url, headers: req.headers }, r => {
     res.writeHead(r.statusCode, r.headers);
     r.on('error', () => res.destroy()).pipe(res);
   });
@@ -270,6 +269,7 @@ try {
   const { access_token: token, user } = await loginRes.json();
   const apikey = await loginRes.request().headerValue('apikey');
   assert.ok(token && apikey, 'Missing session token or apikey');
+  assert.match(apikey, /^sb_publishable_/, 'Expected per-installation generated sb_publishable_ key');
   await page.waitForURL(origin + '/assistant', { timeout: 30000 });
 
   instance.config = {
@@ -348,16 +348,51 @@ try {
       assert.ok(!process.env.PATRON_ADMIN_PASSWORD, 'bootstrap-auth must run without PATRON_ADMIN_PASSWORD env');
       await verifyPerimeterBar();
       await shot('assistant');
+
+      // Verify unified bind-mount directory layout and auto-generated models.toml.
+      for (const rel of ['models.toml', 'install', 'minio', 'patron', 'supabase/db-data', 'runtime/backend']) {
+        assert.ok(existsSync(join(dataDir, rel)), `Expected bind-mounted path ${rel} under PATRON_DATA_DIR`);
+      }
+      const tomlPath = join(dataDir, 'models.toml');
+      const initialToml = readFileSync(tomlPath, 'utf8');
+      assert.ok(initialToml.includes('"openrouter/google/gemini-3-flash-preview"'), 'Initial models.toml missing default upstream model');
+      assert.ok(initialToml.includes('"gpt-5.4-mini"'), 'Initial models.toml missing gpt-5.4-mini');
+      assert.ok(initialToml.includes('"ollama/SpeakLeash/bielik-11b-v2.3-instruct:Q4_K_M"'), 'Initial models.toml missing Bielik');
+
+      const initialProfile = await (await api('/user/profile')).json();
+      const initialCatalog = (initialProfile.modelCatalog || '').split(',').filter(Boolean);
+      assert.equal(initialCatalog.length, 12, `Expected 12 upstream models from models.toml, got ${initialCatalog.length}`);
+      assert.equal(initialProfile.defaultChatModel, 'openrouter/google/gemini-3-flash-preview');
+
       const item = await createCase('Sprawa startowa', 'CI-BOOT');
       const pdf = await makePdf('<h1>Patron Boot</h1><p>Syntetyczny dokument testowy.</p>');
       const form = new FormData();
       form.set('file', new Blob([pdf], { type: 'application/pdf' }), 'boot.pdf');
       const doc = await (await api(`/projects/${item.id}/documents`, 201, form)).json();
       await waitForIndex(doc.id);
+
+      // Edit models.toml (comment out gpt-5.4-mini, add openrouter/openrouter/free, change default_chat_model),
+      // then tear down and recreate the entire stack to verify prepare NEVER overwrites user edits.
+      const editedToml = initialToml
+        .replace('default_chat_model = "openrouter/google/gemini-3-flash-preview"', 'default_chat_model = "openrouter/openrouter/free"')
+        .replace('"gpt-5.4-mini",', '# "gpt-5.4-mini",')
+        .replace('\n]\n', '\n  # E2E-USER-EDIT-SURVIVED\n  "openrouter/openrouter/free",\n]\n');
+      assert.ok(editedToml.includes('# E2E-USER-EDIT-SURVIVED'), 'Failed to prepare edited models.toml');
+      writeFileSync(tomlPath, editedToml);
+
       compose('down', '--timeout', '15');
       process.env.PATRON_ADMIN_PASSWORD = randomBytes(24).toString('hex');
       compose('up', '--pull', 'never', '--no-build', '-d', '--wait', '--wait-timeout', '420');
-      ip = webIp();
+
+      const afterToml = readFileSync(tomlPath, 'utf8');
+      assert.ok(afterToml.includes('# E2E-USER-EDIT-SURVIVED'), 'models.toml was overwritten on container recreate!');
+      const afterProfile = await (await api('/user/profile')).json();
+      const afterCatalog = (afterProfile.modelCatalog || '').split(',').filter(Boolean);
+      assert.equal(afterProfile.defaultChatModel, 'openrouter/openrouter/free', 'Edited default_chat_model not active after recreate');
+      assert.ok(afterCatalog.includes('openrouter/openrouter/free'), 'Added model missing from /user/profile after recreate');
+      assert.ok(!afterCatalog.includes('gpt-5.4-mini'), 'Commented-out gpt-5.4-mini still present in /user/profile after recreate');
+      console.log(`models.toml verified across container recreate (${afterCatalog.length} active models, default=${afterProfile.defaultChatModel}).`);
+
       const preview = await api(`/single-documents/${doc.id}/display`);
       assert.ok(Buffer.from(await preview.arrayBuffer()).equals(pdf), 'PDF mismatch after restart');
       await page.reload();
@@ -371,7 +406,7 @@ try {
       });
       assert.equal(signIn.status, 200, 'Original generated password stopped working after restart');
       assert.equal((await signIn.json()).user.id, user.id);
-      notes.push('Auto-generated password in /state/.env, perimeter bar (egress + Bramka MCP aktywna), zero 401s, survived restart');
+      notes.push('Bind mounts + direct host port + auto-generated password + per-install publishable key + models.toml edit/comment survived recreate + zero 401s');
       break;
     }
 

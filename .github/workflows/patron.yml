@@ -24,6 +24,8 @@ concurrency:
 
 env:
   REPO: ${{ vars.DOCKERHUB_USERNAME }}/patron
+  PLACEHOLDER_ORIGIN: https://patron-origin.invalid
+  PLACEHOLDER_KEY: sb_publishable_patron_origin_placeholder
 
 jobs:
   sources:
@@ -48,7 +50,7 @@ jobs:
         env:
           NEXT_PUBLIC_API_BASE_URL: https://patron-origin.invalid/backend
           NEXT_PUBLIC_SUPABASE_URL: https://patron-origin.invalid
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: sb_publishable_patron_origin_placeholder
         run: |
           node tools/sources.mjs --update
           if ! git diff --cached --quiet; then
@@ -110,15 +112,59 @@ jobs:
             ' mcp
           cd patron
           node scripts/bundle-mcp.cjs
-      - name: Build ${{ matrix.service }} with upstream Compose
+      - name: Build secret-free ${{ matrix.service }} with upstream Compose
         env:
           NEXT_PUBLIC_API_BASE_URL: https://patron-origin.invalid/backend
           NEXT_PUBLIC_SUPABASE_URL: https://patron-origin.invalid
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ matrix.service == 'frontend' && secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY || '' }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ matrix.service == 'frontend' && 'sb_publishable_patron_origin_placeholder' || '' }}
           SUPABASE_SECRET_KEY: ''
         run: |
           cd "$RUNNER_TEMP/build/patron"
           docker compose --env-file .env.docker build ${{ matrix.service }}
+      - name: Public-image leak audit (${{ matrix.service }})
+        env:
+          SERVICE: ${{ matrix.service }}
+          FORBIDDEN_URL: ${{ secrets.PATRON_PUBLIC_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          FORBIDDEN_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+          FORBIDDEN_OR: ${{ secrets.E2E_OPENROUTER_API_KEY }}
+          FORBIDDEN_AZ: ${{ secrets.AZURE_DOCUMENT_KEY }}
+        run: |
+          for v in "$FORBIDDEN_URL" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_AZ"; do
+            [ -n "$v" ] && echo "::add-mask::$v"
+          done
+          FORBIDDEN_HOST=""
+          if [ -n "$FORBIDDEN_URL" ]; then
+            FORBIDDEN_HOST=$(node -e 'console.log(new URL(process.env.FORBIDDEN_URL).hostname)')
+            echo "::add-mask::$FORBIDDEN_HOST"
+          fi
+          meta=$(docker inspect "patron-$SERVICE:latest" && docker history --no-trunc "patron-$SERVICE:latest")
+          for needle in "$FORBIDDEN_HOST" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_AZ"; do
+            if [ -n "$needle" ] && printf '%s' "$meta" | grep -qF "$needle"; then
+              echo "LEAK DETECTED in image metadata/history for $SERVICE" >&2
+              exit 1
+            fi
+          done
+          docker run --rm --network none \
+            -e "SERVICE=$SERVICE" \
+            -e "FORBIDDEN_HOST=$FORBIDDEN_HOST" \
+            -e "FORBIDDEN_KEY=$FORBIDDEN_KEY" \
+            -e "FORBIDDEN_OR=$FORBIDDEN_OR" \
+            -e "FORBIDDEN_AZ=$FORBIDDEN_AZ" \
+            --entrypoint sh "patron-$SERVICE:latest" -ec '
+            test ! -e /app/.env
+            test ! -e /app/.env.docker
+            for needle in "$FORBIDDEN_HOST" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_AZ"; do
+              if [ -n "$needle" ] && grep -rqF "$needle" /app; then
+                echo "LEAK DETECTED inside /app of $SERVICE" >&2
+                exit 1
+              fi
+            done
+            if [ "$SERVICE" = "frontend" ]; then
+              grep -rqF "https://patron-origin.invalid" /app/.next
+              grep -rqF "sb_publishable_patron_origin_placeholder" /app/.next
+            fi
+          '
+          echo "Public-image leak audit PASSED for patron-$SERVICE:latest"
       - name: Push ${{ matrix.service }} to Docker Hub
         if: vars.PUBLISH_IMAGES == 'true'
         env:
@@ -203,7 +249,7 @@ jobs:
             digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REPO:$service-latest")
             echo "Promoted $REPO:$service-latest ($REPO:$service-$TAG) $digest"
           done
-      - name: Update compose.yaml defaults to the promoted pair
+      - name: Update compose.yaml and README.md defaults to the promoted pair
         env:
           TAG: ${{ needs.sources.outputs.tag }}
         run: |
@@ -211,10 +257,10 @@ jobs:
           sed -i -E \
             -e "s|(PATRON_BACKEND_IMAGE:-$REPO:backend-)[^}]+|\1$TAG|" \
             -e "s|(PATRON_FRONTEND_IMAGE:-$REPO:frontend-)[^}]+|\1$TAG|" \
-            compose.yaml
-          if ! git diff --quiet -- compose.yaml; then
-            git add compose.yaml
+            compose.yaml README.md
+          if ! git diff --quiet -- compose.yaml README.md; then
+            git add compose.yaml README.md
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m "Promote Patron $TAG in compose.yaml" -- compose.yaml
+              commit -m "Promote Patron $TAG in compose.yaml and README.md" -- compose.yaml README.md
             git push origin HEAD:main
           fi

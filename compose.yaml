@@ -1,8 +1,9 @@
 # Patron · Portainer / Docker Standalone · Linux amd64
-# Set PATRON_PUBLIC_URL (e.g. https://patron.example.com). PATRON_ADMIN_PASSWORD is optional;
-# when omitted on first start, a random password is generated and stored in .env on the install volume.
-# Only patron-web joins the tunnel network. All other services and data stay on this stack.
-x-setup: &setup ${PATRON_SETUP_IMAGE:-concept5400/patron:setup-53141640236-1}
+# Wymagane zmienne (bez nich stos nie wystartuje):
+#   - PATRON_PUBLIC_URL  (np. https://patron.example.com lub http://192.168.10.20:8080)
+#   - PATRON_DATA_DIR    (bazowy katalog na hoście dla wszystkich bind mountów i models.toml, np. /srv/patron)
+# Brama patron-web publikuje port bezpośrednio na hoście (${PATRON_BIND_ADDR:-0.0.0.0}:${PATRON_PORT:-8080}:8080).
+x-setup: &setup ${PATRON_SETUP_IMAGE:-concept5400/patron:setup-53155916850-1}
 x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron:backend-sha-cd534c7741ea1be02aa83ac7}
 x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron:frontend-sha-cd534c7741ea1be02aa83ac7}
 x-ready: &ready
@@ -22,6 +23,7 @@ x-patron: &patron
   PATRON_STORAGE: r2
   R2_ENDPOINT_URL: http://minio:9000
   R2_BUCKET_NAME: patron
+  PATRON_MODELS_FILE: /run/patron/models.toml
   PATRON_ADMIN_EMAILS: ${PATRON_ADMIN_EMAIL:-admin@patron.local}
   ALLOW_US_PROVIDERS: ${ALLOW_US_PROVIDERS:-true}
   PATRON_ALLOW_PRIVILEGED_CLOUD: ${PATRON_ALLOW_PRIVILEGED_CLOUD:-true}
@@ -37,33 +39,16 @@ services:
       PATRON_ADMIN_EMAIL: ${PATRON_ADMIN_EMAIL:-admin@patron.local}
       PATRON_ADMIN_PASSWORD: ${PATRON_ADMIN_PASSWORD:-}
     volumes:
-      - install:/state
-      - db-data:/pgdata:ro
-      - db-settings:/out/db
-      - auth-settings:/out/auth
-      - rest-settings:/out/rest
-      - realtime-settings:/out/realtime
-      - storage-settings:/out/storage
-      - meta-settings:/out/meta
-      - studio-settings:/out/studio
-      - functions-settings:/out/functions
-      - functions-code:/out/functions-code
-      - pooler-settings:/out/supavisor
-      - envoy-settings:/out/api-gw
-      - minio-settings:/out/minio
-      - backend-settings:/out/backend
-      - frontend-settings:/out/frontend
-      - operator-settings:/out/account
-      - web-settings:/out/web
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}:/data
 
   db:
     image: supabase/postgres:17.6.1.136
     restart: unless-stopped
     depends_on: *prepared
     volumes:
-      - db-data:/var/lib/postgresql/data
-      - db-config:/etc/postgresql-custom
-      - db-settings:/opt/patron:ro
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/db-data:/var/lib/postgresql/data
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/db-config:/etc/postgresql-custom
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/db:/opt/patron:ro
     entrypoint: [/bin/sh, -ec]
     command:
       - |
@@ -90,7 +75,8 @@ services:
     image: supabase/gotrue:v2.200.0
     restart: unless-stopped
     depends_on: *database
-    volumes: [auth-settings:/run/patron:ro]
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/auth:/run/patron:ro
     entrypoint: [/bin/sh, -ec]
     command: ['. /run/patron/env; exec auth']
     healthcheck:
@@ -101,7 +87,8 @@ services:
     image: postgrest/postgrest:v14.18
     restart: unless-stopped
     depends_on: *database
-    volumes: [rest-settings:/run/patron:ro]
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/rest:/run/patron:ro
     command: [postgrest, /run/patron/postgrest.conf]
     healthcheck:
       <<: *ready
@@ -115,7 +102,8 @@ services:
       default:
         aliases: [realtime-dev.supabase-realtime]
     depends_on: *database
-    volumes: [realtime-settings:/run/patron:ro]
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/realtime:/run/patron:ro
     entrypoint: [/bin/sh, -ec]
     command: ['. /run/patron/env; exec /bin/sh /run/patron/docker-entrypoint.sh /app/bin/server']
     healthcheck:
@@ -126,7 +114,9 @@ services:
   imgproxy:
     image: ghcr.io/imgproxy/imgproxy:v4.0.25
     restart: unless-stopped
-    volumes: [supabase-storage:/var/lib/storage]
+    depends_on: *prepared
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/storage:/var/lib/storage
     environment:
       IMGPROXY_BIND: ":5001"
       IMGPROXY_LOCAL_FILESYSTEM_ROOT: /
@@ -148,8 +138,8 @@ services:
       <<: *database
       imgproxy: {condition: service_healthy}
     volumes:
-      - storage-settings:/run/patron:ro
-      - supabase-storage:/var/lib/storage
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/storage:/run/patron:ro
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/storage:/var/lib/storage
     entrypoint: [/bin/sh, -ec]
     command: ['. /run/patron/env; exec docker-entrypoint.sh node dist/start/server.js']
     healthcheck:
@@ -161,7 +151,8 @@ services:
     restart: unless-stopped
     init: true
     depends_on: *database
-    volumes: [meta-settings:/run/patron:ro]
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/meta:/run/patron:ro
     entrypoint: [/bin/sh, -ec]
     command: ['. /run/patron/env; exec docker-entrypoint.sh node dist/server/server.js']
     healthcheck:
@@ -174,9 +165,9 @@ services:
     mem_limit: 2g
     depends_on: *prepared
     volumes:
-      - functions-settings:/run/patron:ro
-      - functions-code:/home/deno/functions
-      - deno-cache:/root/.cache/deno
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/functions:/run/patron:ro
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/functions:/home/deno/functions
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/deno-cache:/root/.cache/deno
     entrypoint: [/bin/sh, -ec]
     command:
       - |
@@ -193,7 +184,8 @@ services:
       nofile: {soft: 100000, hard: 100000}
     restart: unless-stopped
     depends_on: *database
-    volumes: [pooler-settings:/run/patron:ro]
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/supavisor:/run/patron:ro
     command:
       - /bin/sh
       - -ec
@@ -214,9 +206,9 @@ services:
     depends_on:
       meta: {condition: service_healthy}
     volumes:
-      - studio-settings:/run/patron:ro
-      - snippets:/app/snippets
-      - functions-code:/app/edge-functions:ro
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/studio:/run/patron:ro
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/snippets:/app/snippets
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/functions:/app/edge-functions:ro
     entrypoint: [/bin/sh, -ec]
     command: ['. /run/patron/env; exec docker-entrypoint.sh node apps/studio/server.js']
     healthcheck:
@@ -234,7 +226,8 @@ services:
         aliases: [envoy, kong, patron-internal-supabase]
     dns_opt: ["ndots:1"]
     dns_search: .
-    volumes: [envoy-settings:/run/patron:ro]
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/api-gw:/run/patron:ro
     entrypoint: [/bin/sh, -ec]
     command:
       - |
@@ -253,8 +246,8 @@ services:
         aliases: [patron-internal-minio]
     depends_on: *prepared
     volumes:
-      - minio-settings:/run/patron:ro
-      - minio-data:/data
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/minio:/run/patron:ro
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/minio:/data
     entrypoint: [/bin/sh, -ec]
     command: ['. /run/patron/env; exec minio server /data --console-address ":9001"']
     healthcheck:
@@ -266,7 +259,8 @@ services:
     restart: "no"
     depends_on:
       minio: {condition: service_healthy}
-    volumes: [minio-settings:/run/patron:ro]
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/minio:/run/patron:ro
     tmpfs: [/root/.mc]
     entrypoint: [/bin/sh, -ec]
     command:
@@ -286,9 +280,9 @@ services:
       <<: *patron
       PATRON_ADMIN_PASSWORD: ${PATRON_ADMIN_PASSWORD:-}
     volumes:
-      - backend-settings:/run/patron:ro
-      - operator-settings:/run/account:ro
-      - patron-home:/home/patron
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/backend:/run/patron:ro
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/account:/run/account:ro
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/patron:/home/patron
     tmpfs: [/tmp]
     entrypoint: [/bin/sh, /run/account/configure.sh]
     healthcheck: {disable: true}
@@ -303,8 +297,8 @@ services:
     depends_on:
       operator: {condition: service_completed_successfully}
     volumes:
-      - backend-settings:/run/patron:ro
-      - patron-home:/home/patron
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/backend:/run/patron:ro
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/patron:/home/patron
     extra_hosts: ['host.docker.internal:host-gateway']
     entrypoint: [/bin/sh, -ec]
     command: ['. /run/patron/env; exec docker-entrypoint.sh node dist/index.js']
@@ -331,7 +325,8 @@ services:
         aliases: [patron-internal-frontend]
     depends_on:
       backend: {condition: service_healthy}
-    volumes: [frontend-settings:/run/patron:ro]
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/frontend:/run/patron:ro
     entrypoint: [/bin/sh, -ec]
     command: ['. /run/patron/env; node public-origin.cjs && exec docker-entrypoint.sh node server.js']
     environment:
@@ -344,45 +339,16 @@ services:
     depends_on:
       frontend: {condition: service_healthy}
       api-gw: {condition: service_healthy}
-    networks: [default, edge]
+    ports:
+      - "${PATRON_BIND_ADDR:-0.0.0.0}:${PATRON_PORT:-8080}:8080"
     user: nginx
     read_only: true
     cap_drop: [ALL]
     tmpfs: [/tmp]
-    volumes: [web-settings:/run/patron:ro]
+    volumes:
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/web:/run/patron:ro
     entrypoint: [nginx, -c, /run/patron/nginx.conf, -g, 'daemon off;']
     healthcheck:
       <<: *ready
       interval: 30s
       test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/backend/health']
-
-networks:
-  edge:
-    external: true
-    name: ${PATRON_EDGE_NETWORK:-cf_edge_apps}
-
-volumes:
-  install:
-  db-data:
-  db-config:
-  minio-data:
-  patron-home:
-  supabase-storage:
-  snippets:
-  functions-code:
-  deno-cache:
-  db-settings:
-  auth-settings:
-  rest-settings:
-  realtime-settings:
-  storage-settings:
-  meta-settings:
-  studio-settings:
-  functions-settings:
-  pooler-settings:
-  envoy-settings:
-  minio-settings:
-  backend-settings:
-  frontend-settings:
-  operator-settings:
-  web-settings:

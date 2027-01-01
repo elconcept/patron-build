@@ -1,0 +1,191 @@
+name: Docker Hub public release audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "audit (list tags & check clean allowlist) or publish (delete legacy tags & set repo public)"
+        required: true
+        default: audit
+        type: choice
+        options:
+          - audit
+          - publish
+      keep_patron_tag:
+        description: "Verified secret-free Patron image tag (sha-...)"
+        required: true
+        type: string
+      keep_setup_tag:
+        description: "Verified secret-free setup image tag (setup-<run>-1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  REPO: ${{ vars.DOCKERHUB_USERNAME }}/patron
+
+jobs:
+  dockerhub:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Audit tags, clean legacy contaminated tags, and optionally set repository public
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          MODE: ${{ inputs.mode }}
+          KEEP_PATRON_TAG: ${{ inputs.keep_patron_tag }}
+          KEEP_SETUP_TAG: ${{ inputs.keep_setup_tag }}
+        run: |
+          node --input-type=module <<'JS'
+          const username = process.env.DOCKERHUB_USERNAME;
+          const token = process.env.DOCKERHUB_TOKEN;
+          const repo = process.env.REPO;
+          const mode = process.env.MODE;
+          const keepPatron = process.env.KEEP_PATRON_TAG.trim();
+          const keepSetup = process.env.KEEP_SETUP_TAG.trim();
+
+          if (!/^sha-[0-9a-f]{24}$/.test(keepPatron)) throw new Error(`Invalid keep_patron_tag: ${keepPatron}`);
+          if (!/^setup-[0-9]+-[0-9]+$/.test(keepSetup)) throw new Error(`Invalid keep_setup_tag: ${keepSetup}`);
+
+          const loginRes = await fetch('https://hub.docker.com/v2/users/login/', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ username, password: token }),
+          });
+          if (!loginRes.ok) {
+            throw new Error(`Docker Hub login failed: HTTP ${loginRes.status} ${await loginRes.text()}`);
+          }
+          const { token: jwt } = await loginRes.json();
+          const headers = { Authorization: `JWT ${jwt}`, 'content-type': 'application/json' };
+
+          async function fetchAllTags() {
+            const tags = [];
+            let url = `https://hub.docker.com/v2/repositories/${repo}/tags/?page_size=100`;
+            while (url) {
+              const res = await fetch(url, { headers });
+              if (!res.ok) throw new Error(`List tags failed: HTTP ${res.status} ${await res.text()}`);
+              const data = await res.json();
+              for (const item of data.results || []) {
+                tags.push({
+                  name: item.name,
+                  digest: item.digest || item.images?.[0]?.digest || '',
+                  last_updated: item.last_updated || '',
+                });
+              }
+              url = data.next;
+            }
+            return tags;
+          }
+
+          const repoRes = await fetch(`https://hub.docker.com/v2/repositories/${repo}/`, { headers });
+          if (!repoRes.ok) throw new Error(`Repo inspect failed: HTTP ${repoRes.status} ${await repoRes.text()}`);
+          const repoInfo = await repoRes.json();
+          console.log(`Repository ${repo}: is_private=${repoInfo.is_private}`);
+
+          const allowNames = new Set([
+            'minio-2025-10-15',
+            keepSetup,
+            'setup-dev',
+            `backend-${keepPatron}`,
+            'backend-dev',
+            'backend-latest',
+            `frontend-${keepPatron}`,
+            'frontend-dev',
+            'frontend-latest',
+          ]);
+
+          const tags = await fetchAllTags();
+          const byName = new Map(tags.map(t => [t.name, t]));
+          console.log(`Found ${tags.length} tags total:`);
+          for (const t of tags) {
+            const mark = allowNames.has(t.name) ? 'KEEP  ' : 'LEGACY';
+            console.log(`  [${mark}] ${t.name} (${t.digest.slice(0, 19)}) ${t.last_updated}`);
+          }
+
+          // Verify moving tags match the verified secret-free digests exactly!
+          const mustMatch = [
+            ['setup-dev', keepSetup],
+            ['backend-dev', `backend-${keepPatron}`],
+            ['backend-latest', `backend-${keepPatron}`],
+            ['frontend-dev', `frontend-${keepPatron}`],
+            ['frontend-latest', `frontend-${keepPatron}`],
+          ];
+          for (const [alias, target] of mustMatch) {
+            const a = byName.get(alias);
+            const b = byName.get(target);
+            if (!b) throw new Error(`Verified target tag missing from Docker Hub: ${target}`);
+            if (a && a.digest !== b.digest) {
+              throw new Error(`Moving tag ${alias} (${a.digest}) does NOT match verified clean tag ${target} (${b.digest})!`);
+            }
+          }
+          if (!byName.has('minio-2025-10-15')) {
+            throw new Error('Expected minio-2025-10-15 tag missing');
+          }
+
+          const legacy = tags.filter(t => !allowNames.has(t.name));
+          console.log(`Legacy tags to remove before making public: ${legacy.length}`);
+
+          if (mode === 'audit') {
+            console.log('Audit complete (dry-run). No tags deleted, visibility unchanged.');
+            process.exit(0);
+          }
+
+          const deleteErrors = [];
+          for (const t of legacy) {
+            const del = await fetch(`https://hub.docker.com/v2/repositories/${repo}/tags/${encodeURIComponent(t.name)}/`, {
+              method: 'DELETE',
+              headers,
+            });
+            if (del.status === 204 || del.status === 200) {
+              console.log(`Deleted legacy tag: ${t.name}`);
+            } else {
+              const msg = `HTTP ${del.status} deleting ${t.name}: ${(await del.text()).slice(0, 200)}`;
+              console.error(msg);
+              deleteErrors.push(msg);
+              if (del.status === 401 || del.status === 403) break;
+            }
+          }
+          if (deleteErrors.length > 0) {
+            throw new Error(`Refusing to make ${repo} public because legacy tags could not be deleted: ${deleteErrors[0]}`);
+          }
+
+          const remaining = await fetchAllTags();
+          const unexpected = remaining.filter(t => !allowNames.has(t.name));
+          if (unexpected.length > 0) {
+            throw new Error(`Unexpected legacy tags still present: ${unexpected.map(t => t.name).join(', ')}`);
+          }
+          console.log(`Verified all ${remaining.length} remaining tags are in the clean secret-free allowlist.`);
+
+          // Switch visibility to public (Docker Hub v2 privacy endpoint, with PATCH fallback).
+          let pubRes = await fetch(`https://hub.docker.com/v2/repositories/${repo}/privacy/`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ is_private: false }),
+          });
+          if (!pubRes.ok) {
+            const t1 = await pubRes.text();
+            console.log(`POST /privacy/ returned HTTP ${pubRes.status}: ${t1.slice(0, 200)}; trying PATCH repository...`);
+            pubRes = await fetch(`https://hub.docker.com/v2/repositories/${repo}/`, {
+              method: 'PATCH',
+              headers,
+              body: JSON.stringify({ is_private: false }),
+            });
+            if (!pubRes.ok) {
+              throw new Error(`Failed to set ${repo} public: HTTP ${pubRes.status} ${(await pubRes.text()).slice(0, 200)}`);
+            }
+          }
+
+          // Confirm unauthenticated public read succeeds!
+          const anonRes = await fetch(`https://hub.docker.com/v2/repositories/${repo}/`);
+          if (!anonRes.ok) {
+            throw new Error(`Unauthenticated verification failed: HTTP ${anonRes.status}`);
+          }
+          const anonInfo = await anonRes.json();
+          if (anonInfo.is_private !== false) {
+            throw new Error(`Expected is_private=false after switch, got ${anonInfo.is_private}`);
+          }
+          console.log(`SUCCESS: ${repo} is now PUBLIC and verified anonymously with only ${remaining.length} clean tags.`);
+          JS
