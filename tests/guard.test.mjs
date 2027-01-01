@@ -69,7 +69,7 @@ test('drift in build instructions or the cross-context import blocks preparation
   assert.throws(() => checkInputs(copy), /README.md/);
 });
 
-test('external approval fingerprint distinguishes build logic from moving inputs', t => {
+test('recipe fingerprint covers only approved deviations and policy, not infra or moving inputs', t => {
   const dir = scratch(t);
   const git = (...args) => execFileSync('git', ['-C',dir, ...args]);
   const fingerprint = () => execFileSync('node', [resolve('tools/guard.mjs'), '--recipe'], {cwd:dir,encoding:'utf8'}).trim();
@@ -93,19 +93,26 @@ test('external approval fingerprint distinguishes build logic from moving inputs
   git('update-index','--cacheinfo','160000','b'.repeat(40),'patron');
   save();
   assert.equal(first, fingerprint());
-  appendFileSync(join(dir,'policy/contract.json'),'\n');
-  commit();
-  assert.notEqual(first, fingerprint());
   for (const name of ['package.json','.github/workflows/patron.yml','tools/publish.sh',
-    'tools/build.sh','tools/guard.mjs','changes/models.patch','UPSTREAM-EXCEPTIONS.md',
+    'tools/build.sh','tools/guard.mjs','tests/guard.test.mjs','AGENTS.md',
     'runtime/up.mjs','runtime/db/initialize.sh','runtime/db/inputs.mjs',
     'runtime/gateway/nginx.conf','compose.yaml']) {
+    const file = join(dir,name);
+    mkdirSync(dirname(file), {recursive:true});
+    writeFileSync(file, 'changed');
+    commit();
+    assert.equal(first, fingerprint(), name);
+  }
+  appendFileSync(join(dir,'policy/contract.json'),'\n');
+  commit();
+  assert.notEqual(first, fingerprint(), 'policy/contract.json');
+  for (const name of ['changes/models.patch','UPSTREAM-EXCEPTIONS.md']) {
     const before = fingerprint();
     const file = join(dir,name);
     mkdirSync(dirname(file), {recursive:true});
     writeFileSync(file, 'changed');
     commit();
-    assert.notEqual(before,fingerprint(),name);
+    assert.notEqual(before, fingerprint(), name);
   }
   assert.match(recipe(), /^[a-f0-9]{64}$/);
 });

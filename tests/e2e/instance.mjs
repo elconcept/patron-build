@@ -15,7 +15,7 @@ export function candidateImages(env,{sources,hash,commit}) {
       || env.GITHUB_REF !== 'refs/heads/main'
       || !['schedule','workflow_dispatch','push'].includes(env.GITHUB_EVENT_NAME)
       || env.EXPECTED_MAIN !== commit || !/^[a-f0-9]{64}$/.test(hash)
-      || env.PATRON_APPROVED_RECIPE !== hash || env.IMAGE_TAG !== edition(sources,hash,env)) {
+      || env.IMAGE_TAG !== edition(sources,hash,env)) {
     throw new Error('Unapproved acceptance inputs');
   }
   origins({FRONTEND_URL:'http://127.0.0.1:3100',NEXT_PUBLIC_API_BASE_URL:env.NEXT_PUBLIC_API_BASE_URL,

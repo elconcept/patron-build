@@ -115,6 +115,18 @@ W Actions kandydat pochodzi z bieżącego zatwierdzonego przebiegu na
 oraz konfiguracją Next. Zwykłe `node runtime/up.mjs` nadal korzysta
 z manifestu potwierdzonego wydania.
 
+Pełny zestaw 19 kroków w ustalonej kolejności wykonuje
+[runner E2E](../tests/e2e/run.mjs) (`node tests/e2e/run.mjs` w Actions lub
+`node tests/e2e/run.mjs --local` na lokalnej parze). Po restarcie backendu
+sprawdza bezpośrednio trwałość obrazów, operatora, pliku decyzji i ośmiu
+konektorów zanim uruchomi drugi, idempotentny start. Sygnały `SIGINT` i
+`SIGTERM` są obsługiwane przez cały przebieg (w tym z wyłączonym przejmowaniem
+sygnałów przez Playwright): przerywają kolejne kroki, wymuszają pojedyncze
+sprzątanie projektu odbiorowego, blokują zapis `e2e_proof` i ustawiają niezerowy
+kod wyjścia. Błędy są ograniczane do nazwy kroku i kontrolowanego powodu bez
+wycieku stosu, danych prywatnych ani kluczy; awaria sprzątania nie ukrywa
+pierwotnej przyczyny błędu.
+
 ## CLIProxyAPI na hoście Dockera
 
 **Profil dev dopuszcza chmurę dla wszystkich spraw, także objętych

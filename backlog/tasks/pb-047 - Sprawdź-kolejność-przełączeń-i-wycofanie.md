@@ -4,9 +4,9 @@ title: Sprawdź kolejność przełączeń i wycofanie
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:14Z'
-updated_date: '2026-12-30T01:13:00Z'
+updated_date: '2027-01-01T00:33:25Z'
 field_updated_at:
-  content: '2026-12-30T01:13:00.195Z'
+  content: '2027-01-01T00:33:25.484Z'
 labels: []
 milestone: m-8
 dependencies:
@@ -37,3 +37,9 @@ tests/e2e/fallback.mjs, docs/reports, docs/runtime.md. Zweryfikuj reguły CPA na
 <!-- DOD:BEGIN -->
 - [ ] #1 Zachowaj dowody bez identyfikatorów kont i sprawdź cofnięcie zmian.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2027-01-01: zależy od PB-046; wstrzymane wraz z zamrożeniem konfiguracji CPA/OmniRoute do decyzji właściciela (pytanie 5 w manifeście).
+<!-- SECTION:NOTES:END -->

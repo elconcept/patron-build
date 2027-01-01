@@ -60,6 +60,10 @@ case "$cmd" in
     test -z "\${DOCKERHUB_TOKEN:-}" || exit 47
     jq -e --arg grant "$TEST_GRANT" '.auths["https://index.docker.io/v1/"] == {registrytoken:$grant}' "$DOCKER_CONFIG/config.json" >/dev/null || exit 48
     [[ "$2" == *"@sha256:"* ]] || exit 46
+    if [ -n "\${TEST_FAIL_PULL:-}" ] && [ "$2" = "$TEST_FAIL_PULL" ]; then
+      printf 'simulated pull failure\\n' >&2
+      exit 49
+    fi
     ;;
   tag)
     ;;
@@ -70,17 +74,28 @@ case "$cmd" in
       exit 15
     fi
     printf '%s\\n' "$ref" >> "$TEST_STATE/pushed.log"
+    if [ "\${TEST_PUSH_NO_DIGEST:-0}" != "1" ]; then
+      if [[ "$ref" == *:backend-* ]]; then
+        printf '%s: digest: %s size: 1234\\n' "$ref" "\${TEST_PUSH_BACKEND_DIGEST:-$TEST_BACKEND_DIGEST}"
+      elif [[ "$ref" == *:frontend-* ]]; then
+        printf '%s: digest: %s size: 1234\\n' "$ref" "\${TEST_PUSH_FRONTEND_DIGEST:-$TEST_FRONTEND_DIGEST}"
+      fi
+    fi
     ;;
   buildx)
     if [[ "$2" == create ]]; then
       [[ "$3" == --prefer-index=false && "$4" == --tag && "$6" == *"@sha256:"* ]] || exit 77
+      if [ -n "\${TEST_FAIL_CREATE:-}" ] && [ "$5" = "$TEST_FAIL_CREATE" ]; then
+        printf 'simulated create failure\\n' >&2
+        exit 78
+      fi
       printf '%s\\n' "$5" >> "$TEST_STATE/pushed.log"
       exit 0
     fi
     if [[ "$TEST_REGISTRY" == outage ]]; then echo "access denied" >&2; exit 74; fi
     shift 4
     ref="$1"
-    if ! grep -Fxq "$ref" "$TEST_STATE/pushed.log" && [[ "$TEST_REGISTRY" == empty || ( "$TEST_REGISTRY" == partial && "$ref" != *:backend-sha-* ) ]]; then
+    if ! grep -Fxq "$ref" "$TEST_STATE/pushed.log" && [[ "$TEST_REGISTRY" == empty || ( "$TEST_REGISTRY" == partial && "$ref" != *:backend-sha-* ) || ( "$TEST_REGISTRY" == partial-frontend && "$ref" != *:frontend-sha-* ) ]]; then
       echo "ERROR: docker.io/$ref: not found" >&2
       exit 1
     fi
@@ -91,7 +106,11 @@ case "$cmd" in
         printf '%s\\n' "$TEST_BACKEND_DIGEST"
       fi
     elif [[ "$ref" == *:frontend-* ]]; then
-      printf '%s\\n' "$TEST_FRONTEND_DIGEST"
+      if [ "\${TEST_MISMATCH_FRONTEND:-0}" = "1" ] && [[ "$ref" == *:frontend-latest ]]; then
+        printf '%s\\n' "$TEST_MISMATCH_DIGEST"
+      else
+        printf '%s\\n' "$TEST_FRONTEND_DIGEST"
+      fi
     else
       exit 16
     fi
@@ -167,8 +186,8 @@ printf 'smoke %s\\n' "$*" >> state/calls.log
   };
 }
 
-function grant(actions = ['pull'], name = repo, lifetime = 300) {
-  const claims = {iat:10,exp:10+lifetime,access:[{type:'repository',name,actions}]};
+function grant(actions = ['pull'], name = repo, lifetime = 300, iat = Math.floor(Date.now() / 1000) - 5) {
+  const claims = {iat,exp:iat+lifetime,access:[{type:'repository',name,actions}]};
   return 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
 }
 
@@ -670,7 +689,15 @@ test('inspection and pulling use a short-lived repository pull grant, never a wr
   for (const mode of ['--check','--pull']) {
     const f = fixture();
     t.after(() => rmSync(f.root,{recursive:true,force:true}));
-    for (const bad of [grant(['pull','push']),grant([]),grant(['pull'],'another/repo'),grant(['pull'],3600),grant(['pull'],repo,3600),'broken']) {
+    for (const bad of [
+      grant(['pull','push']),
+      grant([]),
+      grant(['pull'],'another/repo'),
+      grant(['pull'],repo,3600),
+      grant(['pull'],repo,300,10), // expired JWT
+      grant(['pull'],repo,300,Math.floor(Date.now() / 1000) + 600), // far-future iat
+      'broken',
+    ]) {
       const result = runPublish(f,{...pullEnv,TEST_REGISTRY:'present',TEST_GRANT:bad},[mode]);
       assert.notEqual(result.status,0);
       assert.ok(!result.stderr.includes(bad));
@@ -683,5 +710,162 @@ test('inspection and pulling use a short-lived repository pull grant, never a wr
     const all = readLines(join(f.state,'calls.log')).join('\n') + result.stderr + result.stdout;
     assert.doesNotMatch(all,/docker login|docker push/);
     assert.ok(!all.includes(grant()) && !all.includes(Buffer.from('private-owner:' + token).toString('base64')));
+  }
+});
+
+test('stage-backend and stage-frontend operate independently without requiring the other local image', t => {
+  const fBack = fixture({ backend: true, frontend: false });
+  t.after(() => rmSync(fBack.root, { recursive: true, force: true }));
+  const rBack = runPublish(fBack, {}, ['--stage-backend']);
+  assert.equal(rBack.status, 0, rBack.stderr);
+  assert.deepEqual(readLines(join(fBack.state, 'pushed.log')), [`${repo}:backend-${tag}`]);
+  assert.equal(
+    readFileSync(fBack.githubOutput, 'utf8'),
+    `digest=${backendDigest}\nbackend_digest=${backendDigest}\n`,
+  );
+
+  const fFront = fixture({ backend: false, frontend: true });
+  t.after(() => rmSync(fFront.root, { recursive: true, force: true }));
+  const rFront = runPublish(fFront, {}, ['--stage-frontend']);
+  assert.equal(rFront.status, 0, rFront.stderr);
+  assert.deepEqual(readLines(join(fFront.state, 'pushed.log')), [`${repo}:frontend-${tag}`]);
+  assert.equal(
+    readFileSync(fFront.githubOutput, 'utf8'),
+    `digest=${frontendDigest}\nfrontend_digest=${frontendDigest}\n`,
+  );
+});
+
+test('stage detects a swapped digest between docker push and registry lookup', t => {
+  for (const [args, overrides] of [
+    [['--stage'], { TEST_PUSH_BACKEND_DIGEST: mismatchDigest }],
+    [['--stage'], { TEST_PUSH_FRONTEND_DIGEST: mismatchDigest }],
+    [['--stage-backend'], { TEST_PUSH_BACKEND_DIGEST: mismatchDigest }],
+    [['--stage-frontend'], { TEST_PUSH_FRONTEND_DIGEST: mismatchDigest }],
+    [['--stage-backend'], { TEST_PUSH_NO_DIGEST: '1' }],
+    [['--stage-frontend'], { TEST_PUSH_NO_DIGEST: '1' }],
+  ]) {
+    const f = fixture();
+    t.after(() => rmSync(f.root, { recursive: true, force: true }));
+    const result = runPublish(f, overrides, args);
+    assert.notEqual(result.status, 0, JSON.stringify({ args, overrides }));
+    assert.match(result.stderr, /digest changed after push|missing pushed digest/);
+    assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+  }
+});
+
+test('real failed second push resumes cleanly on the same state without replacing the first tag', t => {
+  const f = fixture({ failPush: `${repo}:frontend-${tag}` });
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+  const backendVersion = `${repo}:backend-${tag}`;
+  const frontendVersion = `${repo}:frontend-${tag}`;
+
+  const first = runPublish(f, {}, ['--stage']);
+  assert.notEqual(first.status, 0);
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), [backendVersion]);
+  assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+
+  writeFileSync(join(f.state, 'calls.log'), '');
+  const resumed = runPublish(f, { TEST_FAIL_PUSH: '' }, ['--stage']);
+  assert.equal(resumed.status, 0, resumed.stderr);
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), [backendVersion, frontendVersion]);
+  const calls = readLines(join(f.state, 'calls.log'));
+  assert.ok(!calls.includes(`docker push ${backendVersion}`), 'existing backend tag must not be re-pushed');
+  assert.ok(calls.includes(`docker push ${frontendVersion}`));
+  assert.equal(
+    readFileSync(f.githubOutput, 'utf8'),
+    `backend_digest=${backendDigest}\nfrontend_digest=${frontendDigest}\n`,
+  );
+
+  const pulled = runPublish(f, { ...pullEnv }, ['--pull']);
+  assert.equal(pulled.status, 0, pulled.stderr);
+  const promoted = runPublish(f, { ...promoteEnv() }, ['--promote']);
+  assert.equal(promoted.status, 0, promoted.stderr);
+});
+
+test('stage resumes frontend-only partial state by pushing only backend', t => {
+  const f = fixture();
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+  const result = runPublish(f, { TEST_REGISTRY: 'partial-frontend' }, ['--stage']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readLines(join(f.state, 'pushed.log')), [`${repo}:backend-${tag}`]);
+  const calls = readLines(join(f.state, 'calls.log'));
+  assert.ok(!calls.includes(`docker push ${repo}:frontend-${tag}`));
+  assert.ok(calls.includes(`docker push ${repo}:backend-${tag}`));
+});
+
+test('promote rejects frontend-latest alias mismatch, second imagetools create failure and second pull failure', t => {
+  const fProm = fixture({ backend: false, frontend: false });
+  t.after(() => rmSync(fProm.root, { recursive: true, force: true }));
+  const prom = runPublish(fProm, {
+    TEST_REGISTRY: 'present',
+    TEST_MISMATCH_FRONTEND: '1',
+    ...promoteEnv(),
+  }, ['--promote']);
+  assert.notEqual(prom.status, 0);
+  assert.match(prom.stderr, /frontend latest digest does not match version digest/);
+  assert.equal(readFileSync(fProm.githubOutput, 'utf8'), '');
+
+  const fCreate = fixture({ backend: false, frontend: false });
+  t.after(() => rmSync(fCreate.root, { recursive: true, force: true }));
+  const createFail = runPublish(fCreate, {
+    TEST_REGISTRY: 'present',
+    TEST_FAIL_CREATE: `${repo}:frontend-latest`,
+    ...promoteEnv(),
+  }, ['--promote']);
+  assert.notEqual(createFail.status, 0);
+  assert.deepEqual(readLines(join(fCreate.state, 'pushed.log')), [`${repo}:backend-latest`]);
+  assert.equal(readFileSync(fCreate.githubOutput, 'utf8'), '');
+
+  const fPull = fixture({ backend: false, frontend: false });
+  t.after(() => rmSync(fPull.root, { recursive: true, force: true }));
+  const pull = runPublish(fPull, {
+    TEST_REGISTRY: 'present',
+    TEST_FAIL_PULL: `${repo}@${frontendDigest}`,
+    ...pullEnv,
+  }, ['--pull']);
+  assert.notEqual(pull.status, 0);
+  assert.match(pull.stderr, /failed to pull frontend digest/);
+  assert.ok(!readLines(join(fPull.state, 'calls.log')).some(line => line.startsWith('smoke ')));
+  assert.equal(readFileSync(fPull.githubOutput, 'utf8'), '');
+});
+
+test('across runs, an unrecorded or swapped tag is refused under REQUIRE_EXPECTED_EXISTING=1', t => {
+  for (const [mode, comp, key] of [
+    ['--stage-backend', 'backend', 'EXPECTED_BACKEND_DIGEST'],
+    ['--stage-frontend', 'frontend', 'EXPECTED_FRONTEND_DIGEST'],
+  ]) {
+    const f = fixture();
+    t.after(() => rmSync(f.root, { recursive: true, force: true }));
+    const goodDigest = comp === 'backend' ? backendDigest : frontendDigest;
+    const pushOverride = comp === 'backend'
+      ? { TEST_PUSH_BACKEND_DIGEST: mismatchDigest }
+      : { TEST_PUSH_FRONTEND_DIGEST: mismatchDigest };
+
+    // Run 1: push emits mismatchDigest while registry lookup returns goodDigest -> rejected; no receipt saved.
+    const run1 = runPublish(f, { REQUIRE_EXPECTED_EXISTING: '1', ...pushOverride }, [mode]);
+    assert.notEqual(run1.status, 0);
+    assert.match(run1.stderr, /digest changed after push/);
+    assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+
+    // Run 2 (no release.json, no saved trusted receipt): registry still holds the untrusted tag -> refused!
+    const run2 = runPublish(f, { REQUIRE_EXPECTED_EXISTING: '1' }, [mode]);
+    assert.notEqual(run2.status, 0);
+    assert.match(run2.stderr, /unrecorded existing/);
+    assert.equal(readFileSync(f.githubOutput, 'utf8'), '');
+
+    // Run 2b (with trusted receipt from a legitimate Run 1): matching digest accepted, swapped digest refused.
+    const run2Swap = runPublish(f, {
+      REQUIRE_EXPECTED_EXISTING: '1',
+      [key]: mismatchDigest,
+    }, [mode]);
+    assert.notEqual(run2Swap.status, 0);
+    assert.match(run2Swap.stderr, /recorded pair/);
+
+    const run2Ok = runPublish(f, {
+      REQUIRE_EXPECTED_EXISTING: '1',
+      [key]: goodDigest,
+    }, [mode]);
+    assert.equal(run2Ok.status, 0, run2Ok.stderr);
+    assert.equal(readFileSync(f.githubOutput, 'utf8'), `digest=${goodDigest}\n${comp}_digest=${goodDigest}\n`);
   }
 });

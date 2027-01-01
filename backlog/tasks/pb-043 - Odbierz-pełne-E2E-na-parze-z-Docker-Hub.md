@@ -4,9 +4,9 @@ title: Odbierz pełne E2E na parze z Docker Hub
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:13Z'
-updated_date: '2026-12-29T23:29:44Z'
+updated_date: '2027-01-01T04:37:19Z'
 field_updated_at:
-  content: '2026-12-29T23:29:44.781Z'
+  content: '2027-01-01T04:37:19.701Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -44,3 +44,9 @@ tests/e2e/run.mjs, .github/workflows/patron.yml, tools/{guard,receipt}.mjs, tool
 <!-- DOD:BEGIN -->
 - [ ] #1 Sprawdź wyniki, odnośnik do przebiegu, digesty oraz sprzątanie.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2027-01-01 (decyzja właściciela PB2, 05:31 CET): jeden pełny odbiór E2E w przeglądarce (wszystkie funkcje, MCP, skille, z ukierunkowanym sprawdzeniem ponownego startu/trwałości) wystarczy — bez powtarzania drugiego pełnego cyklu repeat-from-zero.
+<!-- SECTION:NOTES:END -->

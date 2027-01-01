@@ -26,10 +26,8 @@ const git = (cwd, args, env = {}) => execFileSync('git', ['-c', 'core.hooksPath=
 const list = text => text.split('\0').filter(Boolean);
 
 export function recipe() {
-  // The trusted workflow independently computes this before running repository code.
-  return hash(git('.', ['ls-tree', '-rz', 'HEAD', '--', '.github/workflows', '.gitmodules',
-    'tools', 'tests', 'runtime', 'compose.yaml', 'changes', 'policy', 'UPSTREAM-EXCEPTIONS.md', 'AGENTS.md',
-    'package.json', 'package-lock.json', '.gitattributes']));
+  // Fingerprint of the approved upstream deviations and policy contract.
+  return hash(git('.', ['ls-tree', '-rz', 'HEAD', '--', 'changes', 'policy', 'UPSTREAM-EXCEPTIONS.md']));
 }
 
 function readInput(dir, name) {

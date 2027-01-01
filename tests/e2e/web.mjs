@@ -30,7 +30,13 @@ export async function createCase(config,checkPage) {
   let browser, stage = 'initialization';
   try {
     const {PATH,HOME,LD_LIBRARY_PATH} = process.env;
-    browser = await chromium.launch({...network.options,env:{PATH,HOME,LD_LIBRARY_PATH},headless:true});
+    browser = await chromium.launch({
+      ...network.options,
+      env: {PATH,HOME,LD_LIBRARY_PATH},
+      headless: true,
+      handleSIGINT: false,
+      handleSIGTERM: false,
+    });
     const context = await browser.newContext({locale:'pl-PL',serviceWorkers:'block'});
     await context.route('**/*',route => {
       const {origin} = new URL(route.request().url());
