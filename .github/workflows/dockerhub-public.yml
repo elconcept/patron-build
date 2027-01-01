@@ -1,191 +1,215 @@
-name: Docker Hub public release audit
+name: Publish public patron-server images
 
 on:
   workflow_dispatch:
     inputs:
-      mode:
-        description: "audit (list tags & check clean allowlist) or publish (delete legacy tags & set repo public)"
-        required: true
-        default: audit
-        type: choice
-        options:
-          - audit
-          - publish
-      keep_patron_tag:
+      patron_tag:
         description: "Verified secret-free Patron image tag (sha-...)"
         required: true
         type: string
-      keep_setup_tag:
+      setup_tag:
         description: "Verified secret-free setup image tag (setup-<run>-1)"
         required: true
+        type: string
+      public_repo:
+        description: "Target public Docker Hub repository name (without namespace)"
+        required: true
+        default: patron-server
         type: string
 
 permissions:
   contents: read
 
-env:
-  REPO: ${{ vars.DOCKERHUB_USERNAME }}/patron
-
 jobs:
-  dockerhub:
+  publish-public:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
-      - name: Audit tags, clean legacy contaminated tags, and optionally set repository public
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Leak-audit all 4 verified images, publish to public repo, and verify anonymous access
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          MODE: ${{ inputs.mode }}
-          KEEP_PATRON_TAG: ${{ inputs.keep_patron_tag }}
-          KEEP_SETUP_TAG: ${{ inputs.keep_setup_tag }}
+          PATRON_TAG: ${{ inputs.patron_tag }}
+          SETUP_TAG: ${{ inputs.setup_tag }}
+          PUBLIC_REPO_NAME: ${{ inputs.public_repo }}
+          FORBIDDEN_URL: ${{ secrets.PATRON_PUBLIC_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          FORBIDDEN_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+          FORBIDDEN_OR: ${{ secrets.E2E_OPENROUTER_API_KEY }}
+          FORBIDDEN_AZ: ${{ secrets.AZURE_DOCUMENT_KEY }}
         run: |
+          set -euo pipefail
+          for v in "$FORBIDDEN_URL" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_AZ"; do
+            [ -n "$v" ] && echo "::add-mask::$v"
+          done
+          FORBIDDEN_HOST=""
+          if [ -n "$FORBIDDEN_URL" ]; then
+            FORBIDDEN_HOST=$(node -e 'console.log(new URL(process.env.FORBIDDEN_URL).hostname)')
+            echo "::add-mask::$FORBIDDEN_HOST"
+          fi
+
+          [[ "$PATRON_TAG" =~ ^sha-[0-9a-f]{24}$ ]] || { echo "Invalid patron_tag: $PATRON_TAG" >&2; exit 1; }
+          [[ "$SETUP_TAG" =~ ^setup-[0-9]+-[0-9]+$ ]] || { echo "Invalid setup_tag: $SETUP_TAG" >&2; exit 1; }
+          [[ "$PUBLIC_REPO_NAME" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "Invalid public_repo" >&2; exit 1; }
+          [[ "$PUBLIC_REPO_NAME" != "patron" ]] || { echo "Refusing to target private concept5400/patron" >&2; exit 1; }
+
+          SRC_REPO="$DOCKERHUB_USERNAME/patron"
+          DST_REPO="$DOCKERHUB_USERNAME/$PUBLIC_REPO_NAME"
+
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+
+          # 1. Pull and leak-audit all 4 exact source images before copying to the public repository.
+          for pair in \
+            "minio:$SRC_REPO:minio-2025-10-15" \
+            "setup:$SRC_REPO:$SETUP_TAG" \
+            "backend:$SRC_REPO:backend-$PATRON_TAG" \
+            "frontend:$SRC_REPO:frontend-$PATRON_TAG"; do
+            kind="${pair%%:*}"
+            img="${pair#*:}"
+            echo "=== Auditing $kind ($img) ==="
+            docker pull -q "$img"
+            meta=$(docker inspect "$img" && docker history --no-trunc "$img")
+            for needle in "$FORBIDDEN_HOST" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_AZ"; do
+              if [ -n "$needle" ] && printf '%s' "$meta" | grep -qF "$needle"; then
+                echo "LEAK DETECTED in metadata/history of $img" >&2
+                exit 1
+              fi
+            done
+            docker run --rm --network none \
+              -e "KIND=$kind" \
+              -e "FORBIDDEN_HOST=$FORBIDDEN_HOST" \
+              -e "FORBIDDEN_KEY=$FORBIDDEN_KEY" \
+              -e "FORBIDDEN_OR=$FORBIDDEN_OR" \
+              -e "FORBIDDEN_AZ=$FORBIDDEN_AZ" \
+              --entrypoint sh "$img" -ec '
+              for p in /app/.env /app/.env.docker /opt/stack/.env /opt/stack/public-key; do
+                test ! -e "$p"
+              done
+              scan_dir=""
+              case "$KIND" in
+                setup) scan_dir=/opt/stack ;;
+                backend|frontend) scan_dir=/app ;;
+                minio) scan_dir=/data ;;
+              esac
+              if [ -n "$scan_dir" ] && [ -d "$scan_dir" ]; then
+                for needle in "$FORBIDDEN_HOST" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_AZ"; do
+                  if [ -n "$needle" ] && grep -rqF "$needle" "$scan_dir" 2>/dev/null; then
+                    echo "LEAK DETECTED inside $scan_dir of $KIND" >&2
+                    exit 1
+                  fi
+                done
+              fi
+              if [ "$KIND" = "frontend" ]; then
+                grep -rqF "https://patron-origin.invalid" /app/.next
+                grep -rqF "sb_publishable_patron_origin_placeholder" /app/.next
+              fi
+            '
+            echo "Audit CLEAN for $kind ($img)"
+          done
+
+          # 2. Ensure target repository exists on Docker Hub as PUBLIC (and keep private patron untouched).
           node --input-type=module <<'JS'
           const username = process.env.DOCKERHUB_USERNAME;
           const token = process.env.DOCKERHUB_TOKEN;
-          const repo = process.env.REPO;
-          const mode = process.env.MODE;
-          const keepPatron = process.env.KEEP_PATRON_TAG.trim();
-          const keepSetup = process.env.KEEP_SETUP_TAG.trim();
-
-          if (!/^sha-[0-9a-f]{24}$/.test(keepPatron)) throw new Error(`Invalid keep_patron_tag: ${keepPatron}`);
-          if (!/^setup-[0-9]+-[0-9]+$/.test(keepSetup)) throw new Error(`Invalid keep_setup_tag: ${keepSetup}`);
+          const dstName = process.env.PUBLIC_REPO_NAME;
+          const dstRepo = `${username}/${dstName}`;
 
           const loginRes = await fetch('https://hub.docker.com/v2/users/login/', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ username, password: token }),
           });
-          if (!loginRes.ok) {
-            throw new Error(`Docker Hub login failed: HTTP ${loginRes.status} ${await loginRes.text()}`);
-          }
+          if (!loginRes.ok) throw new Error(`Docker Hub API login HTTP ${loginRes.status}`);
           const { token: jwt } = await loginRes.json();
           const headers = { Authorization: `JWT ${jwt}`, 'content-type': 'application/json' };
 
-          async function fetchAllTags() {
-            const tags = [];
-            let url = `https://hub.docker.com/v2/repositories/${repo}/tags/?page_size=100`;
-            while (url) {
-              const res = await fetch(url, { headers });
-              if (!res.ok) throw new Error(`List tags failed: HTTP ${res.status} ${await res.text()}`);
-              const data = await res.json();
-              for (const item of data.results || []) {
-                tags.push({
-                  name: item.name,
-                  digest: item.digest || item.images?.[0]?.digest || '',
-                  last_updated: item.last_updated || '',
-                });
+          // Confirm private source repo remains private.
+          const srcCheck = await fetch(`https://hub.docker.com/v2/repositories/${username}/patron/`, { headers });
+          if (!srcCheck.ok) throw new Error(`Source repo inspect HTTP ${srcCheck.status}`);
+          const srcInfo = await srcCheck.json();
+          if (srcInfo.is_private !== true) throw new Error('Expected source repo to remain private!');
+          console.log(`Confirmed ${username}/patron remains PRIVATE.`);
+
+          // Create public target repo if missing, or ensure is_private=false if it already exists.
+          const dstCheck = await fetch(`https://hub.docker.com/v2/repositories/${dstRepo}/`, { headers });
+          if (dstCheck.status === 404) {
+            const createRes = await fetch('https://hub.docker.com/v2/repositories/', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                namespace: username,
+                name: dstName,
+                is_private: false,
+                description: 'Patron legal AI workspace server images (public, secret-free builds from elconcept/patron-build)',
+                full_description: 'Public, secret-free Docker images for Patron server mode (backend, frontend, setup, minio). Source and compose.yaml: https://github.com/elconcept/patron-build',
+              }),
+            });
+            if (!createRes.ok) {
+              throw new Error(`Create public repo ${dstRepo} failed: HTTP ${createRes.status} ${(await createRes.text()).slice(0, 300)}`);
+            }
+            console.log(`Created PUBLIC repository ${dstRepo}.`);
+          } else if (dstCheck.ok) {
+            const dstInfo = await dstCheck.json();
+            if (dstInfo.is_private !== false) {
+              const pubRes = await fetch(`https://hub.docker.com/v2/repositories/${dstRepo}/privacy/`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ is_private: false }),
+              });
+              if (!pubRes.ok) {
+                throw new Error(`Set ${dstRepo} public failed: HTTP ${pubRes.status} ${(await pubRes.text()).slice(0, 300)}`);
               }
-              url = data.next;
-            }
-            return tags;
-          }
-
-          const repoRes = await fetch(`https://hub.docker.com/v2/repositories/${repo}/`, { headers });
-          if (!repoRes.ok) throw new Error(`Repo inspect failed: HTTP ${repoRes.status} ${await repoRes.text()}`);
-          const repoInfo = await repoRes.json();
-          console.log(`Repository ${repo}: is_private=${repoInfo.is_private}`);
-
-          const allowNames = new Set([
-            'minio-2025-10-15',
-            keepSetup,
-            'setup-dev',
-            `backend-${keepPatron}`,
-            'backend-dev',
-            'backend-latest',
-            `frontend-${keepPatron}`,
-            'frontend-dev',
-            'frontend-latest',
-          ]);
-
-          const tags = await fetchAllTags();
-          const byName = new Map(tags.map(t => [t.name, t]));
-          console.log(`Found ${tags.length} tags total:`);
-          for (const t of tags) {
-            const mark = allowNames.has(t.name) ? 'KEEP  ' : 'LEGACY';
-            console.log(`  [${mark}] ${t.name} (${t.digest.slice(0, 19)}) ${t.last_updated}`);
-          }
-
-          // Verify moving tags match the verified secret-free digests exactly!
-          const mustMatch = [
-            ['setup-dev', keepSetup],
-            ['backend-dev', `backend-${keepPatron}`],
-            ['backend-latest', `backend-${keepPatron}`],
-            ['frontend-dev', `frontend-${keepPatron}`],
-            ['frontend-latest', `frontend-${keepPatron}`],
-          ];
-          for (const [alias, target] of mustMatch) {
-            const a = byName.get(alias);
-            const b = byName.get(target);
-            if (!b) throw new Error(`Verified target tag missing from Docker Hub: ${target}`);
-            if (a && a.digest !== b.digest) {
-              throw new Error(`Moving tag ${alias} (${a.digest}) does NOT match verified clean tag ${target} (${b.digest})!`);
-            }
-          }
-          if (!byName.has('minio-2025-10-15')) {
-            throw new Error('Expected minio-2025-10-15 tag missing');
-          }
-
-          const legacy = tags.filter(t => !allowNames.has(t.name));
-          console.log(`Legacy tags to remove before making public: ${legacy.length}`);
-
-          if (mode === 'audit') {
-            console.log('Audit complete (dry-run). No tags deleted, visibility unchanged.');
-            process.exit(0);
-          }
-
-          const deleteErrors = [];
-          for (const t of legacy) {
-            const del = await fetch(`https://hub.docker.com/v2/repositories/${repo}/tags/${encodeURIComponent(t.name)}/`, {
-              method: 'DELETE',
-              headers,
-            });
-            if (del.status === 204 || del.status === 200) {
-              console.log(`Deleted legacy tag: ${t.name}`);
+              console.log(`Switched existing ${dstRepo} to PUBLIC.`);
             } else {
-              const msg = `HTTP ${del.status} deleting ${t.name}: ${(await del.text()).slice(0, 200)}`;
-              console.error(msg);
-              deleteErrors.push(msg);
-              if (del.status === 401 || del.status === 403) break;
+              console.log(`Repository ${dstRepo} already exists and is PUBLIC.`);
             }
+          } else {
+            throw new Error(`Inspect ${dstRepo} failed: HTTP ${dstCheck.status}`);
           }
-          if (deleteErrors.length > 0) {
-            throw new Error(`Refusing to make ${repo} public because legacy tags could not be deleted: ${deleteErrors[0]}`);
-          }
-
-          const remaining = await fetchAllTags();
-          const unexpected = remaining.filter(t => !allowNames.has(t.name));
-          if (unexpected.length > 0) {
-            throw new Error(`Unexpected legacy tags still present: ${unexpected.map(t => t.name).join(', ')}`);
-          }
-          console.log(`Verified all ${remaining.length} remaining tags are in the clean secret-free allowlist.`);
-
-          // Switch visibility to public (Docker Hub v2 privacy endpoint, with PATCH fallback).
-          let pubRes = await fetch(`https://hub.docker.com/v2/repositories/${repo}/privacy/`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({ is_private: false }),
-          });
-          if (!pubRes.ok) {
-            const t1 = await pubRes.text();
-            console.log(`POST /privacy/ returned HTTP ${pubRes.status}: ${t1.slice(0, 200)}; trying PATCH repository...`);
-            pubRes = await fetch(`https://hub.docker.com/v2/repositories/${repo}/`, {
-              method: 'PATCH',
-              headers,
-              body: JSON.stringify({ is_private: false }),
-            });
-            if (!pubRes.ok) {
-              throw new Error(`Failed to set ${repo} public: HTTP ${pubRes.status} ${(await pubRes.text()).slice(0, 200)}`);
-            }
-          }
-
-          // Confirm unauthenticated public read succeeds!
-          const anonRes = await fetch(`https://hub.docker.com/v2/repositories/${repo}/`);
-          if (!anonRes.ok) {
-            throw new Error(`Unauthenticated verification failed: HTTP ${anonRes.status}`);
-          }
-          const anonInfo = await anonRes.json();
-          if (anonInfo.is_private !== false) {
-            throw new Error(`Expected is_private=false after switch, got ${anonInfo.is_private}`);
-          }
-          console.log(`SUCCESS: ${repo} is now PUBLIC and verified anonymously with only ${remaining.length} clean tags.`);
           JS
+
+          # 3. Copy ONLY the 4 verified clean images to the public repository (preserving exact layers/digests).
+          for mapping in \
+            "$SRC_REPO:minio-2025-10-15=$DST_REPO:minio-2025-10-15" \
+            "$SRC_REPO:$SETUP_TAG=$DST_REPO:$SETUP_TAG" \
+            "$SRC_REPO:$SETUP_TAG=$DST_REPO:setup-dev" \
+            "$SRC_REPO:backend-$PATRON_TAG=$DST_REPO:backend-$PATRON_TAG" \
+            "$SRC_REPO:backend-$PATRON_TAG=$DST_REPO:backend-dev" \
+            "$SRC_REPO:backend-$PATRON_TAG=$DST_REPO:backend-latest" \
+            "$SRC_REPO:frontend-$PATRON_TAG=$DST_REPO:frontend-$PATRON_TAG" \
+            "$SRC_REPO:frontend-$PATRON_TAG=$DST_REPO:frontend-dev" \
+            "$SRC_REPO:frontend-$PATRON_TAG=$DST_REPO:frontend-latest"; do
+            src="${mapping%%=*}"
+            dst="${mapping#*=}"
+            docker buildx imagetools create --prefer-index=false --tag "$dst" "$src"
+            echo "Published $dst"
+          done
+
+          # 4. Log out completely and verify 100% ANONYMOUS visibility & manifest inspection!
+          docker logout
+          node --input-type=module <<'JS'
+          const username = process.env.DOCKERHUB_USERNAME;
+          const dstName = process.env.PUBLIC_REPO_NAME;
+          const pub = await fetch(`https://hub.docker.com/v2/repositories/${username}/${dstName}/`);
+          if (!pub.ok) throw new Error(`Anonymous GET ${username}/${dstName} failed: HTTP ${pub.status}`);
+          const pubData = await pub.json();
+          if (pubData.is_private !== false) throw new Error(`Expected is_private=false, got ${pubData.is_private}`);
+
+          const priv = await fetch(`https://hub.docker.com/v2/repositories/${username}/patron/`);
+          if (priv.status === 200) throw new Error(`SECURITY ERROR: ${username}/patron became publicly readable!`);
+          console.log(`Anonymous check OK: ${username}/${dstName} is PUBLIC (HTTP 200), ${username}/patron is PRIVATE (HTTP ${priv.status}).`);
+          JS
+
+          for tag in \
+            "minio-2025-10-15" \
+            "$SETUP_TAG" \
+            "setup-dev" \
+            "backend-$PATRON_TAG" \
+            "backend-dev" \
+            "backend-latest" \
+            "frontend-$PATRON_TAG" \
+            "frontend-dev" \
+            "frontend-latest"; do
+            digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$DST_REPO:$tag")
+            echo "Anonymous inspect OK: $DST_REPO:$tag -> $digest"
+          done
