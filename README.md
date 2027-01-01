@@ -20,8 +20,8 @@ Cała trwałość stosu (baza, pliki MinIO, Supabase, konfiguracja konektorów i
 #   - PATRON_DATA_DIR    (bazowy katalog na hoście dla wszystkich bind mountów i models.toml, np. /srv/patron)
 # Brama patron-web publikuje port bezpośrednio na hoście (${PATRON_BIND_ADDR:-0.0.0.0}:${PATRON_PORT:-28471}:8080).
 x-setup: &setup ${PATRON_SETUP_IMAGE:-concept5400/patron:setup-53155916850-1}
-x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron:backend-sha-481f15d07a920cc222a7403d}
-x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron:frontend-sha-481f15d07a920cc222a7403d}
+x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron:backend-sha-eb57d923e99d81c20e98cb06}
+x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron:frontend-sha-eb57d923e99d81c20e98cb06}
 x-ready: &ready
   interval: 5s
   timeout: 5s
