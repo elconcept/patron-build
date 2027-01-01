@@ -62,6 +62,7 @@ chmod 0755 /data/runtime \
 # Never overwrite an existing models.toml across restarts or rebuilds.
 if [ ! -e /data/models.toml ]; then
   cp /opt/stack/models.default.toml /data/models.toml
+  chown "$(stat -c '%u:%g' /data)" /data/models.toml 2>/dev/null || true
   chmod 0644 /data/models.toml
 fi
 if [ -d /data/models.toml ]; then
