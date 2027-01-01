@@ -258,7 +258,7 @@ test('checkMcp verifies all 7 bundled connectors and reports Repertorium separat
   });
 
   assert.equal(pipeCalls.length, 1);
-  assert.deepEqual(pipeCalls[0].args, ['exec', '-T', 'backend', 'node', '-', '--report']);
+  assert.deepEqual(pipeCalls[0].args, ['exec', '-T', 'backend', 'sh', '-ec', '. /run/patron/env; exec node - --report']);
   assert.deepEqual(pageCalls, ['http://127.0.0.1:3100/account/connectors']);
   assert.deepEqual(shotCalls, ['connectors']);
   assert.equal(Object.keys(result.bundled).length, 7);

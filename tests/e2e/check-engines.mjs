@@ -114,7 +114,8 @@ export async function checkMcp({ instance, page, origin, shot }) {
   assert.ok(typeof origin === 'string' && origin, 'origin is required');
   assert.ok(typeof shot === 'function', 'shot function is required');
 
-  const rawReport = instance.pipe(readsScript, 'exec', '-T', 'backend', 'node', '-', '--report');
+  const rawReport = instance.pipe(readsScript, 'exec', '-T', 'backend', 'sh', '-ec',
+    '. /run/patron/env; exec node - --report');
   let report;
   try {
     report = JSON.parse(typeof rawReport === 'string' ? rawReport.trim() : String(rawReport).trim());
@@ -129,12 +130,13 @@ export async function checkMcp({ instance, page, origin, shot }) {
   assert.equal(bundledOps.length, 7, 'Expected exactly 7 bundled MCP operations');
 
   const bundledResults = {};
+  const failedOps = [];
   for (const op of bundledOps) {
     assert.ok(Object.hasOwn(report, op), `Missing bundled MCP operation: ${op}`);
     const passed = report[op] === true;
     bundledResults[op] = passed;
     console.log(`${op}: ${passed}`);
-    assert.ok(passed, `Bundled MCP connector read failed: ${op}`);
+    if (!passed) failedOps.push(op);
   }
 
   const repertoriumOp = 'repertorium__search_law';
@@ -143,6 +145,10 @@ export async function checkMcp({ instance, page, origin, shot }) {
 
   await page.goto(origin + '/account/connectors');
   await shot('connectors');
+
+  if (failedOps.length) {
+    throw new Error(`Bundled MCP connector read failed: ${failedOps.join(', ')}`);
+  }
 
   return {
     bundled: bundledResults,

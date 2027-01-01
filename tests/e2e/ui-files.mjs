@@ -72,7 +72,7 @@ export async function uploadPdf({ page, origin, item, pdf, shot }) {
   await page.getByText(doc.filename || filename, { exact: true }).first().click();
   const previewModal = page.locator('.fixed.inset-0').filter({ hasText: doc.filename || filename }).first();
   await previewModal.waitFor({ state: 'visible' });
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(2500);
 
   await shot('preview');
 

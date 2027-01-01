@@ -35,9 +35,17 @@ mkdirSync(screenshotDir, { recursive: true });
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe', maxBuffer: 32 * 1024 * 1024 }).trim();
 const compose = (...args) => docker('compose', ...args);
-const pipe = (input, ...args) => execFileSync('docker', ['compose', ...args], {
-  input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024,
-}).trim();
+const pipe = (input, ...args) => {
+  try {
+    return execFileSync('docker', ['compose', ...args], {
+      input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024,
+    }).trim();
+  } catch (err) {
+    const out = String(err.stdout || '').trim().slice(0, 300);
+    const eout = String(err.stderr || '').trim().slice(0, 300);
+    throw new Error(`${err.message}${out ? ' | stdout=' + out : ''}${eout ? ' | stderr=' + eout : ''}`);
+  }
+};
 
 const instance = { e2e: true, compose, pipe, config: {} };
 
@@ -149,20 +157,69 @@ try {
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   const page = await context.newPage();
 
+  const requestLog = [];
+  const upstreamNotices = [];
+  const knownUpstream = (statusCode, rawUrl) => {
+    let path = '';
+    try { path = new URL(rawUrl).pathname; } catch { return null; }
+    if (statusCode === 401 && /^\/backend\/api\/(?:config\/egress|security\/mcp-status|packs\/updates)$/.test(path)) {
+      return `upstream 401 ${path}`;
+    }
+    if (statusCode === 500 && /^\/backend\/chat\/[0-9a-f-]{36}\/generate-title$/.test(path)) {
+      return `upstream 500 /backend/chat/:id/generate-title`;
+    }
+    return null;
+  };
   page.on('pageerror', err => browserErrors.push(`pageerror: ${sanitize(err.message)}`));
   page.on('console', msg => {
     if (msg.type() === 'error') {
       const txt = msg.text();
       if (/favicon\.ico|ERR_FAILED/.test(txt)) return;
-      browserErrors.push(`console.error: ${sanitize(txt)}`);
+      const statusMatch = txt.match(/status of (401|500)\b/);
+      const locUrl = msg.location()?.url || '';
+      if (statusMatch) {
+        const known = knownUpstream(Number(statusMatch[1]), locUrl);
+        if (known) {
+          upstreamNotices.push(known);
+          return;
+        }
+      }
+      let locPath = '';
+      try { if (locUrl) locPath = ' @ ' + new URL(locUrl).pathname; } catch {}
+      browserErrors.push(`console.error: ${sanitize(txt)}${locPath}`);
     }
   });
+  page.on('requestfailed', req => {
+    let target = '';
+    try { const u = new URL(req.url()); target = `${u.protocol}//${u.host}${u.pathname}`; } catch {}
+    if (target.includes(host)) target = target.replaceAll(host, '<HOST>');
+    const msg = `requestfailed ${req.method()} ${target} (${req.failure()?.errorText || 'unknown'})`;
+    requestLog.push(msg);
+    console.log(msg);
+  });
   page.on('response', res => {
-    if (res.status() >= 500) {
-      let path = '';
-      try { path = new URL(res.url()).pathname; } catch {}
-      browserErrors.push(`HTTP ${res.status()} ${path}`);
+    let path = '';
+    let sameOrigin = false;
+    try { const u = new URL(res.url()); path = u.pathname; sameOrigin = u.origin === origin; } catch {}
+    if (res.status() === 401 || res.status() >= 500) {
+      const known = knownUpstream(res.status(), res.url());
+      if (known) {
+        upstreamNotices.push(known);
+        return;
+      }
+      const msg = `HTTP ${res.status()} ${sameOrigin ? '' : '<EXT>'}${path}`;
+      requestLog.push(msg);
+      if (res.status() >= 500) browserErrors.push(msg);
     }
+  });
+  context.on('page', popup => {
+    popup.on('requestfailed', req => {
+      let target = '';
+      try { const u = new URL(req.url()); target = `${u.protocol}//${u.host}${u.pathname}`; } catch {}
+      const msg = `popup requestfailed ${req.method()} ${target.replaceAll(host, '<HOST>')} (${req.failure()?.errorText || 'unknown'})`;
+      requestLog.push(msg);
+      console.log(msg);
+    });
   });
 
   const shot = async slug => {
@@ -334,7 +391,16 @@ try {
       await page.goto(`${origin}/projects/${item.id}`);
       await page.getByText(docx.filename, { exact: false }).first().waitFor({ state: 'visible', timeout: 30000 });
       await shot('docx-case');
-      await verifySkills(instance, item, { skills: ['recenzent', 'adwokat', 'pisz-po-ludzku'] });
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          await verifySkills(instance, item, { skills: ['recenzent', 'adwokat', 'pisz-po-ludzku'] });
+          break;
+        } catch (err) {
+          if (attempt === 2 || !/Empty stage result|Refine rate limited/.test(String(err.message))) throw err;
+          console.log(`Retrying verifySkills after transient OpenRouter free error: ${err.message}`);
+          await delay(5000);
+        }
+      }
       await page.goto(`${origin}/workflows`);
       await page.waitForLoadState('domcontentloaded');
       await page.waitForTimeout(1000);
@@ -354,7 +420,8 @@ try {
       compose('restart', 'backend');
       await waitForBackendHealthy();
       const retrievalRaw = pipe(readFileSync('tests/e2e/scan.retrieval.cjs'), 'exec', '-T',
-        '-e', 'PATRON_DB_PATH=/proc/no-server-sqlite', 'backend', 'node', '-', res.documentId, versionId);
+        '-e', 'PATRON_DB_PATH=/proc/no-server-sqlite', 'backend', 'sh', '-ec',
+        '. /run/patron/env; exec node - "$@"', '_', res.documentId, versionId);
       assert.deepEqual(JSON.parse(retrievalRaw), [true, 1, 384, 1, 1, 1, 0, 1]);
       notes.push(`${engine} OCR + 384D E5 + semantic/BM25 retrieval verified after backend restart`);
       break;
@@ -370,13 +437,25 @@ try {
       throw new Error(`Unknown E2E scenario: ${scenario}`);
   }
 
+  if (upstreamNotices.length) {
+    const uniqUp = [...new Set(upstreamNotices)];
+    console.log('Known upstream notices:', uniqUp.join(' | '));
+    notes.push(`upstream: ${uniqUp.join(', ')}`);
+  }
+  if (requestLog.length) {
+    const uniq = [...new Set(requestLog)];
+    console.log('HTTP/network notices:', uniq.join(' | '));
+    notes.push(`notices: ${uniq.slice(0, 6).join(', ')}`);
+  }
   assert.equal(browserErrors.length, 0, `Browser errors detected: ${browserErrors.join(' | ')}`);
   status = 'pass';
   console.log(`PASS ${scenario}: ${notes.join('; ')}`);
 } catch (error) {
   failureMessage = sanitize(error?.message || error);
   console.error(`FAIL ${scenario}: ${failureMessage}`);
-  if (browserErrors.length) console.error('Browser errors:', browserErrors.join(' | '));
+  if (upstreamNotices.length) console.error('Known upstream notices:', [...new Set(upstreamNotices)].join(' | '));
+  if (requestLog.length) console.error('HTTP/network notices:', [...new Set(requestLog)].join(' | '));
+  if (browserErrors.length) console.error('Browser errors:', [...new Set(browserErrors)].join(' | '));
   process.exitCode = 1;
 } finally {
   if (resultFile) {

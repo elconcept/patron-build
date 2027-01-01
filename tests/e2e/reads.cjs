@@ -78,7 +78,10 @@ async function probe(mcp, targetOperations = operations) {
       const result = await mcp.runMcpTool(name,args);
       verifyRead(name,result);
       status[name] = true;
-    } catch { status[name] = false; }
+    } catch (err) {
+      status[name] = false;
+      process.stderr.write(`${name} error: ${err?.name || 'Error'}: ${String(err?.message || '').slice(0, 120)}\n`);
+    }
   }
   return status;
 }
