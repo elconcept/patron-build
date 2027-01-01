@@ -1,12 +1,13 @@
 ---
 id: PB-079
 title: Portainer — jeden Compose z Patronem, całym Supabase i MinIO
-status: In Progress
+status: Do odbioru Tomka
 assignee: []
 created_date: '2027-01-01T06:56:12Z'
-updated_date: '2027-01-01T08:38:13Z'
+updated_date: '2027-01-01T09:02:56Z'
 field_updated_at:
-  content: '2027-01-01T08:38:13.579Z'
+  content: '2027-01-01T09:02:56.195Z'
+  status: '2027-01-01T09:02:56.195Z'
 labels:
   - portainer
   - greenfield
@@ -27,6 +28,10 @@ references:
   - https://github.com/elconcept/patron-build/actions/runs/53110226349
   - >-
     https://raw.githubusercontent.com/elconcept/patron-build/cd95e8e154e8ba6590777f418c0afcb86f2c6dff/compose.yaml
+  - https://github.com/elconcept/patron-build/actions/runs/53115054642
+  - https://github.com/elconcept/patron-build/actions/runs/53114591247
+  - >-
+    https://raw.githubusercontent.com/elconcept/patron-build/9b72e96ab7f82ca02245e5be5d650c5f26e6f96b/compose.yaml
 modified_files:
   - .github/workflows/minio.yml
   - runtime/portainer/
@@ -56,6 +61,9 @@ workflow_history:
     checked: {ac: [2]}
   - at: '2027-01-01T08:09:41Z'
     checked: {ac: [3, 5], dod: [1]}
+  - at: '2027-01-01T09:02:56Z'
+    from: In Progress
+    status: Do odbioru Tomka
 ---
 
 ## Description
@@ -107,4 +115,6 @@ GitHub Actions 53110538532, commit cd95e8e. Pełny start z samego compose.yaml n
 2027-01-01. Actions 53110538532 zakończone sukcesem na cd95e8e. Na świeżej maszynie z samym YAML wszystkie 15 usług uzyskało healthy, a prepare, bucket i operator zakończyły pracę. Chromium zalogowało się przez Supabase i założyło sprawę. Zapisany przez Patrona PDF został odczytany przez podgląd z MinIO. PostgreSQL zapisał wektor o 384 wymiarach. Po odtworzeniu kontenerów zachowano sesję, sprawę i treść PDF. Widoczne 3 skille i 8 wpisów MCP. eu-sparql zaakceptowany przez API operatora. Repertorium oczekuje na decyzję operatora. Bez zmian w linkach pobrania MinIO. Próba przycisku Pobierz po wdrożeniu w PB-080. Nie wykonywano wdrożenia w homelabie.
 
 2027-01-01. Niezależny przegląd po starcie na cd95e8e. Potwierdzono widoczność hosta w logu Actions i ponowną próbę zakładania konta po zmianie hasła. W realizacji są maskowanie adresów, dedykowane nazwy DNS bramy, jednokrotna inicjalizacja operatora i osobna wersja pakietu dla każdego przebiegu. Studio działa jako UID 0, więc nie odtworzono błędu dostępu. Sprawdzę czytelność wejść Edge Functions jako nieuprzywilejowany użytkownik. Bez zmian Patrona, MinIO i zatwierdzeń MCP.
+
+2027-01-01. Niezależny odbiór Gemini po poprawkach, wszystkie pięć punktów zamknięte. Actions 53115054642 na 9b72e96 uruchomił 15 usług i 3 etapy inicjalizacji. Kolizja nazw na sieci tunelu i zmiana zmiennej hasła po utworzeniu konta nie zakłóciły logowania. W logach nowych przebiegów brak domeny. Praktyczne wdrożenie i PB-080 pozostają oddzielne.
 <!-- SECTION:NOTES:END -->

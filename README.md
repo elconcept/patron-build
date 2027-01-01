@@ -1,6 +1,6 @@
 # Patron w Portainerze
 
-[**Skopiuj compose.yaml**](https://raw.githubusercontent.com/elconcept/patron-build/main/compose.yaml) · [Podgląd pliku](compose.yaml) · [Wynik uruchomienia od zera](https://github.com/elconcept/patron-build/actions/runs/53110538532)
+[**Skopiuj compose.yaml**](https://raw.githubusercontent.com/elconcept/patron-build/main/compose.yaml) · [Podgląd pliku](compose.yaml) · [Wynik uruchomienia od zera](https://github.com/elconcept/patron-build/actions/runs/53115054642)
 
 Jeden stos uruchamia serwerowego [Patrona](https://github.com/matematicsolutions/patron),
 pełny domyślny zestaw Supabase i MinIO. Przy pierwszym starcie sam tworzy bazę,
@@ -57,7 +57,7 @@ w Portainerze nie resetuje hasła istniejącego konta.
 
 ## Sprawdzone działanie
 
-W [próbie na świeżym runnerze](https://github.com/elconcept/patron-build/actions/runs/53110538532)
+W [próbie na świeżym runnerze](https://github.com/elconcept/patron-build/actions/runs/53115054642)
 uruchomiło się 15 stałych usług. Operator zalogował się w Chromium i założył sprawę.
 Patron zapisał PDF w MinIO i wektor dokumentu w PostgreSQL. Po odtworzeniu
 kontenerów działały sesja, odczyt sprawy i podgląd tego samego PDF.

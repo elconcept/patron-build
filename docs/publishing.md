@@ -9,8 +9,8 @@ Możesz też wybrać **Run workflow** na gałęzi `main`.
 | `DOCKERHUB_USERNAME` | Variable | Właściciel prywatnego repozytorium `patron` |
 | `DOCKERHUB_TOKEN` | Secret | Dostęp do pobierania i wysyłania obrazów |
 | `PUBLISH_IMAGES` | Variable | `true` włącza publikację |
-| `NEXT_PUBLIC_API_BASE_URL` | Variable | Adres API Patrona widoczny dla przeglądarki |
-| `NEXT_PUBLIC_SUPABASE_URL` | Variable | Adres Supabase widoczny dla przeglądarki |
+| `NEXT_PUBLIC_API_BASE_URL` | Secret | Adres API Patrona widoczny dla przeglądarki |
+| `NEXT_PUBLIC_SUPABASE_URL` | Secret | Adres Supabase widoczny dla przeglądarki |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` | Secret | Klucz publikowalny `sb_publishable_…` dla frontendu i bramy Supabase |
 
 Next.js wbudowuje wszystkie trzy wartości `NEXT_PUBLIC_*` w kod przeglądarki.

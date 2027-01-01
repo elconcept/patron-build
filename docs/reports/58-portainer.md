@@ -1,12 +1,12 @@
 # 58 · Patron z jednego pliku Compose
 
-1 stycznia 2027 · PB-079, PB-080 · [sprawdzony plik YAML](https://raw.githubusercontent.com/elconcept/patron-build/cd95e8e154e8ba6590777f418c0afcb86f2c6dff/compose.yaml)
+1 stycznia 2027 · PB-079, PB-080 · [sprawdzony plik YAML](https://raw.githubusercontent.com/elconcept/patron-build/9b72e96ab7f82ca02245e5be5d650c5f26e6f96b/compose.yaml)
 
 ## Wynik
 
-[GitHub Actions 53110538532](https://github.com/elconcept/patron-build/actions/runs/53110538532)
-uruchomił [wydanie cd95e8e](https://github.com/elconcept/patron-build/commit/cd95e8e154e8ba6590777f418c0afcb86f2c6dff)
-od zera w 3 min 55 s łącznie z pobraniem obrazów, sprawdzeniem i odtworzeniem
+[GitHub Actions 53115054642](https://github.com/elconcept/patron-build/actions/runs/53115054642)
+uruchomił [wydanie 9b72e96](https://github.com/elconcept/patron-build/commit/9b72e96ab7f82ca02245e5be5d650c5f26e6f96b)
+od zera w 3 min 53 s łącznie z pobraniem obrazów, sprawdzeniem i odtworzeniem
 kontenerów. W katalogu stosu znajdował się wyłącznie `compose.yaml`.
 Runner utworzył sieć symulującą istniejącą sieć tunelu. Brak było wcześniejszej
 bazy, danych i skryptów na hoście. Użyto konta i dokumentu syntetycznego.
@@ -35,6 +35,17 @@ Supavisor nie mógł ustawić limitu otwartych plików. Compose przydziela teraz
 `anon` generowany przy pierwszym uruchomieniu. Lokalnie przeszło 18 prób
 konfiguracji i konektorów. Brak hasła operatora zatrzymuje interpolację YAML.
 
+## Niezależny przegląd
+
+Wersja po przeglądzie używa osobnych aliasów DNS na sieci stosu. W próbie
+drugi kontener na sieci tunelu miał te same ogólne nazwy usług. Po zmianie
+wartości hasła startowego i odtworzeniu kontenerów Supabase nadal przyjmowało
+dotychczasowe hasło operatora. Pakiet inicjalizacji ma własny tag na przebieg
+i próbę. Odczyt plików funkcji sprawdzono jako użytkownik bez uprawnień root.
+Adresy instalacji w nowych przebiegach przekazano przez sekrety Actions.
+Niezależna kontrola potwierdziła pięć poprawek. Przy aktualizacji Supabase
+należy zachować dostęp do katalogów dostarczonych funkcji.
+
 ## Obrazy w Docker Hub
 
 | Obraz | Przebieg publikacji | Digest |
@@ -42,7 +53,7 @@ konfiguracji i konektorów. Brak hasła operatora zatrzymuje interpolację YAML.
 | Backend | [53101339134](https://github.com/elconcept/patron-build/actions/runs/53101339134) | `sha256:ee6083784531f05bde341748dbd3d4287562da4a0dbaa9ae639bba9b7e8a3e3a` |
 | Frontend | [53101339134](https://github.com/elconcept/patron-build/actions/runs/53101339134) | `sha256:5b223babad8585d6b6572be0490cb79d7f15d094921da85d7b6fad45bc202d08` |
 | MinIO | [53102598961](https://github.com/elconcept/patron-build/actions/runs/53102598961) | `sha256:af3ff6ba4ff65484901106b3610d55dc31b76ecf305b42c16b1d008af3ee533c` |
-| Inicjalizacja | [53110226349](https://github.com/elconcept/patron-build/actions/runs/53110226349) | `sha256:d92c9c168243283b83ff0483d29acc79401c7370098a06da67d8c4e05bda51ec` |
+| Inicjalizacja | [53114591247](https://github.com/elconcept/patron-build/actions/runs/53114591247) | `sha256:170bede054e692f0fb50748300f0105fb9b75c82db92ed4af3fcfca09e808341` |
 
 ## Pozostałe próby
 
