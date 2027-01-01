@@ -206,6 +206,8 @@ jobs:
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
           docker compose --parallel 4 pull --quiet prepare minio backend frontend
           docker logout
+          # docker save strips RepoDigests for digest-pinned images on classic storage; pull tiny nginx anonymously.
+          docker compose pull --quiet patron-web
       - name: Start fresh greenfield stack
         run: |
           cd "$RUNNER_TEMP/stack"
@@ -341,10 +343,12 @@ jobs:
 
           writeFileSync(join(outDir, 'README.md'), lines.join('\n') + '\n');
           JS
-          git add docs/e2e
-          if ! git diff --cached --quiet; then
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m "Update E2E screenshots and report [skip ci]" -- docs/e2e
-            git pull --rebase origin main
-            git push origin HEAD:main
+          if [ -d docs/e2e ]; then
+            git add docs/e2e
+            if ! git diff --cached --quiet; then
+              git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -m "Update E2E screenshots and report [skip ci]" -- docs/e2e
+              git pull --rebase origin main
+              git push origin HEAD:main
+            fi
           fi
