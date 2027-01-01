@@ -243,6 +243,10 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/stack"
           docker compose --env-file "$E2E_ENV_FILE" ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}'
+          for svc in $(docker compose --env-file "$E2E_ENV_FILE" ps -a --format json | jq -r 'select(.Health == "unhealthy" or .State == "restarting" or (.State == "exited" and .ExitCode != 0)) | .Service'); do
+            echo "=== Logs for failing service: $svc ==="
+            docker compose --env-file "$E2E_ENV_FILE" logs --tail=30 "$svc" || true
+          done
       - name: Upload screenshots and scenario result
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

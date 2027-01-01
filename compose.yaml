@@ -47,12 +47,20 @@ services:
     depends_on: *prepared
     volumes:
       - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/db-data:/var/lib/postgresql/data
-      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/db-config:/etc/postgresql-custom
+      - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/supabase/db-config:/opt/patron-pg-custom
       - ${PATRON_DATA_DIR:?Set PATRON_DATA_DIR (e.g. /srv/patron)}/runtime/db:/opt/patron:ro
     entrypoint: [/bin/sh, -ec]
     command:
       - |
         . /opt/patron/env
+        if [ ! -L /etc/postgresql-custom ]; then
+          if [ -z "$$(ls -A /opt/patron-pg-custom 2>/dev/null)" ]; then
+            cp -a /etc/postgresql-custom/. /opt/patron-pg-custom/
+          fi
+          chown -R postgres:postgres /opt/patron-pg-custom
+          rm -rf /etc/postgresql-custom
+          ln -s /opt/patron-pg-custom /etc/postgresql-custom
+        fi
         if [ ! -e "$$PGDATA/PG_VERSION" ]; then
           cd /docker-entrypoint-initdb.d
           cp /opt/patron/webhooks.sql init-scripts/98-webhooks.sql
