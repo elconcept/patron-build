@@ -4,9 +4,9 @@ title: Równoległe automaty E2E i zrzuty z Patrona w repo
 status: In Progress
 assignee: []
 created_date: '2027-01-01T09:02:56Z'
-updated_date: '2027-01-01T12:56:38Z'
+updated_date: '2027-01-01T13:17:30Z'
 field_updated_at:
-  content: '2027-01-01T12:56:38.619Z'
+  content: '2027-01-01T13:17:30.491Z'
 labels: []
 milestone: m-6
 dependencies: []
@@ -17,6 +17,8 @@ workflow_history:
     status: In Progress
   - at: '2027-01-01T12:56:38Z'
     checked: {ac: [2, 4]}
+  - at: '2027-01-01T13:17:30Z'
+    checked: {ac: [1]}
 ---
 
 ## Description
@@ -27,7 +29,7 @@ Zlecenie właściciela 2027-01-01. Wprowadzać kolejne automaty pojedynczo, uruc
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Formularz logowania, tworzenie i usuwanie sprawy, upload, przeglądanie, pobieranie i usuwanie PDF, stan przeglądarki.
+- [x] #1 Formularz logowania, tworzenie i usuwanie sprawy, upload, przeglądanie, pobieranie i usuwanie PDF, stan przeglądarki.
 - [x] #2 Realne inferencje openrouter/free z kluczem Actions w czacie głównym i widoku akt, utworzenie i doskonalenie DOCX oraz skille.
 - [ ] #3 Rzeczywiste próby 7 zbundlowanych MCP, Azure Document Intelligence, Tesseract i E5 z indeksem i wyszukiwaniem.
 - [x] #4 Zrzuty z Chromium i wyniki poszczególnych prób trafiają do repo bez haseł, danych prywatnych i surowych logów.
@@ -43,4 +45,6 @@ Rozdzielić próby z jednego punktu startu na niezależne joby. Uruchamiać rów
 
 <!-- SECTION:NOTES:BEGIN -->
 2027-01-01: Run 53137050847 zaliczył 7/9 równoległych VM (PASS: bootstrap-auth, case-files, chat-main, chat-case, docx-skills, ocr-azure-embed, ocr-tesseract-embed) oraz zapisał zrzuty i raport w docs/e2e/README.md. AC #1 (pdf-download) i AC #3 (mcp-tools z Repertorium i pełną diagnostyką) czekają na weryfikację po wdrożeniu STATUS-AUTH, MINIO-DOWNLOAD-PROXY i REPERTORIUM.
+
+2027-01-01: Run 53141978403 zaliczył 8/9 równoległych VM (PASS: bootstrap-auth z paskiem perymetru i zero 401, case-files, pdf-download z 403 negatywnymi, chat-main, chat-case, docx-skills, ocr-azure-embed, ocr-tesseract-embed z fallbackiem Azure->Tesseract). W mcp-tools 7/8 żywych odczytów PASS (w tym repertorium__search_law=true), jedynie zewnętrzne CBOSA (orzeczenia.nsa.gov.pl) zerwało połączenie TLS z IP runnera Azure.
 <!-- SECTION:NOTES:END -->
