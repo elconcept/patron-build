@@ -4,9 +4,9 @@ title: Portainer — jeden Compose z Patronem, całym Supabase i MinIO
 status: In Progress
 assignee: []
 created_date: '2027-01-01T06:56:12Z'
-updated_date: '2027-01-01T07:27:46Z'
+updated_date: '2027-01-01T08:01:54Z'
 field_updated_at:
-  content: '2027-01-01T07:27:46.296Z'
+  content: '2027-01-01T08:01:54.890Z'
 labels:
   - portainer
   - greenfield
@@ -21,6 +21,8 @@ references:
   - >-
     https://github.com/matematicsolutions/patron/blob/85165264719ec9ba2d8bba3246323671fa19810b/deploy/README.md
   - https://github.com/elconcept/patron-build/actions/runs/53098159853
+  - https://github.com/elconcept/patron-build/actions/runs/53107890124
+  - https://github.com/elconcept/patron-build/actions/runs/53109114026
 modified_files:
   - .github/workflows/minio.yml
   - runtime/portainer/
@@ -33,6 +35,7 @@ modified_files:
   - README.md
   - docs/runtime.md
   - docs/publishing.md
+  - .github/workflows/setup.yml
 priority: high
 ordinal: 79000
 workflow_history:
@@ -79,4 +82,8 @@ Wydanie dla Docker Standalone. Tomek wkleja jeden plik do Stacks → Web editor 
 2027-01-01. Badam i pakuję pełny domyślny zestaw Supabase z rewizji a9995334. Zawiera Studio, Envoy, Auth, REST, Realtime, Storage, imgproxy, Meta, Edge Functions, PostgreSQL oraz Supavisor. Osobno Patron backend, frontend i MinIO. Poprzedni YAML w katalogu bez plików nie przechodził nawet interpolacji ANON_KEY. Obrazy i źródła Patrona pozostają bez zmian. Następny krok to próba bez istniejącej bazy na runnerze Actions.
 
 2027-01-01. Zachowujemy adres MinIO z instrukcji Patrona i nie wprowadzamy zmian w podpisanych URL. Operację Pobierz PDF ze sprawy w przeglądarce po wdrożeniu zapisano osobno w PB-080. W Actions nadal sprawdzamy zapis przez API, odczyt dokumentu, podgląd i trwałość po restarcie.
+
+Obraz inicjalizacji z oficjalnymi skryptami i plikami Supabase jest w rejestrze (53107890124). Jeden YAML jest na main od 6003294 i ma 18 usług, w tym 3 jednorazowe. Nie wymaga plików z hosta, budowania obrazów ani udostępniania portów hosta. Trwa próba na świeżym runnerze GitHub Actions (53109114026).
+
+Pierwsza próba 53109114026 postawiła od zera PostgreSQL, schemat, Auth, konto, bucket, MinIO, backend, frontend i bramę. 13 z 15 stałych usług zdrowych. Supavisor wymaga limitu nofile 100000 zgodnego z obrazem, Realtime potrzebuje klucza anon w sondzie. Przygotowano poprawki. Pobieranie linków MinIO bez zmian.
 <!-- SECTION:NOTES:END -->

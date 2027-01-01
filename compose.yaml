@@ -1,7 +1,7 @@
 # Patron · Portainer / Docker Standalone · Linux amd64
 # Set PATRON_ADMIN_PASSWORD in the stack environment. Login defaults to admin@patron.local.
 # Only patron-web joins the tunnel network. All other services and data stay on this stack.
-x-setup: &setup concept5400/patron:setup-8516526-1
+x-setup: &setup concept5400/patron:setup-8516526-2
 x-backend: &backend concept5400/patron:backend-sha-eff251f79814db4586f83bf5
 x-ready: &ready
   interval: 5s
@@ -183,6 +183,8 @@ services:
 
   supavisor:
     image: supabase/supavisor:2.10.6
+    ulimits:
+      nofile: {soft: 100000, hard: 100000}
     restart: unless-stopped
     depends_on: *database
     volumes: [pooler-settings:/run/patron:ro]

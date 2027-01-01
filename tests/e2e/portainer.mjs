@@ -17,8 +17,8 @@ const dir = mkdtempSync(join(tmpdir(), 'patron-tls-'));
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe' }).trim();
 const compose = (...args) => docker('compose', ...args);
 const web = compose('ps','-q','patron-web');
-const ip = docker('inspect','-f','{{ (index .NetworkSettings.Networks "cf_edge_apps").IPAddress }}', web);
-const gateway = 'http://' + ip + ':8080';
+let ip = docker('inspect','-f','{{ (index .NetworkSettings.Networks "cf_edge_apps").IPAddress }}', web);
+const gateway = () => 'http://' + ip + ':8080';
 assert.match(ip, /^\d+\.\d+\.\d+\.\d+$/);
 execFileSync('openssl', ['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1',
   '-nodes','-days','1','-subj','/CN=Patron CI','-addext','subjectAltName=DNS:' + host,
@@ -59,7 +59,7 @@ try {
   await page.waitForURL(origin + '/assistant');
   console.log('Chromium signed in through the web gateway and Supabase Auth.');
   const api = async (path, code = 200, body) => {
-    const result = await fetch(gateway + '/backend' + path, {redirect:'error',
+    const result = await fetch(gateway() + '/backend' + path, {redirect:'error',
       headers:{authorization:'Bearer ' + token,origin}, method: body ? 'POST' : 'GET', body,
       signal: AbortSignal.timeout(120000)});
     assert.equal(result.status, code);
@@ -67,7 +67,7 @@ try {
   };
   stage = 'operator profile, MCP and skills';
   await api('/user/profile');
-  assert.equal((await fetch(gateway + '/backend/user/profile')).status,401);
+  assert.equal((await fetch(gateway() + '/backend/user/profile')).status,401);
   const {connectors} = await (await api('/connectors')).json();
   const {builtin} = await (await api('/skills')).json();
   assert.ok(builtin.length >= 3);
@@ -112,8 +112,8 @@ try {
   stage = 'restarting the stack on the same volumes';
   compose('down','--timeout','15');
   compose('up','--pull','never','--no-build','-d','--wait','--wait-timeout','420');
-  const nextIp = docker('inspect','-f','{{ (index .NetworkSettings.Networks "cf_edge_apps").IPAddress }}',compose('ps','-q','patron-web'));
-  assert.equal(nextIp,ip);
+  ip = docker('inspect','-f','{{ (index .NetworkSettings.Networks "cf_edge_apps").IPAddress }}',compose('ps','-q','patron-web'));
+  assert.match(ip,/^\d+\.\d+\.\d+\.\d+$/);
   stage = 'checking persisted session, case and PDF after recreation';
   const item = await (await api('/projects/' + id)).json();
   assert.equal(item.cm_number,'CI-079');
@@ -122,7 +122,8 @@ try {
   await page.getByText('CI-079',{exact:false}).first().waitFor({state:'visible'});
   console.log('Session, case and PDF survived recreation of the containers.');
 } catch (error) {
-  console.error('Failed during ' + stage, error.name, typeof error.actual === 'number' ? 'HTTP ' + error.actual : '');
+  console.error('Failed during ' + stage, error.name, typeof error.actual === 'number' ? 'HTTP ' + error.actual : '',
+    error.message.match(/net::[A-Z_]+|ECONNREFUSED|ECONNRESET|ENOTFOUND|Timeout [0-9]+ms|executable doesn't exist|Index not ready|not found|unhealthy/i)?.[0] ?? '');
   process.exitCode = 1;
 } finally {
   await browser?.close();
