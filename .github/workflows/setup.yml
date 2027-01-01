@@ -64,7 +64,9 @@ jobs:
         run: |
           outputs=$(docker compose --env-file /dev/null -p test config --no-interpolate --format json |
             jq -r '.services.prepare.volumes[] | if type == "string" then split(":")[1] else .target end | select(startswith("/out/"))')
+          mkdir -p "$RUNNER_TEMP/web-check"
           docker run --rm --network none --tmpfs /tmp --tmpfs /out --tmpfs /state \
+            -v "$RUNNER_TEMP/web-check:/check" \
             -e OUTPUTS="$outputs" -e PATRON_PUBLIC_URL=https://ci.example.invalid --entrypoint sh "$SETUP_IMAGE" -ec '
             command -v openssl
             mc --version
@@ -77,9 +79,15 @@ jobs:
             grep -q "^PATRON_PUBLIC_URL=https://ci.example.invalid$" /state/.env
             grep -q "PATRON_PUBLIC_URL=.https://ci.example.invalid." /out/frontend/env
             grep -q "PATRON_ADMIN_PASSWORD=" /out/account/env
+            grep -q "https://ci.example.invalid/s3/patron/" /out/web/nginx.conf
+            ! grep -q "__PATRON_PUBLIC_URL__" /out/web/nginx.conf
+            cp /out/web/nginx.conf /check/nginx.conf
             su -s /bin/sh node -c "test -r /out/functions-code/main/events/index.ts"
             test -s /out/rest/postgrest.conf
             test -s /out/db/schema.sql'
+          nginx_img=$(docker compose --env-file /dev/null -p test config --no-interpolate --format json | jq -r '.services["patron-web"].image')
+          docker run --rm --network none --tmpfs /tmp -v "$RUNNER_TEMP/web-check/nginx.conf:/etc/nginx/test.conf:ro" \
+            "$nginx_img" nginx -t -c /etc/nginx/test.conf
       - name: Publish the setup image
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

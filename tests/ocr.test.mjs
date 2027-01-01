@@ -48,6 +48,17 @@ test('missing Azure key uses local OCR without any request', async () => {
   assert.equal(fetched, false);
 });
 
+test('Azure network error or unreachable host falls back to local Tesseract OCR', async () => {
+  for (const err of [new TypeError('fetch failed'), Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' })]) {
+    let calls = 0, localCalls = 0;
+    const request = { fetch: async () => { calls += 1; throw err; } };
+    const out = await recognize(file, { env: ENV, request, delay, local: async () => { localCalls += 1; return 'Tekst po fallbacku sieciowym'; } });
+    assert.deepEqual(out, { text: 'Tekst po fallbacku sieciowym', engine: 'tesseract' });
+    assert.equal(calls, 1);
+    assert.equal(localCalls, 1);
+  }
+});
+
 test('Azure 429, failed and empty result fall back to local OCR', async () => {
   for (const mode of ['429', 'failed', 'empty']) {
     let calls = 0, localCalls = 0;

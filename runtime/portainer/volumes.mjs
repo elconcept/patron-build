@@ -50,7 +50,12 @@ cpSync(upstream + 'functions', '/out/functions-code', { recursive: true, force: 
 for (const dir of ['main', 'main/events', 'hello']) {
   chmodSync(join('/out/functions-code', dir), 0o755);
 }
-copy('web', 'nginx.conf', root + '/nginx.conf');
+const nginxConf = readFileSync(root + '/nginx.conf', 'utf8')
+  .replaceAll('__PATRON_PUBLIC_URL__', process.env.SITE_URL);
+if (nginxConf.includes('__PATRON_PUBLIC_URL__')) {
+  throw new Error('Unresolved PATRON_PUBLIC_URL placeholder in nginx.conf');
+}
+write('web', 'nginx.conf', nginxConf);
 copy('account', 'connectors.mjs', root + '/connectors.mjs');
 copy('account', 'account.mjs', root + '/account.mjs');
 copy('account', 'configure.sh', root + '/configure.sh');

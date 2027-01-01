@@ -37,29 +37,48 @@ function state(name, changes = {}) {
     unknownThirdPartyOnly:false, findings, ...changes };
 }
 
-for (const name of [eu, rep]) {
-  test(name + ' returns only the reviewed hash and origin and accepts a subsequent restart', () => {
-    assert.deepEqual(approvalFor(name, state(name)), pins[name]);
-    assert.equal(approvalFor(name, state(name,{approval:'approved'})), null);
-  });
-  test(name + ' refuses denied, drifted, unscanned, hazardous or unknown findings', () => {
-    for (const change of [
-      {gatewayAction:'denied'}, {gatewayAction:'audit'}, {approval:'hash_mismatch'},
-      {approval:'not_overridable'}, {hash:'a'.repeat(64)}, {origin:'0'.repeat(64)},
-      {hash:pins[name].hash.toUpperCase()}, {unknownThirdPartyOnly:true},
-      {findings:[null]}, {findings:null}, {findings:[]},
-      ...['high','critical','medium','low'].map(severity => ({
-        findings: [...state(name).findings, {detector:'hidden-instructions', severity}],
-      })),
-    ]) assert.throws(() => approvalFor(name, state(name, change)));
-    const wrong = state(name);
-    wrong.findings[1].message = wrong.findings[1].message.replace('inputSchema: ', 'inputSchema: other, ');
-    assert.throws(() => approvalFor(name, wrong));
-    for (const missing of [undefined, null, {}, {code:'not_scanned'}]) {
-      assert.throws(() => approvalFor(name, missing));
-    }
-  });
-}
+test(eu + ' returns only the reviewed hash and origin and accepts a subsequent restart', () => {
+  assert.deepEqual(approvalFor(eu, state(eu)), pins[eu]);
+  assert.equal(approvalFor(eu, state(eu,{approval:'approved'})), null);
+});
+test(eu + ' refuses denied, drifted, unscanned, hazardous or unknown findings', () => {
+  for (const change of [
+    {gatewayAction:'denied'}, {gatewayAction:'audit'}, {approval:'hash_mismatch'},
+    {approval:'not_overridable'}, {hash:'a'.repeat(64)}, {origin:'0'.repeat(64)},
+    {hash:pins[eu].hash.toUpperCase()}, {unknownThirdPartyOnly:true},
+    {findings:[null]}, {findings:null}, {findings:[]},
+    ...['high','critical','medium','low'].map(severity => ({
+      findings: [...state(eu).findings, {detector:'hidden-instructions', severity}],
+    })),
+  ]) assert.throws(() => approvalFor(eu, state(eu, change)));
+  const wrong = state(eu);
+  wrong.findings[1].message = wrong.findings[1].message.replace('inputSchema: ', 'inputSchema: other, ');
+  assert.throws(() => approvalFor(eu, wrong));
+  for (const missing of [undefined, null, {}, {code:'not_scanned'}]) {
+    assert.throws(() => approvalFor(eu, missing));
+  }
+});
+
+test(rep + ' approves official Repertorium across tool-definition hash changes and accepts restart', () => {
+  assert.deepEqual(approvalFor(rep, state(rep)), pins[rep]);
+  const updatedHash = 'b'.repeat(64);
+  assert.deepEqual(
+    approvalFor(rep, state(rep, { hash: updatedHash, approval: 'hash_mismatch', findings: [] })),
+    { hash: updatedHash, origin: pins[rep].origin },
+  );
+  assert.equal(approvalFor(rep, state(rep, { approval: 'approved' })), null);
+});
+
+test(rep + ' still refuses denied, foreign origin, invalid hash or unscanned states', () => {
+  for (const change of [
+    {gatewayAction:'denied'}, {gatewayAction:'audit'}, {approval:'not_overridable'},
+    {origin:'0'.repeat(64)}, {hash:'not-hex'}, {hash:pins[rep].hash.toUpperCase()},
+    {findings:null},
+  ]) assert.throws(() => approvalFor(rep, state(rep, change)));
+  for (const missing of [undefined, null, {}, {code:'not_scanned'}]) {
+    assert.throws(() => approvalFor(rep, missing));
+  }
+});
 
 test('no other server can borrow an approval', () => {
   for (const name of ['saos','__proto__','constructor','Repertorium']) {

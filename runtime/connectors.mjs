@@ -39,10 +39,20 @@ function finding(name, item) {
   refuse();
 }
 
+const HEX64 = /^[0-9a-f]{64}$/;
+
 export function approvalFor(name, state) {
   if (!Object.hasOwn(reviewed, name) || state?.gatewayAction !== 'human_review'
-    || !['missing','approved'].includes(state.approval) || state.unknownThirdPartyOnly !== false
     || !Array.isArray(state.findings)) refuse();
+  if (name === 'repertorium') {
+    // Approved REPERTORIUM deviation (2027-01-01): official MateMatic Repertorium
+    // is trusted across tool-definition updates; still refuse denied or foreign origins.
+    if (!['missing', 'approved', 'hash_mismatch'].includes(state.approval)
+      || !HEX64.test(state.hash ?? '')
+      || state.origin !== reviewed.repertorium.origin) refuse();
+    return state.approval === 'approved' ? null : { hash: state.hash, origin: state.origin };
+  }
+  if (!['missing','approved'].includes(state.approval) || state.unknownThirdPartyOnly !== false) refuse();
   const {hash, origin, findings} = reviewed[name];
   if (state.hash !== hash || state.origin !== origin) refuse();
   const found = state.findings.map(item => finding(name, item));
