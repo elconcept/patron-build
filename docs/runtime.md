@@ -16,7 +16,7 @@ Następnie uruchom w katalogu głównym repozytorium
 
 ```bash
 node runtime/up.mjs
-docker compose -p patron-dev ps
+docker compose -f compose.dev.yaml -p patron-dev ps
 ```
 
 Skrypt porównuje [manifest wydania](../release.json), osiem rewizji źródeł,
@@ -35,13 +35,13 @@ Chroń również wynik pełnego `docker compose config` i logi usług.
 
 ## Usługi i dane
 
-[Compose](../compose.yaml) wiąże porty wyłącznie z 127.0.0.1.
+[Compose](../compose.dev.yaml) wiąże porty wyłącznie z 127.0.0.1.
 Frontend używa 3100, a bezpośredni port backendu to 3101.
 Na porcie 8800 działa Nginx. Przekazuje ścieżki pod `/backend/` do
 Patrona po zdjęciu prefiksu, a pozostałe do Envoy dla Auth, PostgREST
 i Studio. Proxy przekazuje strumienie SSE bez buforowania. Panel Studio chronią `DASHBOARD_USERNAME` i `DASHBOARD_PASSWORD`.
 Baza, MinIO i Meta są dostępne w sieci Compose. Do zatrzymania bez usuwania
-danych służy `docker compose -p patron-dev stop`. Ponowny start wykonaj
+danych służy `docker compose -f compose.dev.yaml -p patron-dev stop`. Ponowny start wykonaj
 przez launcher.
 
 Backend korzysta z sondy `/health` wbudowanej w obraz. Brama WWW pyta

@@ -5,75 +5,66 @@ on:
   push:
     branches: [main]
     paths:
-      - .github/workflows/portainer.yml
-      - runtime/portainer/**
-      - runtime/db/initialize.sh
-      - runtime/connectors.mjs
-      - changes/schema.patch
-      - release.json
       - compose.yaml
+      - .github/workflows/portainer.yml
       - tests/e2e/portainer.mjs
 
 permissions:
   contents: read
 
-env:
-  REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/patron
-
 jobs:
-  package:
-    if: github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true'
+  greenfield:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      COMPOSE_PROJECT_NAME: patron-greenfield
+      PATRON_ADMIN_EMAIL: operator@patron.local
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          submodules: true
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: supabase/supabase
-          ref: a999533493fb15e2699f280eb032a0816e060b5a
-          path: upstream
-          sparse-checkout: docker
-          persist-credentials: false
-      - name: Collect the official Supabase Docker distribution and the Patron schema
+      - name: Simulate the existing tunnel network on a new runner
         run: |
-          dir="$RUNNER_TEMP/package"
-          mkdir -p "$dir/patron" "$dir/supabase"
-          git -C patron archive "$(jq -r .sources.patron release.json)" backend/schema.sql | tar -C "$dir/patron" -x
-          git -C "$dir/patron" apply "$GITHUB_WORKSPACE/changes/schema.patch"
-          mv "$dir/patron/backend/schema.sql" "$dir/"
-          cp -a "upstream/docker/." "$dir/supabase/"
-          cp "upstream/LICENSE" "$dir/supabase/LICENSE"
-          cp -R runtime/portainer "$dir/"
-          cp runtime/db/initialize.sh runtime/connectors.mjs "$dir/"
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-      - name: Bundle setup files for the web editor
+          mkdir "$RUNNER_TEMP/stack"
+          cp compose.yaml "$RUNNER_TEMP/stack/"
+          docker network create cf_edge_apps
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          echo "PATRON_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "COMPOSE_FILE=$RUNNER_TEMP/stack/compose.yaml" >> "$GITHUB_ENV"
+          docker volume ls --format '{{.Name}}'
+      - name: Pull images from the registries
         env:
-          PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
-          PUBLIC_ORIGIN: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          PUBLIC_API: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_READ_TOKEN || secrets.DOCKERHUB_TOKEN }}
         run: |
-          node --input-type=module <<'JS'
-          import {publicConfig} from './tools/public-config.mjs'
-          const {PUBLIC_KEY, PUBLIC_ORIGIN, PUBLIC_API} = process.env
-          publicConfig({NEXT_PUBLIC_SUPABASE_URL: PUBLIC_ORIGIN, NEXT_PUBLIC_API_BASE_URL: PUBLIC_API,
-            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: PUBLIC_KEY})
-          if (PUBLIC_API !== PUBLIC_ORIGIN + '/backend') throw Error('Expected a shared origin with /backend')
-          JS
-          cd "$RUNNER_TEMP/package"
-          docker buildx build --load \
-            --secret id=web,env=PUBLIC_KEY --secret id=origin,env=PUBLIC_ORIGIN \
-            -t "$REPOSITORY:setup-8516526-1" -f portainer/Dockerfile .
-          docker run --rm --entrypoint sh "$REPOSITORY:setup-8516526-1" -ec '
-            command -v openssl
-            mc --version
-            test -s supabase/utils/generate-keys.sh
-            test -s supabase/volumes/functions/main/index.ts
-            test -s schema.sql'
-      - name: Publish the setup image
+          cd "$RUNNER_TEMP/stack"
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          docker compose --parallel 5 pull --quiet
+          docker logout
+      - name: Start using only the Portainer YAML and operator credentials
+        run: |
+          cd "$RUNNER_TEMP/stack"
+          ls -A
+          docker compose up --pull never --no-build -d --wait --wait-timeout 420
+          docker compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
+          docker compose logs --no-log-prefix operator | grep -E '^(Operator logged in|Patron operator ready|eu-sparql |repertorium |Repertorium unavailable)' || true
+      - name: Sign in, create a case, store a PDF and reopen it after restart
         env:
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          SITE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
         run: |
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "${REPOSITORY%/*}" --password-stdin
-          docker push "$REPOSITORY:setup-8516526-1"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node tests/e2e/portainer.mjs
+      - name: Report only service states and startup errors
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/stack"
+          docker compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}'
+          docker compose logs --tail 80 --no-color 2>&1 |
+            grep -Ei '([[:space:]]|^)(error:|failed|ENOENT|EACCES|invalid|unhealthy|permission denied|not found|[Pp]atron did not start|GoTrue login HTTP|operator setup failed|cannot create operator|patron profile HTTP|syntax error|fatal:|panic:|cannot open|cannot create|no such file|not permitted|connection refused|cannot read|no such host|not recognized|exception|unknown option|missing required|undefined variable|exec:|bad substitution|bad configuration|unsupported|not available)' |
+            grep -Eiv 'eyJ|token|key=|secret|password=|postgres(ql)?://|authorization|apikey|@patron|://[^ ]+/mcp/|sb_(secret|publishable)|Bearer' |
+            cut -c1-220 | tail -35 || true
+      - name: Stop this runner’s containers
+        if: always() && env.COMPOSE_FILE != ''
+        run: docker compose down --timeout 15

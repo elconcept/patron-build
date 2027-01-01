@@ -1,233 +1,301 @@
-# Isolated development stack. Generate private .env and verified inputs with runtime/up.mjs.
-x-health: &health
+# Patron · Portainer / Docker Standalone · Linux amd64
+# Set PATRON_ADMIN_PASSWORD in the stack environment. Login defaults to admin@patron.local.
+# Only patron-web joins the tunnel network. All other services and data stay on this stack.
+x-setup: &setup concept5400/patron:setup-8516526-1
+x-backend: &backend concept5400/patron:backend-sha-eff251f79814db4586f83bf5
+x-ready: &ready
   interval: 5s
   timeout: 5s
-  retries: 20
-  start_period: 15s
-x-bucket: &bucket
+  retries: 24
+  start_period: 20s
+x-prepared: &prepared
+  prepare: {condition: service_completed_successfully}
+x-database: &database
+  db: {condition: service_healthy}
+x-patron: &patron
+  PATRON_HOST: 0.0.0.0
+  PORT: "3001"
+  PATRON_DB_BACKEND: supabase
+  SUPABASE_URL: http://api-gw:8000
+  PATRON_STORAGE: r2
   R2_ENDPOINT_URL: http://minio:9000
-  R2_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?}
-  R2_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?}
-  R2_BUCKET_NAME: ${R2_BUCKET_NAME:-patron}
+  R2_BUCKET_NAME: patron
+  PATRON_ADMIN_EMAILS: ${PATRON_ADMIN_EMAIL:-admin@patron.local}
+  ALLOW_US_PROVIDERS: ${ALLOW_US_PROVIDERS:-true}
+  PATRON_ALLOW_PRIVILEGED_CLOUD: ${PATRON_ALLOW_PRIVILEGED_CLOUD:-true}
 
 services:
+  prepare:
+    image: *setup
+    restart: "no"
+    network_mode: none
+    tmpfs: [/tmp]
+    volumes:
+      - install:/state
+      - db-data:/pgdata:ro
+      - db-settings:/out/db
+      - auth-settings:/out/auth
+      - rest-settings:/out/rest
+      - realtime-settings:/out/realtime
+      - storage-settings:/out/storage
+      - meta-settings:/out/meta
+      - studio-settings:/out/studio
+      - functions-settings:/out/functions
+      - functions-code:/out/functions-code
+      - pooler-settings:/out/supavisor
+      - envoy-settings:/out/api-gw
+      - minio-settings:/out/minio
+      - backend-settings:/out/backend
+      - frontend-settings:/out/frontend
+      - operator-settings:/out/account
+      - web-settings:/out/web
+
   db:
-    image: supabase/postgres:17.6.1.136@sha256:f371b5f3f2ac0a05703f33d6e6134515fb2498cab708fb948a0aeb7481467c00
-    command: [postgres, -c, config_file=/etc/postgresql/postgresql.conf, -c, log_min_messages=fatal]
-    environment:
-      POSTGRES_HOST: /var/run/postgresql
-      PGPORT: "5432"
-      POSTGRES_PORT: "5432"
-      PGDATABASE: postgres
-      POSTGRES_DB: postgres
-      PGPASSWORD: ${POSTGRES_PASSWORD:?}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
-      JWT_EXP: "3600"
+    image: supabase/postgres:17.6.1.136
+    restart: unless-stopped
+    depends_on: *prepared
     volumes:
       - db-data:/var/lib/postgresql/data
       - db-config:/etc/postgresql-custom
-      - ${PATRON_INPUTS:?}/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:ro
-      - ${PATRON_INPUTS:?}/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:ro
-      - ${PATRON_INPUTS:?}/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
-      - ${PATRON_INPUTS:?}/db/privileges.sql:/docker-entrypoint-initdb.d/migrations/99-privileges.sql:ro
-      - ${PATRON_INPUTS:?}/schema.sql:/opt/patron/schema.sql:ro
-      - ./runtime/db/initialize.sh:/docker-entrypoint-initdb.d/z-patron.sh:ro
+      - db-settings:/opt/patron:ro
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        . /opt/patron/env
+        if [ ! -e "$$PGDATA/PG_VERSION" ]; then
+          cd /docker-entrypoint-initdb.d
+          cp /opt/patron/webhooks.sql init-scripts/98-webhooks.sql
+          cp /opt/patron/jwt.sql init-scripts/99-jwt.sql
+          cp /opt/patron/roles.sql init-scripts/99-roles.sql
+          cp /opt/patron/_supabase.sql migrations/97-_supabase.sql
+          for name in realtime logs pooler privileges; do
+            cp "/opt/patron/$$name.sql" "migrations/99-$$name.sql"
+          done
+          cp /opt/patron/initialize.sh z-patron.sh
+          chmod 755 z-patron.sh
+          cd /
+        fi
+        exec docker-entrypoint.sh postgres -c config_file=/etc/postgresql/postgresql.conf -c log_min_messages=fatal
     healthcheck:
-      <<: *health
-      test: [CMD-SHELL, 'pg_isready -U postgres -h 127.0.0.1 && sha256sum -c "$$PGDATA/.patron-schema"']
+      <<: *ready
+      test: [CMD-SHELL, 'pg_isready -U postgres -h 127.0.0.1 && test -s "$$PGDATA/.patron-schema"']
 
   auth:
-    image: supabase/gotrue:v2.200.0@sha256:d802683e59043f37d2e08be01cdbdc496f0003d971b0baff6963060180cc601e
-    depends_on:
-      db: {condition: service_healthy}
-    environment:
-      GOTRUE_API_HOST: 0.0.0.0
-      GOTRUE_API_PORT: "9999"
-      API_EXTERNAL_URL: ${NEXT_PUBLIC_SUPABASE_URL:?}
-      GOTRUE_DB_DRIVER: postgres
-      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD:?}@db:5432/postgres
-      GOTRUE_SITE_URL: ${FRONTEND_URL:?}
-      GOTRUE_DISABLE_SIGNUP: "true"
-      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
-      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
-      GOTRUE_MAILER_AUTOCONFIRM: "false"
-      GOTRUE_JWT_ADMIN_ROLES: service_role
-      GOTRUE_JWT_AUD: authenticated
-      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
-      GOTRUE_JWT_EXP: "3600"
-      GOTRUE_JWT_SECRET: ${JWT_SECRET:?}
-      GOTRUE_JWT_ISSUER: ${NEXT_PUBLIC_SUPABASE_URL:?}
+    image: supabase/gotrue:v2.200.0
+    restart: unless-stopped
+    depends_on: *database
+    volumes: [auth-settings:/run/patron:ro]
+    entrypoint: [/bin/sh, -ec]
+    command: ['. /run/patron/env; exec auth']
     healthcheck:
-      <<: *health
+      <<: *ready
       test: [CMD, wget, -q, --spider, 'http://127.0.0.1:9999/health']
 
   rest:
-    image: postgrest/postgrest:v14.18@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf
-    depends_on:
-      db: {condition: service_healthy}
-    command: [postgrest]
-    environment:
-      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD:?}@db:5432/postgres
-      PGRST_DB_SCHEMAS: public
-      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
-      PGRST_DB_ANON_ROLE: anon
-      PGRST_ADMIN_SERVER_PORT: "3001"
-      PGRST_ADMIN_SERVER_HOST: localhost
-      PGRST_JWT_SECRET: ${JWT_SECRET:?}
-      PGRST_APP_SETTINGS_JWT_EXP: "3600"
+    image: postgrest/postgrest:v14.18
+    restart: unless-stopped
+    depends_on: *database
+    volumes: [rest-settings:/run/patron:ro]
+    command: [postgrest, /run/patron/postgrest.conf]
     healthcheck:
-      <<: *health
-      test: [CMD, postgrest, --ready]
+      <<: *ready
+      test: [CMD, postgrest, --ready, /run/patron/postgrest.conf]
+
+  realtime:
+    image: supabase/realtime:v2.190.20
+    restart: unless-stopped
+    hostname: realtime-dev.supabase-realtime
+    networks:
+      default:
+        aliases: [realtime-dev.supabase-realtime]
+    depends_on: *database
+    volumes: [realtime-settings:/run/patron:ro]
+    entrypoint: [/bin/sh, -ec]
+    command: ['. /run/patron/env; exec /bin/sh /run/patron/docker-entrypoint.sh /app/bin/server']
+    healthcheck:
+      <<: *ready
+      interval: 15s
+      test: [CMD-SHELL, '. /run/patron/env; curl -fsSL --head -o /dev/null -H "Authorization: Bearer $$ANON_KEY" http://localhost:4000/api/tenants/realtime-dev/health']
+
+  imgproxy:
+    image: ghcr.io/imgproxy/imgproxy:v4.0.25
+    restart: unless-stopped
+    volumes: [supabase-storage:/var/lib/storage]
+    environment:
+      IMGPROXY_BIND: ":5001"
+      IMGPROXY_LOCAL_FILESYSTEM_ROOT: /
+      IMGPROXY_USE_ETAG: "false"
+      IMGPROXY_AUTO_WEBP: "true"
+      IMGPROXY_JPEG_PROGRESSIVE: "true"
+      IMGPROXY_FORMAT_QUALITY: jpeg=80,avif=62,webp=80
+      IMGPROXY_MAX_SRC_RESOLUTION: "16.8"
+      IMGPROXY_MAX_SRC_FILE_SIZE: "52428800"
+      IMGPROXY_MAX_ANIMATION_FRAMES: "150"
+    healthcheck:
+      <<: *ready
+      test: [CMD, imgproxy, health]
+
+  storage:
+    image: supabase/storage-api:v1.112.8
+    restart: unless-stopped
+    depends_on:
+      <<: *database
+      imgproxy: {condition: service_healthy}
+    volumes:
+      - storage-settings:/run/patron:ro
+      - supabase-storage:/var/lib/storage
+    entrypoint: [/bin/sh, -ec]
+    command: ['. /run/patron/env; exec docker-entrypoint.sh node dist/start/server.js']
+    healthcheck:
+      <<: *ready
+      test: [CMD, wget, -q, --spider, 'http://storage:5000/status']
 
   meta:
-    image: supabase/postgres-meta:v1.1.1@sha256:8bd2a35fe2d514effadade36b0500de6f950812bacc5bc3ac688545246de678e
+    image: supabase/postgres-meta:v1.1.1
+    restart: unless-stopped
     init: true
-    depends_on:
-      db: {condition: service_healthy}
-    environment:
-      PG_META_PORT: "8080"
-      PG_META_DB_HOST: db
-      PG_META_DB_NAME: postgres
-      PG_META_DB_USER: postgres
-      PG_META_DB_PORT: "5432"
-      PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD:?}
-      CRYPTO_KEY: ${PG_META_CRYPTO_KEY:?}
+    depends_on: *database
+    volumes: [meta-settings:/run/patron:ro]
+    entrypoint: [/bin/sh, -ec]
+    command: ['. /run/patron/env; exec docker-entrypoint.sh node dist/server/server.js']
     healthcheck:
-      <<: *health
+      <<: *ready
       test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1))"]
 
+  functions:
+    image: supabase/edge-runtime:v1.82.0
+    restart: unless-stopped
+    mem_limit: 2g
+    depends_on: *prepared
+    volumes:
+      - functions-settings:/run/patron:ro
+      - functions-code:/home/deno/functions
+      - deno-cache:/root/.cache/deno
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        . /run/patron/env
+        exec edge-runtime start --user-worker-request-idle-timeout 150000 \
+          --event-worker /home/deno/functions/main/events --main-service /home/deno/functions/main
+    healthcheck:
+      <<: *ready
+      test: [CMD-SHELL, "timeout 1 bash -c '</dev/tcp/127.0.0.1/9000'"]
+
+  supavisor:
+    image: supabase/supavisor:2.10.6
+    restart: unless-stopped
+    depends_on: *database
+    volumes: [pooler-settings:/run/patron:ro]
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        . /run/patron/env
+        /app/bin/migrate
+        /app/bin/supavisor eval "$$(cat /run/patron/pooler.exs)"
+        exec /app/bin/server
+    healthcheck:
+      <<: *ready
+      start_period: 40s
+      test: [CMD, curl, -fsSL, --head, -o, /dev/null, 'http://127.0.0.1:4000/api/health']
+
   studio:
-    image: supabase/studio:2026.12.21-sha-0ceff90@sha256:468e5fb2f34a4348db1d5e72a8fd08df661b6ad57db1aa634dbb849becbd5198
+    image: supabase/studio:2026.12.21-sha-0ceff90
+    restart: unless-stopped
     init: true
     depends_on:
       meta: {condition: service_healthy}
-    environment:
-      HOSTNAME: 0.0.0.0
-      STUDIO_PG_META_URL: http://meta:8080
-      POSTGRES_PORT: "5432"
-      POSTGRES_HOST: db
-      POSTGRES_DB: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
-      POSTGRES_USER_READ_WRITE: postgres
-      PG_META_CRYPTO_KEY: ${PG_META_CRYPTO_KEY:?}
-      PGRST_DB_SCHEMAS: public
-      DEFAULT_ORGANIZATION_NAME: Patron
-      DEFAULT_PROJECT_NAME: Patron Dev
-      SUPABASE_URL: http://api-gw:8000
-      SUPABASE_PUBLIC_URL: ${NEXT_PUBLIC_SUPABASE_URL:?}
-      SUPABASE_ANON_KEY: ${ANON_KEY:?}
-      SUPABASE_SERVICE_KEY: ${SERVICE_ROLE_KEY:?}
-      AUTH_JWT_SECRET: ${JWT_SECRET:?}
-      ENABLED_FEATURES_LOGS_ALL: "false"
+    volumes:
+      - studio-settings:/run/patron:ro
+      - snippets:/app/snippets
+      - functions-code:/app/edge-functions:ro
+    entrypoint: [/bin/sh, -ec]
+    command: ['. /run/patron/env; exec docker-entrypoint.sh node apps/studio/server.js']
     healthcheck:
-      <<: *health
+      <<: *ready
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/platform/profile').then(r=>process.exit(r.ok?0:1))"]
 
   api-gw:
-    image: envoyproxy/envoy:v1.39.6@sha256:1fde8efee875e4e4f6a39a90fe49d9338e1caacce5762034ef9fb4bbb9ad6aed
+    image: envoyproxy/envoy:v1.39.6
+    restart: unless-stopped
     depends_on:
       auth: {condition: service_healthy}
       rest: {condition: service_healthy}
-    entrypoint: [/bin/sh, /docker-entrypoint.sh]
-    command: [--concurrency, '2']
-    dns_opt: ['ndots:1']
+    networks:
+      default:
+        aliases: [envoy, kong]
+    dns_opt: ["ndots:1"]
     dns_search: .
-    volumes:
-      - ${PATRON_INPUTS:?}/api/envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
-      - ${PATRON_INPUTS:?}/api/envoy/cds.yaml:/etc/envoy/cds.yaml:ro
-      - ${PATRON_INPUTS:?}/api/envoy/lds.template.yaml:/etc/envoy/lds.template.yaml:ro
-      - ${PATRON_INPUTS:?}/api/envoy/docker-entrypoint.sh:/docker-entrypoint.sh:ro
-    environment:
-      ANON_KEY: ${ANON_KEY:?}
-      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?}
-      ANON_KEY_ASYMMETRIC: ${ANON_KEY:?}
-      SERVICE_ROLE_KEY_ASYMMETRIC: ${SERVICE_ROLE_KEY:?}
-      SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY:?}
-      SUPABASE_SECRET_KEY: ${SERVICE_ROLE_KEY:?}
-      SUPABASE_PUBLIC_URL: ${NEXT_PUBLIC_SUPABASE_URL:?}
-      DASHBOARD_USERNAME: ${DASHBOARD_USERNAME:?}
-      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?}
+    volumes: [envoy-settings:/run/patron:ro]
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        . /run/patron/env
+        cp /run/patron/*.yaml /etc/envoy/
+        exec /bin/sh /run/patron/docker-entrypoint.sh --concurrency 2
     healthcheck:
-      <<: *health
+      <<: *ready
       test: [CMD-SHELL, "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'"]
 
-  web-gw:
-    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
-    entrypoint: [nginx, -g, 'daemon off;']
-    user: nginx
-    read_only: true
-    cap_drop: [ALL]
-    tmpfs: [/tmp]
-    volumes: [./runtime/gateway/nginx.conf:/etc/nginx/nginx.conf:ro]
-    depends_on:
-      api-gw: {condition: service_healthy}
-      backend: {condition: service_healthy}
-    ports: ['127.0.0.1:${SUPABASE_PORT:-8800}:8080']
-    healthcheck:
-      <<: *health
-      # Both probes share Patron's rate limiter. Match the backend Dockerfile.
-      interval: 30s
-      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/backend/health']
-
   minio:
-    build: ./runtime/storage
-    image: patron-build-minio:2025-10-15
-    pull_policy: never
-    volumes: [minio-data:/data]
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+    image: concept5400/patron:minio-2025-10-15
+    restart: unless-stopped
+    depends_on: *prepared
+    volumes:
+      - minio-settings:/run/patron:ro
+      - minio-data:/data
+    entrypoint: [/bin/sh, -ec]
+    command: ['. /run/patron/env; exec minio server /data --console-address ":9001"']
     healthcheck:
-      <<: *health
+      <<: *ready
       test: [CMD, node, -e, "fetch('http://127.0.0.1:9000/minio/health/ready').then(r=>process.exit(r.ok?0:1))"]
 
   bucket:
-    image: ${PATRON_BACKEND_IMAGE:?}
+    image: *setup
+    restart: "no"
     depends_on:
       minio: {condition: service_healthy}
-    environment: *bucket
-    volumes: [./runtime/storage/bucket.cjs:/tmp/bucket.cjs:ro]
-    entrypoint: [node, /tmp/bucket.cjs]
-    healthcheck: {disable: true}
-    restart: 'no'
+    volumes: [minio-settings:/run/patron:ro]
+    tmpfs: [/root/.mc]
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        . /run/patron/env
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
+        mc mb --ignore-existing local/patron
 
-  free-router:
-    profiles: [e2e]
-    image: node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
-    user: node
+  operator:
+    image: *backend
     init: true
-    command: [node, /tmp/free-router.mjs]
-    volumes: [./runtime/free-router.mjs:/tmp/free-router.mjs:ro]
+    restart: "no"
+    depends_on:
+      api-gw: {condition: service_healthy}
+      bucket: {condition: service_completed_successfully}
     environment:
-      ROUTER_TOKEN: ${ROUTER_TOKEN:?}
-    secrets: [openrouter]
-    healthcheck:
-      <<: *health
-      test: [CMD, node, -e, "require('net').connect(8080,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      <<: *patron
+      PATRON_ADMIN_PASSWORD: ${PATRON_ADMIN_PASSWORD:?Set a unique operator password in Portainer}
+    volumes:
+      - backend-settings:/run/patron:ro
+      - operator-settings:/run/account:ro
+      - patron-home:/home/patron
+    tmpfs: [/tmp]
+    entrypoint: [/bin/sh, /run/account/configure.sh]
+    healthcheck: {disable: true}
 
   backend:
-    image: ${PATRON_BACKEND_IMAGE:?}
+    image: *backend
     init: true
+    restart: unless-stopped
     depends_on:
-      bucket: {condition: service_completed_successfully}
-      api-gw: {condition: service_healthy}
-    ports: ['127.0.0.1:${BACKEND_PORT:-3101}:3001']
-    volumes: [patron-home:/home/patron]
+      operator: {condition: service_completed_successfully}
+    volumes:
+      - backend-settings:/run/patron:ro
+      - patron-home:/home/patron
     extra_hosts: ['host.docker.internal:host-gateway']
+    entrypoint: [/bin/sh, -ec]
+    command: ['. /run/patron/env; exec docker-entrypoint.sh node dist/index.js']
     environment:
-      <<: *bucket
-      PATRON_HOST: 0.0.0.0
-      PORT: "3001"
-      FRONTEND_URL: ${FRONTEND_URL:?}
-      PATRON_DB_BACKEND: supabase
-      SUPABASE_URL: http://api-gw:8000
-      SUPABASE_SECRET_KEY: ${SERVICE_ROLE_KEY:?}
-      PATRON_STORAGE: r2
-      PATRON_ADMIN_EMAILS: ${PATRON_ADMIN_EMAIL:?}
-      DOWNLOAD_SIGNING_SECRET: ${DOWNLOAD_SIGNING_SECRET:?}
-      USER_API_KEYS_ENCRYPTION_SECRET: ${USER_API_KEYS_ENCRYPTION_SECRET:?}
-      ALLOW_US_PROVIDERS: ${ALLOW_US_PROVIDERS:?}
-      PATRON_ALLOW_PRIVILEGED_CLOUD: ${PATRON_ALLOW_PRIVILEGED_CLOUD:?}
+      <<: *patron
       AZURE_DOCUMENT_ENDPOINT: ${AZURE_DOCUMENT_ENDPOINT:-}
       AZURE_DOCUMENT_KEY: ${AZURE_DOCUMENT_KEY:-}
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
@@ -242,23 +310,62 @@ services:
       PATRON_DEFAULT_MODEL: ${PATRON_DEFAULT_MODEL:-}
 
   frontend:
-    image: ${PATRON_FRONTEND_IMAGE:?}
+    image: concept5400/patron:frontend-sha-eff251f79814db4586f83bf5
+    restart: unless-stopped
     depends_on:
       backend: {condition: service_healthy}
-    ports: ['127.0.0.1:${FRONTEND_PORT:-3100}:3000']
+    volumes: [frontend-settings:/run/patron:ro]
+    entrypoint: [/bin/sh, -ec]
+    command: ['. /run/patron/env; exec docker-entrypoint.sh node server.js']
     environment:
       NODE_ENV: production
       PORT: "3000"
-      SUPABASE_SECRET_KEY: ${SERVICE_ROLE_KEY:?}
-    healthcheck:
-      <<: *health
 
-secrets:
-  openrouter:
-    environment: E2E_OPENROUTER_API_KEY
+  patron-web:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    depends_on:
+      frontend: {condition: service_healthy}
+      api-gw: {condition: service_healthy}
+    networks: [default, edge]
+    user: nginx
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    volumes: [web-settings:/run/patron:ro]
+    entrypoint: [nginx, -c, /run/patron/nginx.conf, -g, 'daemon off;']
+    healthcheck:
+      <<: *ready
+      interval: 30s
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/backend/health']
+
+networks:
+  edge:
+    external: true
+    name: ${PATRON_EDGE_NETWORK:-cf_edge_apps}
 
 volumes:
+  install:
   db-data:
   db-config:
   minio-data:
   patron-home:
+  supabase-storage:
+  snippets:
+  functions-code:
+  deno-cache:
+  db-settings:
+  auth-settings:
+  rest-settings:
+  realtime-settings:
+  storage-settings:
+  meta-settings:
+  studio-settings:
+  functions-settings:
+  pooler-settings:
+  envoy-settings:
+  minio-settings:
+  backend-settings:
+  frontend-settings:
+  operator-settings:
+  web-settings:

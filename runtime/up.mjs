@@ -126,7 +126,7 @@ function configuredStack({local,e2e,host,project,directory,candidate}) {
   if (config.PATRON_INPUTS !== inputs) throw new Error('Invalid private inputs directory');
   const env = stackEnvironment(config,host,e2e);
   const command = ['compose','--project-name',project,'--env-file',file,
-    '--file','compose.yaml',...(e2e ? ['--profile','e2e'] : [])];
+    '--file','compose.dev.yaml',...(e2e ? ['--profile','e2e'] : [])];
   const compose = (...args) => docker([...command,...args],env);
   const pipe = (input,...args) => docker([...command,...args],env,input);
   return {compose, pipe, config, inputs, env, local, project, e2e, images, trial:Boolean(candidate),file};

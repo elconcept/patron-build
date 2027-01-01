@@ -77,7 +77,7 @@ function compose(t) {
     PATRON_MODELS:'openrouter/openrouter/free', PATRON_DEFAULT_MODEL:'openrouter/openrouter/free',
     ALLOW_US_PROVIDERS:'true', PATRON_ALLOW_PRIVILEGED_CLOUD:'true',
   });
-  const result = execFileSync('docker',['compose','--env-file',file,'-f','compose.yaml','--profile','e2e',
+  const result = execFileSync('docker',['compose','--env-file',file,'-f','compose.dev.yaml','--profile','e2e',
     'config','--format','json'], {encoding:'utf8', env:{PATH:process.env.PATH,HOME:process.env.HOME,
       E2E_OPENROUTER_API_KEY:'synthetic-secret',AZURE_DOCUMENT_KEY:'synthetic-ocr'}});
   return { ...JSON.parse(result), env };
