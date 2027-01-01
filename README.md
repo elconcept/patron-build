@@ -1,6 +1,6 @@
 # Patron w Portainerze
 
-[**Skopiuj compose.yaml**](https://raw.githubusercontent.com/elconcept/patron-build/main/compose.yaml) · [Podgląd pliku](compose.yaml) · [Start od zera w GitHub Actions](https://github.com/elconcept/patron-build/actions/workflows/portainer.yml)
+[**Skopiuj compose.yaml**](https://raw.githubusercontent.com/elconcept/patron-build/main/compose.yaml) · [Podgląd pliku](compose.yaml) · [Wynik uruchomienia od zera](https://github.com/elconcept/patron-build/actions/runs/53110538532)
 
 Jeden stos uruchamia serwerowego [Patrona](https://github.com/matematicsolutions/patron),
 pełny domyślny zestaw Supabase i MinIO. Przy pierwszym starcie sam tworzy bazę,
@@ -55,14 +55,24 @@ z kluczami instalacji z wolumenu `install`. PostgreSQL używa `db-data` i
 i `snippets`. Inicjalizacja dotyczy wyłącznie nowej instalacji. Zmiana hasła
 w Portainerze nie resetuje hasła istniejącego konta.
 
+## Sprawdzone działanie
+
+W [próbie na świeżym runnerze](https://github.com/elconcept/patron-build/actions/runs/53110538532)
+uruchomiło się 15 stałych usług. Operator zalogował się w Chromium i założył sprawę.
+Patron zapisał PDF w MinIO i wektor dokumentu w PostgreSQL. Po odtworzeniu
+kontenerów działały sesja, odczyt sprawy i podgląd tego samego PDF.
+
+Próbę przycisku **Pobierz** w sprawie przewidziano po wdrożeniu w Portainerze.
+W tym wydaniu Repertorium wymaga decyzji operatora w panelu **Konektory prawa**.
+[Zakres i wynik próby](docs/reports/58-portainer.md) zawierają szczegóły.
+
 ## Zakres pakietu
 
 - [Oficjalny Compose Supabase](https://github.com/supabase/supabase/blob/a999533493fb15e2699f280eb032a0816e060b5a/docker/docker-compose.yml)
   obejmuje PostgreSQL, Auth, PostgREST, Realtime, Storage, imgproxy, Edge Functions,
   Supavisor, postgres-meta, Studio i bramę Envoy. Opcjonalne Logflare i Vector są oddzielnym rozszerzeniem.
 - Patron korzysta z osobnego MinIO. [Siedem konektorów MCP](sources.lock.json)
-  i korpus UE znajdują się w backendzie. Zmienione definicje wymagają decyzji
-  operatora w panelu **Konektory prawa**.
+  i korpus UE znajdują się w backendzie.
 - [Uzgodnione odstępstwa](UPSTREAM-EXCEPTIONS.md) obejmują Node 22 w backendzie,
   plik do kompilacji frontendu, ustawienia dostawców i modeli, model E5,
   OCR, schemat i indeks PostgreSQL oraz inicjalizację konektorów.

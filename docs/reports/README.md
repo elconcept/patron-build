@@ -67,6 +67,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [55](55-workspace-i-odbior.md) | 2026-12-30 | Przeniesienie projektu, miejsce na dysku i zasady odbioru |
 | [56](56-routing-cpa.md) | 2026-12-30 | Profile agentów i sześć tras aplikacji w CPA |
 | [57](57-integracje-ezcpa.md) | 2026-12-30 | Integracje EZCPA oraz kontrola MCP i hooków |
+| [58](58-portainer.md) | 2027-01-01 | PB-079 i PB-080 · Start od zera w GitHub Actions, pełny Supabase i MinIO |
 
 ## Jak sprawdzić historię
 

@@ -1,4 +1,8 @@
-# Patron w Compose
+# Lokalne środowisko deweloperskie
+
+Do wdrożenia w Portainerze użyj [instrukcji instalacji](../README.md) i
+[compose.yaml](../compose.yaml). Poniższe polecenia dotyczą wyłącznie
+pomocniczego środowiska [compose.dev.yaml](../compose.dev.yaml).
 
 Użyj Linux amd64, Node.js 22.13+ i Docker Engine z Compose v2 lub nowszym.
 W katalogu prywatnego klonu tego repozytorium zainicjuj submoduł przez

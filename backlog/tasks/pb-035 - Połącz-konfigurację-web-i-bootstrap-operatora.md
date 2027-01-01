@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@coordinator'
 created_date: '2026-12-29T15:05:12Z'
-updated_date: '2027-01-01T06:56:40Z'
+updated_date: '2027-01-01T08:09:42Z'
 field_updated_at:
   status: '2026-12-29T18:53:04.525Z'
   assignee: '2026-12-29T18:53:04.525Z'
-  content: '2027-01-01T06:56:40.112Z'
+  content: '2027-01-01T08:09:42.325Z'
 labels: []
 milestone: m-5
 dependencies:
@@ -59,4 +59,6 @@ Po kilku godzinach zaobserwowano okresowe 429 jednocześnie w obu sondach /healt
 2027-01-01 (odizolowana próba lokalna patron-v035-915faa6d): okno 429 Repertorium wygasło — POST /connectors/repertorium/chat powiodło się, jednak skan bramy MCP zatrzymał się na runtime/connectors.mjs:47 (HARDGATE). eu-sparql zgadza się co do bajtu (hash 7787f329..., origin 00bda6ad...), natomiast usługa Repertorium zwróciła zmieniony hash definicji: ddd01130acdf7aeac22e1180b90517380a3fddef464813142ab96893d0301622 (poprzednio e35976abccced9287a7a11526736912c6d5f7619eac47cc8f9c8481734547660) przy identycznym origin 4db33b1a6d83d33406d778926bc141b7bb5efbfa72578e0628a90057c043b98a, gatewayAction=human_review i tych samych 8 findings. Zgodnie z UPSTREAM-EXCEPTIONS.md (REPERTORIUM) zatrzymano przed aktualizacją pinu — wymaga zgody właściciela.
 
 2027-01-01. Dostarczenie pojedynczego Compose i uruchomienie całego Supabase od zera śledzi PB-079. Nie zmieniono zgody dla definicji Repertorium.
+
+2027-01-01. W pakiecie PB-079 skuteczne logowanie i trwałość po odtworzeniu kontenerów, eu-sparql zaakceptowany przez API Patrona. Skan Repertorium wymaga decyzji operatora. Nie zatwierdzono zmienionej definicji. Dowód w https://github.com/elconcept/patron-build/actions/runs/53110538532.
 <!-- SECTION:NOTES:END -->

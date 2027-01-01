@@ -4,9 +4,9 @@ title: Portainer — jeden Compose z Patronem, całym Supabase i MinIO
 status: In Progress
 assignee: []
 created_date: '2027-01-01T06:56:12Z'
-updated_date: '2027-01-01T08:01:54Z'
+updated_date: '2027-01-01T08:09:41Z'
 field_updated_at:
-  content: '2027-01-01T08:01:54.890Z'
+  content: '2027-01-01T08:09:41.908Z'
 labels:
   - portainer
   - greenfield
@@ -23,6 +23,10 @@ references:
   - https://github.com/elconcept/patron-build/actions/runs/53098159853
   - https://github.com/elconcept/patron-build/actions/runs/53107890124
   - https://github.com/elconcept/patron-build/actions/runs/53109114026
+  - https://github.com/elconcept/patron-build/actions/runs/53110538532
+  - https://github.com/elconcept/patron-build/actions/runs/53110226349
+  - >-
+    https://raw.githubusercontent.com/elconcept/patron-build/cd95e8e154e8ba6590777f418c0afcb86f2c6dff/compose.yaml
 modified_files:
   - .github/workflows/minio.yml
   - runtime/portainer/
@@ -36,6 +40,8 @@ modified_files:
   - docs/runtime.md
   - docs/publishing.md
   - .github/workflows/setup.yml
+  - docs/reports/58-portainer.md
+  - docs/reports/README.md
 priority: high
 ordinal: 79000
 workflow_history:
@@ -43,6 +49,12 @@ workflow_history:
     status: In Progress
   - at: '2027-01-01T06:56:39Z'
     checked: {ac: [1]}
+  - at: '2027-01-01T08:05:27Z'
+    checked: {ac: [4]}
+  - at: '2027-01-01T08:06:58Z'
+    checked: {ac: [2]}
+  - at: '2027-01-01T08:09:41Z'
+    checked: {ac: [3, 5], dod: [1]}
 ---
 
 ## Description
@@ -54,15 +66,15 @@ Wydanie dla Docker Standalone. Tomek wkleja jeden plik do Stacks → Web editor 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Obrazy backendu, frontendu i MinIO są dostępne w prywatnym Docker Hub.
-- [ ] #2 Jedno compose.yaml uruchamia pełny domyślny stos Supabase z oficjalnego Compose, MinIO i obie usługi Patrona, bez lokalnego builda i bind mountów z repo.
-- [ ] #3 Pierwszy start generuje klucze, zakłada bazę i schemat, prywatny bucket i konto operatora. Ponowny start zachowuje stan.
-- [ ] #4 README prowadzi od pobrania YAML przez ustawienia Portainera do logowania. Opisuje wymagania i odstępstwa.
-- [ ] #5 Świeży runner GitHub Actions pobiera opublikowane obrazy i uruchamia z samego YAML cały stos od zera. Logowanie, sprawa, zapis i odczyt dokumentu oraz ponowny start mają dowód w CI.
+- [x] #2 Jedno compose.yaml uruchamia pełny domyślny stos Supabase z oficjalnego Compose, MinIO i obie usługi Patrona, bez lokalnego builda i bind mountów z repo.
+- [x] #3 Pierwszy start generuje klucze, zakłada bazę i schemat, prywatny bucket i konto operatora. Ponowny start zachowuje stan.
+- [x] #4 README prowadzi od pobrania YAML przez ustawienia Portainera do logowania. Opisuje wymagania i odstępstwa.
+- [x] #5 Świeży runner GitHub Actions pobiera opublikowane obrazy i uruchamia z samego YAML cały stos od zera. Logowanie, sprawa, zapis i odczyt dokumentu oraz ponowny start mają dowód w CI.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Przekazać link do jednego YAML i faktyczne wyniki Actions, bez sekretów. Praktyczny odbiór i wdrożenie w Portainerze pozostają po stronie Tomka.
+- [x] #1 Przekazać link do jednego YAML i faktyczne wyniki Actions, bez sekretów. Praktyczny odbiór i wdrożenie w Portainerze pozostają po stronie Tomka.
 <!-- DOD:END -->
 
 ## Implementation Plan
@@ -86,4 +98,10 @@ Wydanie dla Docker Standalone. Tomek wkleja jeden plik do Stacks → Web editor 
 Obraz inicjalizacji z oficjalnymi skryptami i plikami Supabase jest w rejestrze (53107890124). Jeden YAML jest na main od 6003294 i ma 18 usług, w tym 3 jednorazowe. Nie wymaga plików z hosta, budowania obrazów ani udostępniania portów hosta. Trwa próba na świeżym runnerze GitHub Actions (53109114026).
 
 Pierwsza próba 53109114026 postawiła od zera PostgreSQL, schemat, Auth, konto, bucket, MinIO, backend, frontend i bramę. 13 z 15 stałych usług zdrowych. Supavisor wymaga limitu nofile 100000 zgodnego z obrazem, Realtime potrzebuje klucza anon w sondzie. Przygotowano poprawki. Pobieranie linków MinIO bez zmian.
+
+README na main zaczyna się od jednego YAML, ustawień w Portainerze i logowania. Po poprawce sondy Realtime i limitu Supavisora uruchomiono ponownie wszystkie kontenery od zera w Actions. Nie zmieniano kodu aplikacji ani adresu MinIO.
+
+GitHub Actions 53110538532, commit cd95e8e. Pełny start z samego compose.yaml na nowym runnerze powiódł się. Wszystkie 11 usług Supabase, MinIO, obie usługi Patrona i brama gotowe. Inicjalizacja, utworzenie bucketa i operatora zakończone. Trwa próba przeglądarkowa i trwałości danych.
+
+2027-01-01. Actions 53110538532 zakończone sukcesem na cd95e8e. Na świeżej maszynie z samym YAML wszystkie 15 usług uzyskało healthy, a prepare, bucket i operator zakończyły pracę. Chromium zalogowało się przez Supabase i założyło sprawę. Zapisany przez Patrona PDF został odczytany przez podgląd z MinIO. PostgreSQL zapisał wektor o 384 wymiarach. Po odtworzeniu kontenerów zachowano sesję, sprawę i treść PDF. Widoczne 3 skille i 8 wpisów MCP. eu-sparql zaakceptowany przez API operatora. Repertorium oczekuje na decyzję operatora. Bez zmian w linkach pobrania MinIO. Próba przycisku Pobierz po wdrożeniu w PB-080. Nie wykonywano wdrożenia w homelabie.
 <!-- SECTION:NOTES:END -->
