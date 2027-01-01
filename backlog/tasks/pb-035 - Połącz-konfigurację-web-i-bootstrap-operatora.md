@@ -1,15 +1,15 @@
 ---
 id: PB-035
 title: Połącz konfigurację web i bootstrap operatora
-status: In Progress
+status: Done
 assignee:
   - '@coordinator'
 created_date: '2026-12-29T15:05:12Z'
-updated_date: '2027-01-01T08:09:42Z'
+updated_date: '2027-01-01T15:52:27Z'
 field_updated_at:
-  status: '2026-12-29T18:53:04.525Z'
+  status: '2027-01-01T15:52:27.383Z'
   assignee: '2026-12-29T18:53:04.525Z'
-  content: '2027-01-01T08:09:42.325Z'
+  content: '2027-01-01T15:52:27.383Z'
 labels: []
 milestone: m-5
 dependencies:
@@ -28,6 +28,9 @@ workflow_history:
   - at: '2026-12-29T18:53:04Z'
     from: To Do
     status: In Progress
+  - at: '2027-01-01T15:52:27Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -61,4 +64,6 @@ Po kilku godzinach zaobserwowano okresowe 429 jednocześnie w obu sondach /healt
 2027-01-01. Dostarczenie pojedynczego Compose i uruchomienie całego Supabase od zera śledzi PB-079. Nie zmieniono zgody dla definicji Repertorium.
 
 2027-01-01. W pakiecie PB-079 skuteczne logowanie i trwałość po odtworzeniu kontenerów, eu-sparql zaakceptowany przez API Patrona. Skan Repertorium wymaga decyzji operatora. Nie zatwierdzono zmienionej definicji. Dowód w https://github.com/elconcept/patron-build/actions/runs/53110538532.
+
+Uporzadkowane (2027-01-01): zakres potwierdzony w pelnym 9/9 E2E i promocji :latest (run 53157515569, PB-082..PB-084).
 <!-- SECTION:NOTES:END -->

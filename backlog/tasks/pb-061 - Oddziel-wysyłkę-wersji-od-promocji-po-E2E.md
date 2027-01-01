@@ -1,15 +1,15 @@
 ---
 id: PB-061
 title: Oddziel wysyłkę wersji od promocji po E2E
-status: Do odbioru Tomka
+status: Done
 assignee:
   - '@coordinator'
 created_date: '2026-12-29T22:00:27Z'
-updated_date: '2027-01-01T05:28:04Z'
+updated_date: '2027-01-01T15:52:31Z'
 field_updated_at:
-  status: '2027-01-01T05:28:04.043Z'
+  status: '2027-01-01T15:52:31.995Z'
   assignee: '2026-12-29T22:35:42.446Z'
-  content: '2027-01-01T05:28:04.043Z'
+  content: '2027-01-01T15:52:31.995Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -29,6 +29,9 @@ workflow_history:
     from: In Progress
     status: Do odbioru Tomka
     checked: {ac: [1, 2], dod: [1]}
+  - at: '2027-01-01T15:52:31Z'
+    from: Do odbioru Tomka
+    status: Done
 ---
 
 ## Description
@@ -52,4 +55,6 @@ tools/publish.sh, tests/publish.test.mjs, .github/workflows/patron.yml, tests/wo
 
 <!-- SECTION:NOTES:BEGIN -->
 2027-01-01: Wdrożono i sprawdzono poprawki z audytu GPT Astra 6.3 Max: osobne --stage-backend/--stage-frontend z kontrolą digestu z docker push, REQUIRE_EXPECTED_EXISTING=1 z utrwaleniem 71-bajtowego digestu w cache main (odczyt wyłącznie przy STAGED_CACHE_HIT=true), walidacja aktualności JWT w pull grant, kontrola resolveSources() w record, podsumowanie Published po push, wsparcie DOCKERHUB_READ_TOKEN, 25 mutacji negatywnych w workflow.test.mjs i regresja dwuprzebiegowa w publish.test.mjs. Zgodnie z dyrektywą MVP 06:24 CET zatrzymano Round 4 i przekazano do PR/GHA.
+
+Uporzadkowane (2027-01-01): zakres potwierdzony w pelnym 9/9 E2E i promocji :latest (run 53157515569, PB-082..PB-084).
 <!-- SECTION:NOTES:END -->

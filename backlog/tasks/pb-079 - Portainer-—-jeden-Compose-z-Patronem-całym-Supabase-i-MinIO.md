@@ -1,13 +1,13 @@
 ---
 id: PB-079
 title: Portainer — jeden Compose z Patronem, całym Supabase i MinIO
-status: Do odbioru Tomka
+status: Done
 assignee: []
 created_date: '2027-01-01T06:56:12Z'
-updated_date: '2027-01-01T09:02:56Z'
+updated_date: '2027-01-01T15:52:35Z'
 field_updated_at:
-  content: '2027-01-01T09:02:56.195Z'
-  status: '2027-01-01T09:02:56.195Z'
+  status: '2027-01-01T15:52:35.432Z'
+  content: '2027-01-01T15:52:35.432Z'
 labels:
   - portainer
   - greenfield
@@ -64,6 +64,9 @@ workflow_history:
   - at: '2027-01-01T09:02:56Z'
     from: In Progress
     status: Do odbioru Tomka
+  - at: '2027-01-01T15:52:35Z'
+    from: Do odbioru Tomka
+    status: Done
 ---
 
 ## Description
@@ -117,4 +120,6 @@ GitHub Actions 53110538532, commit cd95e8e. Pełny start z samego compose.yaml n
 2027-01-01. Niezależny przegląd po starcie na cd95e8e. Potwierdzono widoczność hosta w logu Actions i ponowną próbę zakładania konta po zmianie hasła. W realizacji są maskowanie adresów, dedykowane nazwy DNS bramy, jednokrotna inicjalizacja operatora i osobna wersja pakietu dla każdego przebiegu. Studio działa jako UID 0, więc nie odtworzono błędu dostępu. Sprawdzę czytelność wejść Edge Functions jako nieuprzywilejowany użytkownik. Bez zmian Patrona, MinIO i zatwierdzeń MCP.
 
 2027-01-01. Niezależny odbiór Gemini po poprawkach, wszystkie pięć punktów zamknięte. Actions 53115054642 na 9b72e96 uruchomił 15 usług i 3 etapy inicjalizacji. Kolizja nazw na sieci tunelu i zmiana zmiennej hasła po utworzeniu konta nie zakłóciły logowania. W logach nowych przebiegów brak domeny. Praktyczne wdrożenie i PB-080 pozostają oddzielne.
+
+Uporzadkowane (2027-01-01): zakres potwierdzony w pelnym 9/9 E2E i promocji :latest (run 53157515569, PB-082..PB-084).
 <!-- SECTION:NOTES:END -->

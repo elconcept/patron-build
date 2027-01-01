@@ -27,7 +27,7 @@ const email = process.env.PATRON_ADMIN_EMAIL || 'admin@patron.local';
 const dataDir = process.env.PATRON_DATA_DIR || '';
 assert.ok(dataDir, 'PATRON_DATA_DIR is required');
 const gatewayHost = process.env.PATRON_BIND_ADDR || '127.0.0.1';
-const gatewayPort = Number(process.env.PATRON_PORT || 8080);
+const gatewayPort = Number(process.env.PATRON_PORT || 28471);
 const envFile = process.env.E2E_ENV_FILE || '';
 const screenshotDir = resolve(process.env.E2E_SCREENSHOT_DIR || 'screenshots');
 const resultFile = process.env.E2E_RESULT_FILE || '';
@@ -254,7 +254,10 @@ try {
     assert.ok(!/nie potwierdzam/i.test(barText), `Perimeter bar still shows unknown status: ${barText}`);
     assert.match(barText, /bramka mcp/i, `Perimeter bar missing Bramka MCP: ${barText}`);
     assert.match(barText, /aktywna/i, `Perimeter bar missing aktywna: ${barText}`);
-    console.log(`Perimeter bar verified: posture=${posture}`);
+    // HIDE-MCP-WARNING-BANNER: top red MCP warning banner must remain hidden while PerimeterBar stays active.
+    assert.equal(await page.locator('[data-testid="mcp-security-banner"]').count(), 0,
+      'Top MCP warning banner should be hidden by HIDE-MCP-WARNING-BANNER');
+    console.log(`Perimeter bar verified: posture=${posture} (top MCP warning banner hidden)`);
   };
 
   // Authenticate via real /login form (never screenshot credentials).
@@ -413,13 +416,30 @@ try {
     case 'case-files': {
       await verifyPerimeterBar();
       const item = await createCase('Sprawa akt', 'CI-FILES');
+      // UI-I18N-PL: verify Polish buttons and absence of replaced English literals.
+      await page.getByRole('button', { name: 'Dodaj podfolder', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByRole('button', { name: 'Dodaj dokumenty', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByRole('button', { name: 'Przegląd tabelaryczny', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+      assert.equal(await page.getByRole('button', { name: 'Add Subfolder', exact: true }).count(), 0, 'English Add Subfolder still visible');
+      assert.equal(await page.getByRole('button', { name: 'Add Documents', exact: true }).count(), 0, 'English Add Documents still visible');
+      assert.equal(await page.getByRole('button', { name: 'Tabular Review', exact: true }).count(), 0, 'English Tabular Review still visible');
+      // CLOUD-CONSENT-UI: with PATRON_ALLOW_PRIVILEGED_CLOUD=true, checkbox must appear checked & disabled.
+      const cloudBox = page.locator('[data-testid="project-cloud-consent"]');
+      await cloudBox.waitFor({ state: 'visible', timeout: 15000 });
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="project-cloud-consent"]');
+        return Boolean(el && el.checked && el.disabled);
+      }, null, { timeout: 15000 });
+      assert.equal(await cloudBox.isChecked(), true, 'Cloud consent checkbox must be checked when global privileged cloud is allowed');
+      assert.equal(await cloudBox.isDisabled(), true, 'Cloud consent checkbox must be disabled when global privileged cloud is allowed');
+      console.log('Verified UI-I18N-PL buttons and CLOUD-CONSENT-UI checked+disabled checkbox.');
       const pdf = await makePdf('<h1>Patron Akta</h1><p>Karta akt do uploadu, podgladu i usuniecia.</p>');
       const doc = await uploadPdf({ page, origin, item, pdf, shot });
       await removePdf({ page, origin, item, document: doc, shot, api });
       await api(`/projects/${item.id}`, 204, undefined, 'DELETE');
       const list = await (await api('/projects')).json();
       assert.ok(!list.some(p => p.id === item.id), 'Deleted case still present in GET /projects');
-      notes.push('Create case, upload PDF, preview, delete PDF, delete case, perimeter bar OK');
+      notes.push('Create case, UI-I18N-PL + HIDE-MCP-WARNING-BANNER + CLOUD-CONSENT-UI, upload/preview/delete PDF, delete case OK');
       break;
     }
 
@@ -512,6 +532,7 @@ try {
       const versionId = compose('exec', '-T', 'db', 'psql', '-XAt', '-U', 'postgres', '-c',
         `select current_version_id from public.documents where id='${res.documentId}'`);
       assert.match(versionId, /^[0-9a-f-]{36}$/, 'Missing current_version_id for OCR document');
+      await page.waitForLoadState('networkidle').catch(() => {});
       compose('restart', 'backend');
       await waitForBackendHealthy();
       const retrievalRaw = pipe(readFileSync('tests/e2e/scan.retrieval.cjs'), 'exec', '-T',

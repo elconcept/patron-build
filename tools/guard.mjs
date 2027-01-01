@@ -12,6 +12,7 @@ import { readSources } from './sources.mjs';
 
 const contract = JSON.parse(readFileSync('policy/contract.json', 'utf8'));
 const patches = ['docker.patch', 'url.patch', 'models.patch', 'schema.patch', 'index.patch', 'status-auth.patch', 'repertorium.patch'].map(p => resolve('changes', p));
+const scripts = ['ui-i18n-pl.mjs', 'hide-mcp-warning-banner.mjs', 'cloud-consent-ui.mjs'].map(s => resolve('changes', s));
 const copies = new Map([
   ['backend/src/lib/retrieval/server-index.ts', 'changes/server-index.ts'],
   ['backend/ocr.cjs', 'changes/ocr.cjs'],
@@ -46,7 +47,7 @@ function readInput(dir, name) {
 }
 
 export function checkInputs(upstream, changes = 'changes') {
-  assert.deepEqual(Object.keys(contract.scope).sort(), ['EMBED','MODELS','NODE','OCR','PG-INDEX','PUBLIC-URL','REPERTORIUM','SCHEMA','SKILLS','STATUS-AUTH','URL','WORKFLOWS']);
+  assert.deepEqual(Object.keys(contract.scope).sort(), ['CLOUD-CONSENT-UI','EMBED','HIDE-MCP-WARNING-BANNER','MODELS','NODE','OCR','PG-INDEX','PUBLIC-URL','REPERTORIUM','SCHEMA','SKILLS','STATUS-AUTH','UI-I18N-PL','URL','WORKFLOWS']);
   assert.ok(lstatSync(changes).isDirectory(), 'Expected changes directory');
   assert.deepEqual(readdirSync(changes).sort(), Object.keys(contract.changes).sort(), 'Unexpected changes directory contents');
   for (const [dir, files] of [[upstream, contract.instructions], [changes, contract.changes]]) {
@@ -83,13 +84,21 @@ export function verifyChanges(dir) {
   const temp = mkdtempSync(join(tmpdir(), 'patron-index-'));
   try {
     const env = { GIT_INDEX_FILE: join(temp,'index') };
+    const work = join(temp,'work');
+    mkdirSync(work);
     git(dir, ['read-tree','HEAD'], env);
     git(dir, ['apply','--cached','--whitespace=error', ...patches], env);
+    git(dir, ['checkout-index','-a','--prefix=' + work + '/'], env);
     for (const [dest, source] of copies) {
       assert.deepEqual(readInput(dir,dest), readFileSync(source), 'Unexpected copy: ' + dest);
-      git(dir, ['add','-f','--',dest], env);
+      copyFileSync(source, join(work, dest));
     }
-    const expected = git(dir, ['write-tree'], env).trim();
+    for (const script of scripts) {
+      execFileSync(process.execPath, [script, work, '--strict'], { stdio: 'pipe' });
+    }
+    const workEnv = { ...env, GIT_WORK_TREE: work };
+    git(dir, ['add','-A'], workEnv);
+    const expected = git(dir, ['write-tree'], workEnv).trim();
     assert.equal(git(dir, ['diff','--cached','--name-only',expected]), '');
   } finally {
     rmSync(temp, {recursive:true, force:true});
@@ -113,6 +122,10 @@ export function prepare(target) {
       copyFileSync(source, join(dir,dest), constants.COPYFILE_EXCL);
       git(dir, ['add','-f','--',dest]);
     }
+    for (const script of scripts) {
+      execFileSync(process.execPath, [script, dir, '--strict'], { stdio: 'pipe' });
+    }
+    git(dir, ['add','-u']);
     verifyChanges(dir);
   } catch (error) {
     rmSync(dir, {recursive:true, force:true});
@@ -128,7 +141,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const temp = arg ? null : mkdtempSync(join(tmpdir(), 'patron-guard-'));
     try {
       prepare(arg || join(temp, 'patron'));
-      console.log('HARDGATE OK — verified URL, MODELS, NODE, WORKFLOWS, SCHEMA, SKILLS, EMBED, OCR, PG-INDEX, PUBLIC-URL, REPERTORIUM, STATUS-AUTH and clean submodule.');
+      console.log('HARDGATE OK — verified URL, MODELS, NODE, WORKFLOWS, SCHEMA, SKILLS, EMBED, OCR, PG-INDEX, PUBLIC-URL, REPERTORIUM, STATUS-AUTH, UI-I18N-PL, HIDE-MCP-WARNING-BANNER, CLOUD-CONSENT-UI and clean submodule.');
     } finally {
       if (temp) rmSync(temp, {recursive:true, force:true});
     }

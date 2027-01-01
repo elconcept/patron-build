@@ -1,15 +1,15 @@
 ---
 id: PB-078
 title: Zrównoleglij GitHub Actions (matrix i cache) z zachowaniem HARDGATE
-status: Do odbioru Tomka
+status: Done
 assignee:
   - '@coordinator'
 created_date: '2027-01-01T00:33:48Z'
-updated_date: '2027-01-01T05:25:43Z'
+updated_date: '2027-01-01T15:52:34Z'
 field_updated_at:
-  status: '2027-01-01T05:25:43.687Z'
+  status: '2027-01-01T15:52:34.587Z'
   assignee: '2027-01-01T01:12:49.454Z'
-  content: '2027-01-01T05:25:43.687Z'
+  content: '2027-01-01T15:52:34.587Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -30,6 +30,9 @@ workflow_history:
     from: In Progress
     status: Do odbioru Tomka
     checked: {ac: [1, 2], dod: [1]}
+  - at: '2027-01-01T15:52:34Z'
+    from: Do odbioru Tomka
+    status: Done
 ---
 
 ## Description
@@ -53,4 +56,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 2027-01-01: Niezależny werdykt GPT Astra 6.3 Max (Round 3): PASS (w tym testy Compose 2.38.2 + Buildx 0.39.1 pusty/odtworzony cache dla backend i frontend, actionlint PASS, 38/38 testów, 23/23 mutacji negatywnych, HARDGATE OK). Przekazano do odbioru Tomka.
+
+Uporzadkowane (2027-01-01): zakres potwierdzony w pelnym 9/9 E2E i promocji :latest (run 53157515569, PB-082..PB-084).
 <!-- SECTION:NOTES:END -->

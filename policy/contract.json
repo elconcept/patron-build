@@ -34,7 +34,10 @@
     "server-index.ts": "3351f857d62aa731b409aaf018f92d802d8bcd976ba9fbb3369d09ffadee6031",
     "public-origin.cjs": "0fa65ec51a565c9cad45c8af2caa246e2b1757d4dee3b2414b7f515af5e15949",
     "status-auth.patch": "16f2b89ee4a6df81dddfc28ab5df86053d975e7c1d0b9281ebd2abbd92b1844f",
-    "repertorium.patch": "a87da5fefc121539d147c6823ec244fa51a6f02efe264b8f89a13fefd7b74747"
+    "repertorium.patch": "a87da5fefc121539d147c6823ec244fa51a6f02efe264b8f89a13fefd7b74747",
+    "ui-i18n-pl.mjs": "52ab89afee5b09d09c1911ccb7c2f407f1485c0fe1319a3b1a00222ad26ec069",
+    "hide-mcp-warning-banner.mjs": "b9e7d6cf42ab0ddf76243568eed12267583305d39935778cf166c4bafc6551fa",
+    "cloud-consent-ui.mjs": "e2085f4a614d9077727768961c88f1e65a5df67815f9f9a42119b3238828b318"
   },
   "scope": {
     "URL": [
@@ -93,6 +96,21 @@
     ],
     "REPERTORIUM": [
       "M backend/src/lib/mcp/index.ts"
+    ],
+    "UI-I18N-PL": [
+      "M frontend/src/app/components/projects/ProjectPage.tsx",
+      "M frontend/src/app/components/projects/ProjectPageParts.tsx",
+      "M frontend/src/app/components/tabular/AddColumnModal.tsx",
+      "M frontend/src/app/components/tabular/AddNewTRModal.tsx",
+      "M frontend/src/app/components/tabular/TRTable.tsx",
+      "M frontend/src/app/components/tabular/TabularReviewView.tsx",
+      "M frontend/src/app/components/tabular/exportToExcel.ts"
+    ],
+    "HIDE-MCP-WARNING-BANNER": [
+      "M frontend/src/app/(pages)/layout.tsx"
+    ],
+    "CLOUD-CONSENT-UI": [
+      "M frontend/src/app/components/projects/ProjectPage.tsx"
     ]
   }
 }

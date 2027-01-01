@@ -93,3 +93,30 @@ Dla testów odrzuć wyłącznie nową bazę i wolumeny odizolowanego stosu.
   bez proxy do innych hostów/bucketów i bez przepisywania innych URL-i. Testy
   negatywne muszą zwracać `403` bez podpisu, z podmienionym podpisem, dla
   listowania i prób zapisu.
+- **UI-I18N-PL (zgoda 2027-01-01, SHA `85165264719ec9ba2d8bba3246323671fa19810b`).**
+  Wyłącznie precyzyjny skrypt etapu budowy (`changes/ui-i18n-pl.mjs`) podmieniający
+  pozostałe angielskie literały UI (`Tabular Review` / `Tabular Reviews` /
+  `Assistant in Tabular Review`, `Add Subfolder`, `Add Documents`) na polskie
+  odpowiedniki w 7 wskazanych komponentach frontendu (`ProjectPage.tsx`,
+  `ProjectPageParts.tsx`, `AddColumnModal.tsx`, `AddNewTRModal.tsx`, `TRTable.tsx`,
+  `TabularReviewView.tsx`, `exportToExcel.ts`). Granica: wyłącznie wymienione
+  etykiety UI, bez zmian logiki, API, `i18n/en.ts` ani backendu; łatwe do
+  całkowitego wycofania po poprawce w upstreamie.
+- **HIDE-MCP-WARNING-BANNER (zgoda 2027-01-01, SHA `85165264719ec9ba2d8bba3246323671fa19810b`).**
+  Wyłącznie chirurgiczny skrypt etapu budowy (`changes/hide-mcp-warning-banner.mjs`)
+  usuwający montowanie górnego czerwonego banera `<McpSecurityBanner />` w
+  `frontend/src/app/(pages)/layout.tsx`. Granica: wyłącznie ukrycie wizualnego
+  banera na górze ekranu po stronie frontendu; zero ingerencji w działanie bramki
+  MCP Security Gateway, audyt, `/admin/audit` ani dolny pasek `PerimeterBar`;
+  łatwe do wycofania przez usunięcie wywołania skryptu.
+- **CLOUD-CONSENT-UI (zgoda 2027-01-01, SHA `85165264719ec9ba2d8bba3246323671fa19810b`).**
+  Wyłącznie skrypt etapu budowy (`changes/cloud-consent-ui.mjs`) w
+  `frontend/src/app/components/projects/ProjectPage.tsx`: odczyt
+  `useEgressConfig()` tak, aby gdy globalna zgoda Operatora
+  (`PATRON_ALLOW_PRIVILEGED_CLOUD=true`) dopuszcza modele chmurowe dla wszystkich
+  spraw, checkbox `Model chmurowy` na pasku sprawy wyświetlał stan zaznaczony
+  i tylko do odczytu (`checked` + `disabled`) z polskim opisem w dymku, zamiast
+  wprowadzać w błąd odznaczonym polem pod banerem „model chmurowy DOZWOLONY”.
+  Granica: wyłącznie warstwa prezentacji checkboxa; przy
+  `PATRON_ALLOW_PRIVILEGED_CLOUD=false` zachowane jest 100% natywne zachowanie
+  per-sprawa (ADR-0128); zero zmian w backendzie, egress guard ani audycie.

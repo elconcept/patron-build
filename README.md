@@ -16,9 +16,9 @@ Cała trwałość stosu (baza, pliki MinIO, Supabase, konfiguracja konektorów i
 ```yaml
 # Patron · Portainer / Docker Standalone · Linux amd64
 # Wymagane zmienne (bez nich stos nie wystartuje):
-#   - PATRON_PUBLIC_URL  (np. https://patron.example.com lub http://192.168.10.20:8080)
+#   - PATRON_PUBLIC_URL  (np. https://patron.example.com lub http://192.168.10.20:28471)
 #   - PATRON_DATA_DIR    (bazowy katalog na hoście dla wszystkich bind mountów i models.toml, np. /srv/patron)
-# Brama patron-web publikuje port bezpośrednio na hoście (${PATRON_BIND_ADDR:-0.0.0.0}:${PATRON_PORT:-8080}:8080).
+# Brama patron-web publikuje port bezpośrednio na hoście (${PATRON_BIND_ADDR:-0.0.0.0}:${PATRON_PORT:-28471}:8080).
 x-setup: &setup ${PATRON_SETUP_IMAGE:-concept5400/patron:setup-53155916850-1}
 x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron:backend-sha-481f15d07a920cc222a7403d}
 x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron:frontend-sha-481f15d07a920cc222a7403d}
@@ -364,7 +364,7 @@ services:
       frontend: {condition: service_healthy}
       api-gw: {condition: service_healthy}
     ports:
-      - "${PATRON_BIND_ADDR:-0.0.0.0}:${PATRON_PORT:-8080}:8080"
+      - "${PATRON_BIND_ADDR:-0.0.0.0}:${PATRON_PORT:-28471}:8080"
     user: nginx
     read_only: true
     cap_drop: [ALL]
@@ -388,7 +388,7 @@ Zmienne wpisujesz w Portainerze w sekcji **Environment variables** (albo w pliku
 
 | Zmienna | Co wpisać | Przykład |
 |---|---|---|
-| **`PATRON_PUBLIC_URL`** | Dokładny adres (origin), pod którym będziesz otwierać Patrona w przeglądarce — **bez ukośnika na końcu**. Nie ma wartości domyślnej. | `https://patron.example.com` (przez Cloudflare Tunnel / reverse proxy) albo `http://192.168.10.20:8080` (bezpośrednio w zaufanym VLAN-ie) |
+| **`PATRON_PUBLIC_URL`** | Dokładny adres (origin), pod którym będziesz otwierać Patrona w przeglądarce — **bez ukośnika na końcu**. Nie ma wartości domyślnej. | `https://patron.example.com` (przez Cloudflare Tunnel / reverse proxy) albo `http://192.168.10.20:28471` (bezpośrednio w zaufanym VLAN-ie) |
 | **`PATRON_DATA_DIR`** | Ścieżka bezwzględna do **jednego bazowego katalogu na hoście**, w którym stos automatycznie utworzy bind mounty całej trwałości (PostgreSQL/Supabase, MinIO, Patron, klucze instalacji i `models.toml`). | `/srv/patron` (katalog musi istnieć na hoście przed startem: `mkdir -p /srv/patron`) |
 
 > Zmiana `PATRON_PUBLIC_URL` nie wymaga przebudowy obrazów — adres oraz klucz publikacyjny Supabase każdej instalacji są wstrzykiwane przy starcie kontenera `frontend`.
@@ -402,7 +402,7 @@ Stos wystartuje w pełni sprawny z wartościami domyślnymi, jednak w docelowym 
 | `PATRON_ADMIN_EMAIL` | `admin@patron.local` | Login (email) pierwszego konta operatora. |
 | `PATRON_ADMIN_PASSWORD` | *(puste — auto-generowane)* | Własne hasło operatora. Jeśli pozostanie puste, przy pierwszym starcie stos wygeneruje losowe 48-znakowe hasło i zapisze je w `${PATRON_DATA_DIR}/install/.env`. Późniejsza zmiana zmiennej w Portainerze **nie resetuje** istniejącego hasła. |
 | `PATRON_BIND_ADDR` | `0.0.0.0` | Adres interfejsu hosta, na którym `patron-web` wystawia port. Domyślnie `0.0.0.0` (dostępny w zaufanym VLAN-ie / subnecie). Możesz zawęzić np. do IP konkretnego VLAN-u (`192.168.10.20`) lub `127.0.0.1` (tylko lokalny tunel/proxy). |
-| `PATRON_PORT` | `8080` | Port TCP na hoście mapowany na bramę `patron-web:8080`. W Cloudflare Tunnel lub reverse proxy kierujesz ruch na `http://<IP-hosta>:${PATRON_PORT}`. |
+| `PATRON_PORT` | `28471` | Port TCP na hoście mapowany na bramę `patron-web:8080` (celowo wysoki, zazwyczaj wolny zamiast często zajętego `8080`). W Cloudflare Tunnel lub reverse proxy kierujesz ruch na `http://<IP-hosta>:${PATRON_PORT}`. |
 | `ALLOW_US_PROVIDERS` | `true` | Zgoda na dostawców LLM spoza EOG (OpenRouter, OpenAI, Anthropic, Google). Ustaw `false`, jeśli chcesz wymusić tryb lokalny (Ollama). |
 | `PATRON_ALLOW_PRIVILEGED_CLOUD` | `true` | Zgoda na modele chmurowe w sprawach oznaczonych tajemnicą zawodową. Ustaw `false`, aby blokować chmurę w takich sprawach. |
 | `OPENROUTER_API_KEY`<br>`ANTHROPIC_API_KEY`<br>`GEMINI_API_KEY`<br>`OPENAI_API_KEY` | *(puste)* | Klucze API dostawców LLM. **Zasada pierwszeństwa:** klucz ustawiony w Compose/`.env` ma pierwszeństwo nad GUI dla całej instalacji; jeśli pole jest puste, każdy użytkownik wpisuje własny klucz w GUI Patrona (**Ustawienia → Modele i klucze API** — zapis szyfrowany w tabeli `user_api_keys`). |
@@ -434,7 +434,7 @@ Stos wystartuje w pełni sprawny z wartościami domyślnymi, jednak w docelowym 
    ```sh
    sudo cat /srv/patron/install/.env
    ```
-6. Otwórz `${PATRON_PUBLIC_URL}/login` (lub w VLAN-ie `http://<IP-hosta>:8080/login`) i zaloguj się.
+6. Otwórz `${PATRON_PUBLIC_URL}/login` (lub w VLAN-ie `http://<IP-hosta>:28471/login`) i zaloguj się.
 
 ### Wariant B: Docker Compose z terminala
 ```sh

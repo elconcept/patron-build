@@ -135,7 +135,7 @@ jobs:
       COMPOSE_PROJECT_NAME: patron-${{ matrix.scenario }}
       PATRON_ADMIN_EMAIL: operator@patron.local
       PATRON_BIND_ADDR: 127.0.0.1
-      PATRON_PORT: "18080"
+      PATRON_PORT: "28471"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

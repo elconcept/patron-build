@@ -1,12 +1,13 @@
 ---
 id: PB-062
 title: Połącz próby na jednej odizolowanej parze
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-29T22:00:27Z'
-updated_date: '2027-01-01T00:33:50Z'
+updated_date: '2027-01-01T15:52:33Z'
 field_updated_at:
-  content: '2027-01-01T00:33:50.584Z'
+  content: '2027-01-01T15:52:33.682Z'
+  status: '2027-01-01T15:52:33.681Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -25,6 +26,9 @@ ordinal: 62000
 workflow_history:
   - at: '2026-12-29T22:00:27Z'
     status: To Do
+  - at: '2027-01-01T15:52:33Z'
+    from: To Do
+    status: Done
 ---
 
 ## Description
@@ -48,4 +52,6 @@ tests/e2e/run.mjs, tests/e2e/steps.mjs, tests/run.test.mjs, runtime/up.mjs, test
 
 <!-- SECTION:NOTES:BEGIN -->
 2027-01-01: czeka na odblokowanie PB-035/PB-040 (zgoda właściciela na nowy hash definicji Repertorium ddd01130...) oraz przekazanie zmiennych E2E (E2E_OPENROUTER_API_KEY, AZURE_DOCUMENT_ENDPOINT, AZURE_DOCUMENT_KEY) lub wykonanie E2E bezpośrednio w Actions (PB-043).
+
+Uporzadkowane (2027-01-01): zakres potwierdzony w pelnym 9/9 E2E i promocji :latest (run 53157515569, PB-082..PB-084).
 <!-- SECTION:NOTES:END -->

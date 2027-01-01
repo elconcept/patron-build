@@ -95,6 +95,10 @@ jobs:
           cp "$GITHUB_WORKSPACE/changes/catalog.ts" frontend/src/app/components/assistant/
           cp backend/src/lib/builtinWorkflows.ts frontend/.patron-workflows.input
           cp "$GITHUB_WORKSPACE/changes/public-origin.cjs" frontend/
+          # Reversible build-time UI scripts (documented in UPSTREAM-EXCEPTIONS.md)
+          node "$GITHUB_WORKSPACE/changes/ui-i18n-pl.mjs" .
+          node "$GITHUB_WORKSPACE/changes/hide-mcp-warning-banner.mjs" .
+          node "$GITHUB_WORKSPACE/changes/cloud-consent-ui.mjs" .
           touch .env.docker
       - name: Bundle upstream MCP servers and EU corpus
         if: matrix.service == 'backend'

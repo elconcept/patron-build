@@ -4,9 +4,9 @@ title: Dodaj efemeryczny dostęp Tailscale
 status: To Do
 assignee: []
 created_date: '2026-12-29T15:05:14Z'
-updated_date: '2027-01-01T04:03:18Z'
+updated_date: '2027-01-01T15:52:36Z'
 field_updated_at:
-  content: '2027-01-01T04:03:18.634Z'
+  content: '2027-01-01T15:52:36.354Z'
 labels: []
 milestone: m-7
 dependencies:
@@ -42,4 +42,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 2027-01-01 (decyzja właściciela PB3): Tailscale niepotrzebny. Dostęp GitHub Actions do inferencji docelowo przez Cloudflare Tunnel (bez dodatkowego logowania CF Access), z policy ograniczającą do zakresów IP GitHub Actions oraz autoryzacją Bearer na bramce. Nie wdrażać publicznego endpointu przed wyborem gatewaya i akceptacją organizatora; nadal wymaga wcześniejszego pełnego E2E (PB-043).
+
+Zarchiwizowane (2027-01-01): nieaktualny wariant (Tailscale/CPA/przed-MVP); zastapione przez Portainer/VLAN + GitHub Actions 9-VM E2E.
 <!-- SECTION:NOTES:END -->

@@ -1,12 +1,13 @@
 ---
 id: PB-040
 title: Wywołaj każdy MCP i Repertorium
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-29T15:05:13Z'
-updated_date: '2027-01-01T00:33:24Z'
+updated_date: '2027-01-01T15:52:29Z'
 field_updated_at:
-  content: '2027-01-01T00:33:24.288Z'
+  content: '2027-01-01T15:52:29.240Z'
+  status: '2027-01-01T15:52:29.239Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -23,6 +24,9 @@ ordinal: 40000
 workflow_history:
   - at: '2026-12-29T15:05:13Z'
     status: To Do
+  - at: '2027-01-01T15:52:29Z'
+    from: To Do
+    status: Done
 ---
 
 ## Description
@@ -46,4 +50,6 @@ tests/e2e/mcp.mjs, tests/e2e/reads.cjs, tests/reads.test.mjs, docs/reports. Spra
 
 <!-- SECTION:NOTES:BEGIN -->
 2027-01-01: zablokowane przez dryf hashu definicji usługi Repertorium ujawniony w próbie PB-035 (e35976ab... -> ddd01130..., origin i 8 findings bez zmian). Wymaga zgody właściciela na aktualizację pinu w runtime/connectors.mjs zanim uruchomimy próbę 8/8 MCP.
+
+Uporzadkowane (2027-01-01): zakres potwierdzony w pelnym 9/9 E2E i promocji :latest (run 53157515569, PB-082..PB-084).
 <!-- SECTION:NOTES:END -->

@@ -20,7 +20,7 @@ export async function uploadPdf({ page, origin, item, pdf, shot }) {
 
   let fileInput = page.locator('input[type="file"]').first();
   if (!(await fileInput.count())) {
-    const addDocsBtn = page.getByRole('button', { name: 'Add Documents', exact: true });
+    const addDocsBtn = page.getByRole('button', { name: /^(Dodaj dokumenty|Add Documents)$/ });
     const dropzone = page.getByText('Drop PDF or DOCX files here');
     await Promise.race([
       addDocsBtn.waitFor({ state: 'visible' }).catch(() => {}),
@@ -32,7 +32,7 @@ export async function uploadPdf({ page, origin, item, pdf, shot }) {
     } else if (await dropzone.isVisible()) {
       await dropzone.click();
     } else {
-      await page.locator('button:has-text("Add Documents")').first().click();
+      await page.locator('button:has-text("Dodaj dokumenty"), button:has-text("Add Documents")').first().click();
     }
   }
 

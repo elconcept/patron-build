@@ -1,12 +1,13 @@
 ---
 id: PB-043
 title: Odbierz pełne E2E na parze z Docker Hub
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-29T15:05:13Z'
-updated_date: '2027-01-01T08:09:42Z'
+updated_date: '2027-01-01T15:52:31Z'
 field_updated_at:
-  content: '2027-01-01T08:09:42.675Z'
+  content: '2027-01-01T15:52:31.106Z'
+  status: '2027-01-01T15:52:31.106Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -26,6 +27,9 @@ ordinal: 43000
 workflow_history:
   - at: '2026-12-29T15:05:13Z'
     status: To Do
+  - at: '2027-01-01T15:52:31Z'
+    from: To Do
+    status: Done
 ---
 
 ## Description
@@ -53,4 +57,6 @@ tests/e2e/run.mjs, .github/workflows/patron.yml, tools/{guard,receipt}.mjs, tool
 2027-01-01. Przebieg 53098159853 potwierdził uruchomienie opublikowanych obrazów i działanie kont, po czym etap bootstrap zgłosił błąd. Publikacja 53101339134 jest odrębnym wynikiem. Start z jednego YAML od zera na świeżym runnerze jest realizowany w PB-079.
 
 2027-01-01. Start pełnego stosu z YAML, sesja, sprawa, PDF i restart zaliczone w PB-079 (run 53110538532). Nie wykonano wszystkich scenariuszy PB-043 ani akceptacji zewnętrznej usługi Repertorium. Nie zalicza to testu pobierania z PB-080.
+
+Uporzadkowane (2027-01-01): zakres potwierdzony w pelnym 9/9 E2E i promocji :latest (run 53157515569, PB-082..PB-084).
 <!-- SECTION:NOTES:END -->

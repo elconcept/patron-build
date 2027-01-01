@@ -4,10 +4,10 @@ title: Zweryfikuj recepturę przed decyzją właściciela
 status: Do odbioru Tomka
 assignee: []
 created_date: '2026-12-29T23:29:43Z'
-updated_date: '2027-01-01T05:28:55Z'
+updated_date: '2027-01-01T15:52:41Z'
 field_updated_at:
-  content: '2027-01-01T05:28:55.397Z'
   status: '2027-01-01T05:28:55.396Z'
+  content: '2027-01-01T15:52:41.669Z'
 labels: []
 milestone: m-6
 dependencies:
@@ -54,4 +54,6 @@ docs/reports, dokumentacja Backlog.md. Niezależny przegląd zakresu, izolacji s
 - node tools/guard.mjs --recipe: 3eaabb156c59430a4566e7188d199f4e82641cdd2f670886db60bf220b59c904
 - git ls-tree -rz HEAD -- ... | sha256sum: 3eaabb156c59430a4566e7188d199f4e82641cdd2f670886db60bf220b59c904
 HARDGATE OK, UPSTREAM-EXCEPTIONS.md i policy/contract.json bez zmian. Czeka na decyzję właściciela o aktualizacji PATRON_APPROVED_RECIPE (oraz osobną decyzję ws. dryfu hashu Repertorium e35976ab... -> ddd01130...).
+
+Zarchiwizowane (2027-01-01): nieaktualny wariant (Tailscale/CPA/przed-MVP); zastapione przez Portainer/VLAN + GitHub Actions 9-VM E2E.
 <!-- SECTION:NOTES:END -->
