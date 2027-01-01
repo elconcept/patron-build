@@ -4,9 +4,9 @@ title: Portainer — jeden Compose z Patronem, całym Supabase i MinIO
 status: In Progress
 assignee: []
 created_date: '2027-01-01T06:56:12Z'
-updated_date: '2027-01-01T06:56:39Z'
+updated_date: '2027-01-01T07:27:46Z'
 field_updated_at:
-  content: '2027-01-01T06:56:39.759Z'
+  content: '2027-01-01T07:27:46.296Z'
 labels:
   - portainer
   - greenfield
@@ -23,6 +23,16 @@ references:
   - https://github.com/elconcept/patron-build/actions/runs/53098159853
 modified_files:
   - .github/workflows/minio.yml
+  - runtime/portainer/
+  - compose.yaml
+  - compose.dev.yaml
+  - runtime/up.mjs
+  - tests/compose.test.mjs
+  - tests/e2e/portainer.mjs
+  - .github/workflows/portainer.yml
+  - README.md
+  - docs/runtime.md
+  - docs/publishing.md
 priority: high
 ordinal: 79000
 workflow_history:
@@ -65,4 +75,8 @@ Wydanie dla Docker Standalone. Tomek wkleja jeden plik do Stacks → Web editor 
 
 <!-- SECTION:NOTES:BEGIN -->
 2027-01-01. Backend i frontend opublikowane, MinIO opublikowane. Poprzedni Compose wymagał plików z hosta i lokalnego buildu. W realizacji jest pakiet pełnego Supabase. Dotychczasowy E2E zatrzymał się na bootstrap. PB-035 i PB-040 obejmują zmianę definicji Repertorium, bez rozszerzenia zgód.
+
+2027-01-01. Badam i pakuję pełny domyślny zestaw Supabase z rewizji a9995334. Zawiera Studio, Envoy, Auth, REST, Realtime, Storage, imgproxy, Meta, Edge Functions, PostgreSQL oraz Supavisor. Osobno Patron backend, frontend i MinIO. Poprzedni YAML w katalogu bez plików nie przechodził nawet interpolacji ANON_KEY. Obrazy i źródła Patrona pozostają bez zmian. Następny krok to próba bez istniejącej bazy na runnerze Actions.
+
+2027-01-01. Zachowujemy adres MinIO z instrukcji Patrona i nie wprowadzamy zmian w podpisanych URL. Operację Pobierz PDF ze sprawy w przeglądarce po wdrożeniu zapisano osobno w PB-080. W Actions nadal sprawdzamy zapis przez API, odczyt dokumentu, podgląd i trwałość po restarcie.
 <!-- SECTION:NOTES:END -->
