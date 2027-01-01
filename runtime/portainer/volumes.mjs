@@ -23,6 +23,8 @@ function copy(service, file, source) {
   cpSync(source, target, { recursive: true });
   chmodSync(target, 0o444);
 }
+// The upstream Realtime healthcheck interpolates ANON_KEY from its .env.
+services.realtime.environment.ANON_KEY = env.ANON_KEY;
 for (const name of ['db','auth','api-gw','storage','meta','studio','functions','supavisor','realtime']) {
   profile(name, services[name].environment);
 }
@@ -30,7 +32,8 @@ const rest = services.rest.environment;
 write('rest', 'jwt', rest.PGRST_JWT_SECRET);
 rest.PGRST_JWT_SECRET = '@/run/patron/jwt';
 write('rest', 'postgrest.conf', Object.entries(rest).map(([key, value]) =>
-  key.slice(6).toLowerCase().replaceAll('_', '-') + ' = ' + JSON.stringify(value)).join('\n') + '\n');
+  (key === 'PGRST_APP_SETTINGS_JWT_EXP' ? 'app.settings.jwt_exp' : key.slice(6).toLowerCase().replaceAll('_', '-')) +
+  ' = ' + JSON.stringify(value)).join('\n') + '\n');
 for (const file of ['webhooks','jwt','roles','privileges','_supabase','logs','pooler','realtime']) {
   copy('db', file + '.sql', upstream + 'db/' + file + '.sql');
 }

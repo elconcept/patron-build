@@ -62,8 +62,8 @@ jobs:
           cd "$RUNNER_TEMP/package"
           docker buildx build --load \
             --secret id=web,env=PUBLIC_KEY --secret id=origin,env=PUBLIC_ORIGIN \
-            -t "$REPOSITORY:setup-8516526-1" -f portainer/Dockerfile .
-          docker run --rm --entrypoint sh "$REPOSITORY:setup-8516526-1" -ec '
+            -t "$REPOSITORY:setup-8516526-2" -f portainer/Dockerfile .
+          docker run --rm --entrypoint sh "$REPOSITORY:setup-8516526-2" -ec '
             command -v openssl
             mc --version
             test -s supabase/utils/generate-keys.sh
@@ -74,4 +74,4 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "${REPOSITORY%/*}" --password-stdin
-          docker push "$REPOSITORY:setup-8516526-1"
+          docker push "$REPOSITORY:setup-8516526-2"
