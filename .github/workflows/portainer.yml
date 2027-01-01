@@ -29,6 +29,13 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: supabase/supabase
+          ref: a999533493fb15e2699f280eb032a0816e060b5a
+          path: upstream
+          sparse-checkout: docker
+          persist-credentials: false
       - name: Collect the official Supabase Docker distribution and the Patron schema
         run: |
           dir="$RUNNER_TEMP/package"
@@ -36,14 +43,8 @@ jobs:
           git -C patron archive "$(jq -r .sources.patron release.json)" backend/schema.sql | tar -C "$dir/patron" -x
           git -C "$dir/patron" apply "$GITHUB_WORKSPACE/changes/schema.patch"
           mv "$dir/patron/backend/schema.sql" "$dir/"
-          rev=a999533493fb15e2699f280eb032a0816e060b5a
-          git init -q "$RUNNER_TEMP/upstream"
-          git -C "$RUNNER_TEMP/upstream" remote add origin https://github.com/supabase/supabase.git
-          git -C "$RUNNER_TEMP/upstream" sparse-checkout set docker
-          git -C "$RUNNER_TEMP/upstream" -c remote.origin.promisor=true -c remote.origin.partialclonefilter=blob:none fetch -q --no-tags --depth=1 --filter=blob:none origin "$rev"
-          git -C "$RUNNER_TEMP/upstream" checkout --quiet --detach FETCH_HEAD
-          cp -a "$RUNNER_TEMP/upstream/docker/." "$dir/supabase/"
-          cp "$RUNNER_TEMP/upstream/LICENSE" "$dir/supabase/LICENSE"
+          cp -a "upstream/docker/." "$dir/supabase/"
+          cp "upstream/LICENSE" "$dir/supabase/LICENSE"
           cp -R runtime/portainer "$dir/"
           cp runtime/db/initialize.sh runtime/connectors.mjs "$dir/"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
@@ -61,7 +62,7 @@ jobs:
           if (PUBLIC_API !== PUBLIC_ORIGIN + '/backend') throw Error('Expected a shared origin with /backend')
           JS
           cd "$RUNNER_TEMP/package"
-          docker buildx build --load --cache-from type=gha,scope=portainer-setup --cache-to type=gha,scope=portainer-setup,mode=max \
+          docker buildx build --load \
             --secret id=web,env=PUBLIC_KEY --secret id=origin,env=PUBLIC_ORIGIN \
             -t "$REPOSITORY:setup-8516526-1" -f portainer/Dockerfile .
           docker run --rm --entrypoint sh "$REPOSITORY:setup-8516526-1" -ec '
