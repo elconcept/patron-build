@@ -3,8 +3,8 @@
 # when omitted on first start, a random password is generated and stored in .env on the install volume.
 # Only patron-web joins the tunnel network. All other services and data stay on this stack.
 x-setup: &setup ${PATRON_SETUP_IMAGE:-concept5400/patron:setup-53141640236-1}
-x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron:backend-sha-613d0e249b7326057ef92fa5}
-x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron:frontend-sha-613d0e249b7326057ef92fa5}
+x-backend: &backend ${PATRON_BACKEND_IMAGE:-concept5400/patron:backend-sha-cd534c7741ea1be02aa83ac7}
+x-frontend: &frontend ${PATRON_FRONTEND_IMAGE:-concept5400/patron:frontend-sha-cd534c7741ea1be02aa83ac7}
 x-ready: &ready
   interval: 5s
   timeout: 5s
