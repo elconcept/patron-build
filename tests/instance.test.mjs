@@ -24,7 +24,6 @@ const base = {
   GITHUB_EVENT_NAME: 'push',
   GITHUB_REF: 'refs/heads/main',
   EXPECTED_MAIN: commit,
-  PATRON_APPROVED_RECIPE: hash,
   GITHUB_RUN_ID: '123456789',
   GITHUB_RUN_ATTEMPT: '1',
   DOCKERHUB_USERNAME: 'sample',
@@ -82,7 +81,7 @@ test('przyjmuje push, schedule i workflow_dispatch', () => {
 test('wynik nie zależy od process.env', () => {
   assert.deepEqual(candidateImages(candidateEnv(), identity), candidateImages(candidateEnv(), identity));
   const keys = ['GITHUB_ACTIONS', 'GITHUB_REPOSITORY', 'GITHUB_REF', 'GITHUB_EVENT_NAME',
-    'EXPECTED_MAIN', 'PATRON_APPROVED_RECIPE', 'DOCKERHUB_USERNAME', 'IMAGE_TAG',
+    'EXPECTED_MAIN', 'DOCKERHUB_USERNAME', 'IMAGE_TAG',
     'EXPECTED_BACKEND_DIGEST', 'EXPECTED_FRONTEND_DIGEST'];
   const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   for (const key of keys) process.env[key] = 'tampered';
@@ -136,8 +135,6 @@ test('odrzuca niespójny commit, recepturę i nieprawidłowy EXPECTED_MAIN', () 
   reject(candidateEnv({ EXPECTED_MAIN: 'D'.repeat(40) }), {}, /Invalid env EXPECTED_MAIN/);
   reject(candidateEnv(), { hash: 'b'.repeat(64) }, /Unapproved acceptance inputs/);
   reject(candidateEnv(), { hash: 'xyz' }, /Unapproved acceptance inputs/);
-  reject(candidateEnv({ PATRON_APPROVED_RECIPE: 'g'.repeat(64) }), {}, /Unapproved acceptance inputs/);
-  reject(candidateEnv({ PATRON_APPROVED_RECIPE: 'a'.repeat(63) }), {}, /Unapproved acceptance inputs/);
 });
 
 test('odrzuca inny tag wydania', () => {
@@ -228,7 +225,6 @@ test('odrzuca brak każdego wymaganego klucza env', () => {
     GITHUB_REPOSITORY: /Unapproved acceptance inputs/,
     GITHUB_REF: /Unapproved acceptance inputs/,
     GITHUB_EVENT_NAME: /Unapproved acceptance inputs/,
-    PATRON_APPROVED_RECIPE: /Unapproved acceptance inputs/,
   };
   for (const key of [...Object.keys(base), 'IMAGE_TAG']) {
     const pattern = fixed[key] ?? new RegExp(key, 'i');

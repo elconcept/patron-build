@@ -32,7 +32,7 @@ function assertOrder(text, first, second) {
   assert.ok(i < j, `Expected ${first} before ${second}`);
 }
 
-const RECIPE_CMD = "git ls-tree -rz HEAD -- .github/workflows .gitmodules tools tests runtime compose.yaml changes policy UPSTREAM-EXCEPTIONS.md AGENTS.md package.json package-lock.json .gitattributes | sha256sum | cut -d' ' -f1";
+const RECIPE_CMD = "git ls-tree -rz HEAD -- changes policy UPSTREAM-EXCEPTIONS.md | sha256sum | cut -d' ' -f1";
 
 // Reusable validator exercised on both the real workflow and mutated negative fixtures.
 function validateWorkflow(source) {
@@ -43,7 +43,7 @@ function validateWorkflow(source) {
   assert.match(active, /cron: '[0-5]?\d \* \* \* \*'/);
   assert.match(active, /workflow_dispatch:/);
   assert.match(active, /cancel-in-progress: false/);
-  assert.doesNotMatch(active, /pull_request_target|workflow_run|secrets: inherit|upload-artifact|docker compose up|SUPABASE_SECRET_KEY|workflow_call|crazy-max/);
+  assert.doesNotMatch(active, /pull_request_target|workflow_run|secrets: inherit|upload-artifact|docker compose up|SUPABASE_SECRET_KEY|workflow_call|crazy-max|PATRON_APPROVED_RECIPE/);
   assert.equal(active.match(/contents: write/g)?.length, 2);
 
   // Pin every action to a 40-char SHA from the closed allowlist.
@@ -80,12 +80,9 @@ function validateWorkflow(source) {
   const topHeader = active.split('\njobs:\n')[0];
   assert.doesNotMatch(topHeader, /\benv:|secrets\.|DOCKERHUB/, 'Workflow must not declare top-level env/secrets');
 
-  // sync HARDGATE before any repository script.
+  // sync enforces current main before updating source pointers, with no whole-recipe gate.
   const sync = job('sync');
-  assert.ok(sync.includes('vars.PATRON_APPROVED_RECIPE'));
-  assert.match(sync, /if \[\[ "\$actual" != "\$APPROVED" \]\]; then[\s\S]*?\bexit 1\b[\s\S]*?fi/);
-  assertOrder(sync, RECIPE_CMD, 'if [[ "$actual" != "$APPROVED" ]]; then');
-  assertOrder(sync, 'exit 1', 'node tools/sources.mjs --update');
+  assertOrder(sync, 'git ls-remote --exit-code origin refs/heads/main', 'node tools/sources.mjs --update');
 
   // inspect checks guard, receipt, and registry via publish.sh --check (read-only token supported).
   const inspect = job('inspect');
@@ -117,13 +114,11 @@ function validateWorkflow(source) {
     "{ name: patron-backend-4, mode: backend, shard: '4/4' }",
     "{ name: patron-frontend, mode: frontend }",
   ]) assert.ok(verify.includes(entry), `Missing verify matrix entry: ${entry}`);
-  assert.ok(verify.includes('vars.PATRON_APPROVED_RECIPE'));
-  assert.ok(verify.includes('[[ "$actual" == "$APPROVED" ]] || { echo \'::error::HARDGATE unreviewed recipe\'; exit 1; }'));
-  assertOrder(verify, RECIPE_CMD, 'git submodule update');
-  assertOrder(verify, RECIPE_CMD, 'npm run verify');
-  assertOrder(verify, RECIPE_CMD, 'actions/cache/restore');
-  assertOrder(verify, RECIPE_CMD, 'bash tools/test-patron.sh backend "${{ matrix.shard }}"');
-  assertOrder(verify, RECIPE_CMD, 'bash tools/test-patron.sh frontend');
+  assertOrder(verify, 'git submodule update', 'node tools/guard.mjs');
+  assertOrder(verify, 'node tools/guard.mjs', 'npm run verify');
+  assertOrder(verify, 'node tools/guard.mjs', 'actions/cache/restore');
+  assertOrder(verify, 'node tools/guard.mjs', 'bash tools/test-patron.sh backend "${{ matrix.shard }}"');
+  assertOrder(verify, 'node tools/guard.mjs', 'bash tools/test-patron.sh frontend');
   const verifySteps = verify.split('\n      - ').slice(1);
   const verifySaveSteps = verifySteps.filter(s => s.includes('actions/cache/save@'));
   assert.equal(verifySaveSteps.length, 1);
@@ -212,7 +207,6 @@ function validateWorkflow(source) {
   assert.match(pullBlock, /secrets\.DOCKERHUB_READ_TOKEN \|\| secrets\.DOCKERHUB_TOKEN/);
   assert.equal(e2e.match(/DOCKERHUB_TOKEN/g)?.length, 2, 'DOCKERHUB_TOKEN may only appear in pullBlock');
   assert.doesNotMatch(acceptBlock, /DOCKERHUB_TOKEN|DOCKERHUB_READ_TOKEN|GITHUB_TOKEN|GH_TOKEN|github\.token/);
-  assert.match(acceptBlock, /vars\.PATRON_APPROVED_RECIPE/);
   assert.match(acceptBlock, /GITHUB_OUTPUT/);
   for (const key of ['AZURE_DOCUMENT_ENDPOINT', 'AZURE_DOCUMENT_KEY', 'E2E_OPENROUTER_API_KEY']) {
     assert.equal(active.split('secrets.' + key).length, 2, `Secret ${key} must appear only once in workflow`);
@@ -232,7 +226,7 @@ function validateWorkflow(source) {
   assert.ok(promote.includes('EXPECTED_BACKEND_DIGEST: ${{ needs.image_backend.outputs.digest }}'));
   assert.ok(promote.includes('EXPECTED_FRONTEND_DIGEST: ${{ needs.image_frontend.outputs.digest }}'));
   assert.ok(promote.includes('E2E_PROOF: ${{ needs.e2e.outputs.e2e_proof }}'));
-  assertOrder(promote, 'node tools/guard.mjs --recipe', 'secrets.DOCKERHUB_TOKEN');
+  assertOrder(promote, 'node tools/guard.mjs', 'secrets.DOCKERHUB_TOKEN');
   assertOrder(promote, 'resolveSources()', 'secrets.DOCKERHUB_TOKEN');
   assertOrder(promote, 'E2E_PROOF', 'bash tools/publish.sh --promote');
   assert.equal(active.match(/bash tools\/publish\.sh --promote/g)?.length, 1);
@@ -283,19 +277,19 @@ test('negative: commenting out or removing any critical gate causes workflow val
     ['commented frontend build', workflow.replace('bash tools/build.sh --frontend', '# bash tools/build.sh --frontend')],
     ['commented E2E run', workflow.replace('node tests/e2e/run.mjs', '# node tests/e2e/run.mjs')],
     ['commented proof check in record', workflow.replace('[[ "$proof" == "$E2E_PROOF" ]]', '# [[ "$proof" == "$E2E_PROOF" ]]')],
-    ['commented recipe check in promote', workflow.replace('[[ "$(node tools/guard.mjs --recipe)" == "$APPROVED" ]]', '# skipped')],
+    ['commented guard check in promote', workflow.replace('          [[ "$(git rev-parse HEAD)" == "$EXPECTED_MAIN" ]]\n          node tools/guard.mjs', '          [[ "$(git rev-parse HEAD)" == "$EXPECTED_MAIN" ]]\n          # node tools/guard.mjs')],
     ['removed resolveSources in record', workflow.replace("assert.deepEqual(readSources(), resolveSources(), 'Sources changed during promotion');", '# skipped')],
-    ['removed HARDGATE in verify', workflow.replace('[[ "$actual" == "$APPROVED" ]]', '# bypassed')],
+    ['removed guard check in verify', workflow.replace('      - name: Verify approved upstream deviations and material upstream files\n        run: node tools/guard.mjs', '      - name: Verify approved upstream deviations and material upstream files\n        run: true')],
     ['allowed PR cache save in verify', workflow.replace("github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&\n          steps.npm-cache", "steps.npm-cache")],
     ['added upload-artifact', workflow + '\n# ok\n  extra:\n    steps:\n      - uses: actions/upload-artifact@0000000000000000000000000000000000000000\n'],
     ['dropped persist-credentials: false', workflow.replace('persist-credentials: false', 'persist-credentials: true')],
     ['leaked DOCKERHUB_TOKEN into E2E run.mjs step', workflow.replace('E2E_OPENROUTER_API_KEY: ${{ secrets.E2E_OPENROUTER_API_KEY }}', 'E2E_OPENROUTER_API_KEY: ${{ secrets.E2E_OPENROUTER_API_KEY }}\n          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}')],
     ['exposed NEXT_PUBLIC in image_backend', workflow.replace('PATRON_MCP_JOBS: \'4\'', 'PATRON_MCP_JOBS: \'4\'\n          NEXT_PUBLIC_API_BASE_URL: x')],
-    ['removed HARDGATE comparison in sync', workflow.replace('if [[ "$actual" != "$APPROVED" ]]; then', '# skipped check')],
+    ['removed fresh-main check in sync', workflow.replace('[[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]]', 'true')],
     ['removed always() from verify', workflow.replace('always() && !cancelled() &&', '!cancelled() &&')],
     ['dropped recorded_backend from image_backend stage', workflow.replace('RECORDED_BACKEND_DIGEST: ${{ needs.inspect.outputs.recorded_backend }}', '# dropped')],
     ['dropped REQUIRE_EXPECTED_EXISTING from image_backend stage', workflow.replace("REQUIRE_EXPECTED_EXISTING: '1'", '# dropped')],
-    ['dropped exit 1 from sync HARDGATE', workflow.replace("            echo '::error::HARDGATE requires a review of the recipe and user approval for every upstream deviation.'\n            exit 1", "            echo '::error::HARDGATE requires a review of the recipe and user approval for every upstream deviation.'")],
+    ['re-introduced whole-recipe PATRON_APPROVED_RECIPE gate', workflow + '\n  # keep\n  extra:\n    env:\n      X: ${{ vars.PATRON_APPROVED_RECIPE }}\n'],
     ['dropped shard argument from backend verify', workflow.replace('bash tools/test-patron.sh backend "${{ matrix.shard }}"', 'bash tools/test-patron.sh backend')],
     ['added top-level workflow env with secret', workflow.replace('\ndefaults:\n', '\nenv:\n  DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}\n\ndefaults:\n')],
     ['dropped PUBLISH_IMAGES guard from frontend stage', workflow.replace("      - name: Stage frontend candidate version without moving latest\n        id: pair\n        if: vars.PUBLISH_IMAGES == 'true'", "      - name: Stage frontend candidate version without moving latest\n        id: pair")],
