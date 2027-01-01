@@ -13,9 +13,8 @@ COPY --from=compose /docker-compose /usr/local/bin/docker-compose
 COPY supabase/ ./supabase/
 COPY schema.sql initialize.sh connectors.mjs ./
 COPY portainer/ ./
-# Public browser parameters must match the published Next.js image.
+# Only the public Supabase anon/publishable key is bundled; PATRON_PUBLIC_URL is set at runtime.
 RUN --mount=type=secret,id=web,required=true \
-    --mount=type=secret,id=origin,required=true \
-    cp /run/secrets/web public-key && cp /run/secrets/origin public-origin \
-    && chmod 0444 public-key public-origin
+    cp /run/secrets/web public-key \
+    && chmod 0444 public-key
 ENTRYPOINT ["/bin/sh", "/opt/stack/prepare.sh"]

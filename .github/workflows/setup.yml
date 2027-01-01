@@ -50,26 +50,22 @@ jobs:
       - name: Bundle setup files for the web editor
         env:
           PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
-          PUBLIC_ORIGIN: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          PUBLIC_API: ${{ secrets.NEXT_PUBLIC_API_BASE_URL }}
         run: |
           node --input-type=module <<'JS'
           import {publicConfig} from './tools/public-config.mjs'
-          const {PUBLIC_KEY, PUBLIC_ORIGIN, PUBLIC_API} = process.env
-          publicConfig({NEXT_PUBLIC_SUPABASE_URL: PUBLIC_ORIGIN, NEXT_PUBLIC_API_BASE_URL: PUBLIC_API,
-            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: PUBLIC_KEY})
-          if (PUBLIC_API !== PUBLIC_ORIGIN + '/backend') throw Error('Expected a shared origin with /backend')
+          publicConfig({NEXT_PUBLIC_SUPABASE_URL: 'https://patron-origin.invalid', NEXT_PUBLIC_API_BASE_URL: 'https://patron-origin.invalid/backend',
+            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: process.env.PUBLIC_KEY})
           JS
           cd "$RUNNER_TEMP/package"
           docker buildx build --load \
-            --secret id=web,env=PUBLIC_KEY --secret id=origin,env=PUBLIC_ORIGIN \
+            --secret id=web,env=PUBLIC_KEY \
             -t "$SETUP_IMAGE" -f portainer/Dockerfile .
       - name: Exercise setup with disposable volumes and no network
         run: |
           outputs=$(docker compose --env-file /dev/null -p test config --no-interpolate --format json |
             jq -r '.services.prepare.volumes[] | if type == "string" then split(":")[1] else .target end | select(startswith("/out/"))')
           docker run --rm --network none --tmpfs /tmp --tmpfs /out --tmpfs /state \
-            -e OUTPUTS="$outputs" --entrypoint sh "$SETUP_IMAGE" -ec '
+            -e OUTPUTS="$outputs" -e PATRON_PUBLIC_URL=https://ci.example.invalid --entrypoint sh "$SETUP_IMAGE" -ec '
             command -v openssl
             mc --version
             test -s supabase/utils/generate-keys.sh
@@ -77,6 +73,10 @@ jobs:
             test -s schema.sql
             mkdir -p $OUTPUTS
             sh ./prepare.sh
+            grep -q "^PATRON_ADMIN_PASSWORD=.\+" /state/.env
+            grep -q "^PATRON_PUBLIC_URL=https://ci.example.invalid$" /state/.env
+            grep -q "PATRON_PUBLIC_URL=.https://ci.example.invalid." /out/frontend/env
+            grep -q "PATRON_ADMIN_PASSWORD=" /out/account/env
             su -s /bin/sh node -c "test -r /out/functions-code/main/events/index.ts"
             test -s /out/rest/postgrest.conf
             test -s /out/db/schema.sql'
@@ -86,4 +86,6 @@ jobs:
         run: |
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "${REPOSITORY%/*}" --password-stdin
           docker push "$SETUP_IMAGE"
-          printf 'Setup image for compose.yaml: `%s`\n' "$SETUP_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          docker tag "$SETUP_IMAGE" "$REPOSITORY:setup-dev"
+          docker push "$REPOSITORY:setup-dev"
+          printf 'Setup image for compose.yaml: `%s` (and `%s:setup-dev`)\n' "$SETUP_IMAGE" "$REPOSITORY" >> "$GITHUB_STEP_SUMMARY"

@@ -9,6 +9,10 @@ if [ -f "$HOME/.patron/first-start" ]; then
 fi
 . /run/patron/env
 . /run/account/env
+if [ -z "${PATRON_ADMIN_PASSWORD:-}" ]; then
+  echo 'Missing PATRON_ADMIN_PASSWORD for initial operator setup.' >&2
+  exit 1
+fi
 export PATRON_HOST=127.0.0.1
 start() {
   node dist/index.js >/tmp/patron.log 2>&1 &

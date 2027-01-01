@@ -61,5 +61,14 @@ profile('backend', {
   DOWNLOAD_SIGNING_SECRET, USER_API_KEYS_ENCRYPTION_SECRET, SUPABASE_SECRET_KEY: SERVICE_ROLE_KEY,
   FRONTEND_URL: process.env.SITE_URL,
 });
-profile('frontend', { SUPABASE_SECRET_KEY: SERVICE_ROLE_KEY });
-profile('account', { SERVICE_ROLE_KEY, PUBLIC_KEY: process.env.SUPABASE_PUBLISHABLE_KEY });
+profile('frontend', {
+  SUPABASE_SECRET_KEY: SERVICE_ROLE_KEY,
+  PATRON_PUBLIC_URL: process.env.SITE_URL,
+});
+profile('account', {
+  SERVICE_ROLE_KEY,
+  PUBLIC_KEY: process.env.SUPABASE_PUBLISHABLE_KEY,
+  PATRON_ADMIN_EMAIL: env.PATRON_ADMIN_EMAIL ?? process.env.PATRON_ADMIN_EMAIL ?? 'admin@patron.local',
+  PATRON_ADMIN_EMAILS: env.PATRON_ADMIN_EMAIL ?? process.env.PATRON_ADMIN_EMAIL ?? 'admin@patron.local',
+  PATRON_ADMIN_PASSWORD: env.PATRON_ADMIN_PASSWORD ?? '',
+});
