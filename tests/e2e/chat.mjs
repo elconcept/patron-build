@@ -2,9 +2,18 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { accounts, loopback } from '../../runtime/accounts.mjs';
 
-export const model = 'openrouter/openrouter/free';
+export const model = process.env.E2E_LLM_MODEL || 'gemini-3.1-flash-lite-preview';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const failed = new Set(['error','mcp_error','citations_parse_failed','incomplete']);
+
+function providerLabel(id) {
+  if (id.startsWith('openrouter/')) return 'openrouter';
+  if (id.startsWith('claude')) return 'anthropic';
+  if (id.startsWith('gpt-')) return 'openai';
+  if (id.startsWith('gemini')) return 'google';
+  if (id.startsWith('ollama/')) return 'ollama';
+  return 'unknown';
+}
 
 // Patron emits one data line per event. Consume EOF, since it persists the
 // assistant message after [DONE]. Never put raw model or provider text in CI logs.
@@ -28,7 +37,7 @@ export async function readStream(response) {
       let event;
       try { event = JSON.parse(value); } catch { throw new Error('Malformed Patron event'); }
       assert.ok(typeof event?.type === 'string' && !failed.has(event.type) && !event.parse_error,
-        'Patron reported a failed or incomplete stream');
+        `Patron reported a failed or incomplete stream (type=${event?.type}, code=${event?.code || event?.error || 'none'})`);
       // These may contain reasoning traces, which are not evidence of tool execution.
       if (event.type !== 'reasoning_delta') events.push(event);
     }
@@ -39,12 +48,14 @@ export async function readStream(response) {
 
 function checkAudit(compose,chatId,projectId) {
   assert.ok(uuid.test(chatId) && (!projectId || uuid.test(projectId)));
+  assert.match(model, /^[A-Za-z0-9._:/-]+$/, 'Unsafe model id');
+  const provider = providerLabel(model);
   const scope = projectId ? "payload->>'case_id'='" + projectId + "'" : "payload->>'case_id' is null";
   const sql = `select
     count(*) filter (where event_type='chat.message.user'),
     count(*) filter (where event_type='chat.message.assistant' and payload->>'model'='${model}'),
     count(*) filter (where event_type='llm_route' and payload->>'model'='${model}'
-      and payload->>'provider'='openrouter' and payload->>'decision'='allow'
+      and payload->>'provider'='${provider}' and payload->>'decision'='allow'
       and payload->>'outcome'='ok' and payload->>'stop_reason'='complete' and ${scope}),
     coalesce(max(payload->>'tool_calls') filter (where event_type='llm_route'), '{}')
     from audit_log where chat_id='${chatId}'`;
@@ -90,7 +101,7 @@ export async function chatTurn({config,compose,e2e},{prompt,item,attachments,wor
     if (row.startsWith('1|1|1|')) return {chatId,text,events,saved,annotations,tools:JSON.parse(row.slice(6)),messages};
     await delay(250);
   }
-  throw new Error('Missing completed OpenRouter call or chat audit');
+  throw new Error(`Missing completed ${providerLabel(model)} call or chat audit`);
 }
 
 export async function verifyChats(instance,item,doc) {

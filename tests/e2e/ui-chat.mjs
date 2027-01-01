@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 
-export const model = "openrouter/openrouter/free";
+export const model = process.env.E2E_LLM_MODEL || "gemini-3.1-flash-lite-preview";
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+function providerLabel(id) {
+  if (id.startsWith("openrouter/")) return "openrouter";
+  if (id.startsWith("claude")) return "anthropic";
+  if (id.startsWith("gpt-")) return "openai";
+  if (id.startsWith("gemini")) return "google";
+  if (id.startsWith("ollama/")) return "ollama";
+  return "unknown";
+}
 
 /**
  * Query postgres audit log for chat completion events.
@@ -15,12 +24,14 @@ function queryAudit(compose, chatId, projectId) {
   if (typeof compose !== "function" || !uuid.test(chatId) || (projectId && !uuid.test(projectId))) {
     return null;
   }
+  assert.match(model, /^[A-Za-z0-9._:/-]+$/, "Unsafe model id");
+  const provider = providerLabel(model);
   const scope = projectId ? "payload->>'case_id'='" + projectId + "'" : "payload->>'case_id' is null";
   const sql = "select " +
     "count(*) filter (where event_type='chat.message.user'), " +
-    "count(*) filter (where event_type='chat.message.assistant' and (payload->>'model'='" + model + "' or payload->>'model' like 'openrouter/%')), " +
-    "count(*) filter (where event_type='llm_route' and (payload->>'model'='" + model + "' or payload->>'model' like 'openrouter/%') " +
-      "and payload->>'provider'='openrouter' and payload->>'decision'='allow' " +
+    "count(*) filter (where event_type='chat.message.assistant' and payload->>'model'='" + model + "'), " +
+    "count(*) filter (where event_type='llm_route' and payload->>'model'='" + model + "' " +
+      "and payload->>'provider'='" + provider + "' and payload->>'decision'='allow' " +
       "and payload->>'outcome'='ok' and payload->>'stop_reason'='complete' and " + scope + "), " +
     "coalesce(max(payload->>'tool_calls') filter (where event_type='llm_route'), '{}') " +
     "from audit_log where chat_id='" + chatId + "'";
@@ -119,7 +130,7 @@ async function runMainAssistantChat({ page, origin, shot, api, compose }) {
   if (typeof compose === "function") {
     const audit = await waitForAudit(compose, chatId, null);
     assert.ok(audit, "Audit log confirmation missing for main chat");
-    assert.ok(audit.routeCount >= 1, "Expected at least 1 completed openrouter llm_route event");
+    assert.ok(audit.routeCount >= 1, `Expected at least 1 completed ${providerLabel(model)} llm_route event`);
     assert.equal(Object.keys(audit.tools).length, 0, "No tool calls expected in plain chat");
   }
 
@@ -267,7 +278,7 @@ async function runCaseAssistantChat({ page, origin, item, document, shot, api, c
   if (typeof compose === "function") {
     const audit = await waitForAudit(compose, chatId, item.id);
     assert.ok(audit, "Audit log confirmation missing for case chat");
-    assert.ok(audit.routeCount >= 1, "Expected at least 1 completed openrouter llm_route event");
+    assert.ok(audit.routeCount >= 1, `Expected at least 1 completed ${providerLabel(model)} llm_route event`);
     const hasDocTool =
       (audit.tools.read_document && audit.tools.read_document >= 1) ||
       (audit.tools.fetch_documents && audit.tools.fetch_documents >= 1);

@@ -102,12 +102,12 @@ jobs:
             needs_azure: false
             auto_password: false
           - scenario: chat-main
-            label: OpenRouter inference on main /assistant screen
+            label: LLM inference (Gemini AI Studio) on main /assistant screen
             needs_llm: true
             needs_azure: false
             auto_password: false
           - scenario: chat-case
-            label: OpenRouter inference querying uploaded case PDF
+            label: LLM inference (Gemini AI Studio) querying uploaded case PDF
             needs_llm: true
             needs_azure: false
             auto_password: false
@@ -143,6 +143,7 @@ jobs:
       - name: Prepare isolated stack directory, bind-mount data dir and ephemeral .env
         env:
           SITE_URL: ${{ secrets.PATRON_PUBLIC_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_KEY: ${{ secrets.E2E_OPENROUTER_API_KEY }}
           AZURE_ENDPOINT: ${{ secrets.AZURE_DOCUMENT_ENDPOINT }}
           AZURE_KEY: ${{ secrets.AZURE_DOCUMENT_KEY }}
@@ -184,15 +185,28 @@ jobs:
             echo "PATRON_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
           fi
           if [ "${{ matrix.needs_llm }}" = "true" ]; then
-            if [ -z "$OPENROUTER_KEY" ]; then
-              echo "Missing E2E_OPENROUTER_API_KEY secret" >&2
+            if [ -n "$GEMINI_KEY" ]; then
+              echo "::add-mask::$GEMINI_KEY"
+              E2E_MODEL="gemini-3.1-flash-lite-preview"
+              {
+                printf 'GEMINI_API_KEY=%s\n' "$GEMINI_KEY"
+                printf 'PATRON_MODELS=%s\n' "$E2E_MODEL"
+                printf 'PATRON_DEFAULT_MODEL=%s\n' "$E2E_MODEL"
+              } >> "$env_file"
+              echo "E2E_LLM_MODEL=$E2E_MODEL" >> "$GITHUB_ENV"
+            elif [ -n "$OPENROUTER_KEY" ]; then
+              echo "::add-mask::$OPENROUTER_KEY"
+              E2E_MODEL="openrouter/openrouter/free"
+              {
+                printf 'OPENROUTER_API_KEY=%s\n' "$OPENROUTER_KEY"
+                printf 'PATRON_MODELS=%s\n' "$E2E_MODEL"
+                printf 'PATRON_DEFAULT_MODEL=%s\n' "$E2E_MODEL"
+              } >> "$env_file"
+              echo "E2E_LLM_MODEL=$E2E_MODEL" >> "$GITHUB_ENV"
+            else
+              echo "Missing GEMINI_API_KEY (or fallback E2E_OPENROUTER_API_KEY) secret" >&2
               exit 1
             fi
-            {
-              printf 'OPENROUTER_API_KEY=%s\n' "$OPENROUTER_KEY"
-              printf 'PATRON_MODELS=openrouter/openrouter/free\n'
-              printf 'PATRON_DEFAULT_MODEL=openrouter/openrouter/free\n'
-            } >> "$env_file"
           fi
           if [ "${{ matrix.needs_azure }}" = "true" ]; then
             if [ -z "$AZURE_ENDPOINT" ] || [ -z "$AZURE_KEY" ]; then

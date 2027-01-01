@@ -131,9 +131,10 @@ jobs:
           FORBIDDEN_URL: ${{ secrets.PATRON_PUBLIC_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
           FORBIDDEN_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
           FORBIDDEN_OR: ${{ secrets.E2E_OPENROUTER_API_KEY }}
+          FORBIDDEN_GM: ${{ secrets.GEMINI_API_KEY }}
           FORBIDDEN_AZ: ${{ secrets.AZURE_DOCUMENT_KEY }}
         run: |
-          for v in "$FORBIDDEN_URL" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_AZ"; do
+          for v in "$FORBIDDEN_URL" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_GM" "$FORBIDDEN_AZ"; do
             [ -n "$v" ] && echo "::add-mask::$v"
           done
           FORBIDDEN_HOST=""
@@ -142,7 +143,7 @@ jobs:
             echo "::add-mask::$FORBIDDEN_HOST"
           fi
           meta=$(docker inspect "patron-$SERVICE:latest" && docker history --no-trunc "patron-$SERVICE:latest")
-          for needle in "$FORBIDDEN_HOST" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_AZ"; do
+          for needle in "$FORBIDDEN_HOST" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_GM" "$FORBIDDEN_AZ"; do
             if [ -n "$needle" ] && printf '%s' "$meta" | grep -qF "$needle"; then
               echo "LEAK DETECTED in image metadata/history for $SERVICE" >&2
               exit 1
@@ -153,11 +154,12 @@ jobs:
             -e "FORBIDDEN_HOST=$FORBIDDEN_HOST" \
             -e "FORBIDDEN_KEY=$FORBIDDEN_KEY" \
             -e "FORBIDDEN_OR=$FORBIDDEN_OR" \
+            -e "FORBIDDEN_GM=$FORBIDDEN_GM" \
             -e "FORBIDDEN_AZ=$FORBIDDEN_AZ" \
             --entrypoint sh "patron-$SERVICE:latest" -ec '
             test ! -e /app/.env
             test ! -e /app/.env.docker
-            for needle in "$FORBIDDEN_HOST" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_AZ"; do
+            for needle in "$FORBIDDEN_HOST" "$FORBIDDEN_KEY" "$FORBIDDEN_OR" "$FORBIDDEN_GM" "$FORBIDDEN_AZ"; do
               if [ -n "$needle" ] && grep -rqF "$needle" /app; then
                 echo "LEAK DETECTED inside /app of $SERVICE" >&2
                 exit 1

@@ -499,7 +499,7 @@ try {
     case 'chat-main': {
       await verifyPerimeterBar();
       const res = await runChat({ page, origin, item: null, document: null, shot, api, compose });
-      notes.push(`Main assistant OpenRouter chat ${res.chatId.slice(0, 8)} returned 425`);
+      notes.push(`Main assistant (${process.env.E2E_LLM_MODEL || 'gemini-3.1-flash-lite-preview'}) chat ${res.chatId.slice(0, 8)} returned 425`);
       break;
     }
 
@@ -510,7 +510,7 @@ try {
       const doc = await uploadPdf({ page, origin, item, pdf, shot: async () => {} });
       await waitForIndex(doc.id);
       const res = await runChat({ page, origin, item, document: doc, shot, api, compose });
-      notes.push(`Case OpenRouter chat ${res.chatId.slice(0, 8)} read uploaded PDF (76983, 4287)`);
+      notes.push(`Case (${process.env.E2E_LLM_MODEL || 'gemini-3.1-flash-lite-preview'}) chat ${res.chatId.slice(0, 8)} read uploaded PDF (76983, 4287)`);
       break;
     }
 
@@ -526,9 +526,9 @@ try {
           await verifySkills(instance, item, { skills: ['recenzent', 'adwokat', 'pisz-po-ludzku'] });
           break;
         } catch (err) {
-          if (attempt === 3 || !/Empty stage result|Refine rate limited|fetch failed|timed out|socket hang up/.test(String(err.message))) throw err;
-          console.log(`Retrying verifySkills (attempt ${attempt + 1}/3) after transient OpenRouter free error: ${err.message}`);
-          await delay(5000);
+          if (attempt === 3 || !/Empty stage result|Refine rate limited|429|RESOURCE_EXHAUSTED|fetch failed|timed out|socket hang up/.test(String(err.message))) throw err;
+          console.log(`Retrying verifySkills (attempt ${attempt + 1}/3) after transient LLM error: ${err.message}`);
+          await delay(10000);
         }
       }
       await page.goto(`${origin}/workflows`);
