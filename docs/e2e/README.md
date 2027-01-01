@@ -1,23 +1,32 @@
 # Wyniki E2E i zrzuty z Chromium (GitHub Actions)
 
-- Data (UTC): 2027-01-01T12:29:25.798Z
-- Commit: `6af229ea`
-- Tag obrazów: `compose.yaml defaults`
-- Przebieg Actions: [GitHub Actions run](https://github.com/elconcept/patron-build/actions/runs/53137050847)
+- Data (UTC): 2027-01-01T13:16:21.192Z
+- Commit: `2e85e115`
+- Tag obrazów: `sha-cd534c7741ea1be02aa83ac7`
+- Przebieg Actions: [GitHub Actions run](https://github.com/elconcept/patron-build/actions/runs/53141978403)
 
 Wszystkie testy uruchamiane są równolegle na osobnych maszynach VM (po jednej na scenariusz) na świeżym stosie `compose.yaml` z danymi syntetycznymi.
 
 | Scenariusz | Opis | Wynik | Czas | Uwagi |
 |---|---|---|---:|---|
-| `bootstrap-auth` | Auto-generated .env password, login and restart persistence | **PASS** | 66s | Auto-generated password in /state/.env verified; survived restart with changed env; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress |
-| `case-files` | Case create, PDF upload, preview, PDF delete and case delete | **PASS** | 16s | Create case, upload PDF, preview, delete PDF and delete case passed; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress, upstream 401  |
-| `pdf-download` | Real browser PDF download from case storage | **FAIL** | 37s | Signed URL points to http://minio:9000; page.waitForEvent: Timeout 30000ms exceeded while waiting for event "download" =========================== logs ===========================  |
-| `chat-main` | OpenRouter inference on main /assistant screen | **PASS** | 13s | Main assistant OpenRouter chat 05fb4ccd returned 425; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress, upstream 401 /backend/api/pa |
-| `chat-case` | OpenRouter inference querying uploaded case PDF | **PASS** | 43s | Case OpenRouter chat acd10d8d read uploaded PDF (76983, 4287); upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress, upstream 401 /backe |
-| `docx-skills` | DOCX create/edit/accept cycle and 3-stage draft refine skills | **PASS** | 496s | DOCX Protokol najmu 60819f.docx V1->V2 tracked edit accepted; 3 skills verified; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress, u |
-| `ocr-azure-embed` | Azure Document Intelligence OCR + E5 384D index and retrieval | **PASS** | 27s | azure OCR + 384D E5 + semantic/BM25 retrieval verified after backend restart; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress, upst |
-| `ocr-tesseract-embed` | Local Tesseract PL/EN OCR + E5 384D index and retrieval | **PASS** | 23s | tesseract OCR + 384D E5 + semantic/BM25 retrieval verified after backend restart; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress,  |
-| `mcp-tools` | All 7 bundled MCP connectors live reads (+ Repertorium status) | **FAIL** | 36s | Bundled MCP connector read failed: nsa__get_judgment: AssertionError: The expression evaluated to a falsy value:    assert.ok(Object.hasOwn(operations,name) && result && !result.is |
+| `bootstrap-auth` | Auto-generated .env password, login and restart persistence | **PASS** | 65s | Auto-generated password in /state/.env, perimeter bar (egress + Bramka MCP aktywna), zero 401s, survived restart |
+| `case-files` | Case create, PDF upload, preview, PDF delete and case delete | **PASS** | 14s | Create case, upload PDF, preview, delete PDF, delete case, perimeter bar OK |
+| `pdf-download` | Real browser PDF download via MINIO-DOWNLOAD-PROXY + 403 negative checks | **PASS** | 18s | Negative 403 guards passed; Chromium downloaded 15039 bytes matching PDF |
+| `chat-main` | OpenRouter inference on main /assistant screen | **PASS** | 14s | Main assistant OpenRouter chat d84fb058 returned 425; upstream: upstream 500 /backend/chat/:id/generate-title |
+| `chat-case` | OpenRouter inference querying uploaded case PDF | **PASS** | 33s | Case OpenRouter chat cfcb4ade read uploaded PDF (76983, 4287); upstream: upstream 500 /backend/chat/:id/generate-title |
+| `docx-skills` | DOCX create/edit/accept cycle and 3-stage draft refine skills | **PASS** | 421s | DOCX Protokol najmu 057dde.docx V1->V2 tracked edit accepted; 3 skills verified |
+| `ocr-azure-embed` | Azure Document Intelligence OCR + E5 384D index and retrieval | **PASS** | 31s | Azure Document Intelligence (no fallback) + 384D E5 + semantic/BM25 retrieval after restart |
+| `ocr-tesseract-embed` | Local Tesseract PL/EN OCR + Azure-unavailable fallback + E5 384D retrieval | **PASS** | 14s | Tesseract without credentials + unreachable-Azure fallback -> Tesseract + 384D E5 + retrieval after restart |
+| `mcp-tools` | All 7 bundled MCP connectors + Repertorium live reads | **FAIL** | 26s | MCP connector read failed: nsa__get_judgment -> external_isError: [upstream_error] Blad komunikacji z CBOSA (orzeczenia.nsa.gov.pl): Client network socket disconnected before secure TLS connection was established. Sprobuj ponownie za chwile |
+
+## Szczegóły błędów (pełna, nieucięta diagnostyka)
+
+### `mcp-tools`
+
+```text
+MCP connector read failed: nsa__get_judgment -> external_isError: [upstream_error] Blad komunikacji z CBOSA (orzeczenia.nsa.gov.pl): Client network socket disconnected before secure TLS connection was established. Sprobuj ponownie za chwile.
+```
+
 
 ## Zrzuty ekranu
 
@@ -68,6 +77,10 @@ Wszystkie testy uruchamiane są równolegle na osobnych maszynach VM (po jednej 
 ### ocr-tesseract-embed-ocr-tesseract
 
 ![ocr-tesseract-embed-ocr-tesseract](screenshots/ocr-tesseract-embed-ocr-tesseract.png)
+
+### pdf-download-after-download
+
+![pdf-download-after-download](screenshots/pdf-download-after-download.png)
 
 ### pdf-download-before-download
 
