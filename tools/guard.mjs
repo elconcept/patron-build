@@ -17,6 +17,7 @@ const copies = new Map([
   ['backend/ocr.cjs', 'changes/ocr.cjs'],
   ['backend/src/lib/llm/catalog.ts', 'changes/catalog.ts'],
   ['frontend/src/app/components/assistant/catalog.ts', 'changes/catalog.ts'],
+  ['frontend/public-origin.cjs', 'changes/public-origin.cjs'],
   ['frontend/.patron-workflows.input', 'patron/backend/src/lib/builtinWorkflows.ts'],
 ]);
 const hash = data => createHash('sha256').update(data).digest('hex');
@@ -45,7 +46,7 @@ function readInput(dir, name) {
 }
 
 export function checkInputs(upstream, changes = 'changes') {
-  assert.deepEqual(Object.keys(contract.scope).sort(), ['EMBED','MODELS','NODE','OCR','PG-INDEX','SCHEMA','SKILLS','URL','WORKFLOWS']);
+  assert.deepEqual(Object.keys(contract.scope).sort(), ['EMBED','MODELS','NODE','OCR','PG-INDEX','PUBLIC-URL','SCHEMA','SKILLS','URL','WORKFLOWS']);
   assert.ok(lstatSync(changes).isDirectory(), 'Expected changes directory');
   assert.deepEqual(readdirSync(changes).sort(), Object.keys(contract.changes).sort(), 'Unexpected changes directory contents');
   for (const [dir, files] of [[upstream, contract.instructions], [changes, contract.changes]]) {

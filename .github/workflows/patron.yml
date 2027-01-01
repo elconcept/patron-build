@@ -3,7 +3,7 @@ name: Patron images
 on:
   workflow_dispatch:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '23 3 * * *'
   push:
     branches: [main]
     paths:
@@ -46,8 +46,8 @@ jobs:
       - name: Select Patron and the seven MCP connectors
         id: source
         env:
-          NEXT_PUBLIC_API_BASE_URL: ${{ secrets.NEXT_PUBLIC_API_BASE_URL }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_API_BASE_URL: https://patron-origin.invalid/backend
+          NEXT_PUBLIC_SUPABASE_URL: https://patron-origin.invalid
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
         run: |
           node tools/sources.mjs --update
@@ -92,6 +92,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/changes/catalog.ts" backend/src/lib/llm/
           cp "$GITHUB_WORKSPACE/changes/catalog.ts" frontend/src/app/components/assistant/
           cp backend/src/lib/builtinWorkflows.ts frontend/.patron-workflows.input
+          cp "$GITHUB_WORKSPACE/changes/public-origin.cjs" frontend/
           touch .env.docker
       - name: Bundle upstream MCP servers and EU corpus
         if: matrix.service == 'backend'
@@ -111,8 +112,8 @@ jobs:
           node scripts/bundle-mcp.cjs
       - name: Build ${{ matrix.service }} with upstream Compose
         env:
-          NEXT_PUBLIC_API_BASE_URL: ${{ secrets.NEXT_PUBLIC_API_BASE_URL }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_API_BASE_URL: https://patron-origin.invalid/backend
+          NEXT_PUBLIC_SUPABASE_URL: https://patron-origin.invalid
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: ${{ matrix.service == 'frontend' && secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY || '' }}
           SUPABASE_SECRET_KEY: ''
         run: |
@@ -129,7 +130,7 @@ jobs:
           docker tag "patron-$SERVICE:latest" "$REPO:$SERVICE-$TAG"
           docker push "$REPO:$SERVICE-$TAG"
 
-  publish:
+  dev:
     needs: [sources, build]
     if: >-
       always() && !cancelled() && vars.PUBLISH_IMAGES == 'true' &&
@@ -144,7 +145,7 @@ jobs:
         with:
           ref: ${{ needs.sources.outputs.commit }}
           submodules: true
-      - name: Publish both latest tags
+      - name: Publish the dev tags without waiting for E2E
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           TAG: ${{ needs.sources.outputs.tag }}
@@ -152,10 +153,10 @@ jobs:
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "${REPO%/*}" --password-stdin
           for service in backend frontend; do
             docker buildx imagetools create --prefer-index=false \
-              --tag "$REPO:$service-latest" "$REPO:$service-$TAG"
-            digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REPO:$service-latest")
+              --tag "$REPO:$service-dev" "$REPO:$service-$TAG"
+            digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$REPO:$service-dev")
             echo "${service^^}_DIGEST=$digest" >> "$GITHUB_ENV"
-            echo "Published $REPO:$service-latest ($REPO:$service-$TAG) $digest"
+            echo "Published $REPO:$service-dev ($REPO:$service-$TAG) $digest"
           done
       - name: Update Compose image references
         if: needs.build.result == 'success'

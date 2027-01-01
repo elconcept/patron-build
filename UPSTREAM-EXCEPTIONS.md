@@ -52,3 +52,21 @@ zatrzymaj kolidującą transformację i zweryfikuj usunięcie zbędnego wyjątku
 Wycofanie zmiany polega na powrocie do ostatniej sprawdzonej pary digestów,
 a następnie wycofaniu implementacji i wpisu w jednej recenzowanej zmianie.
 Dla testów odrzuć wyłącznie nową bazę i wolumeny odizolowanego stosu.
+
+## Konfiguracja instalacji i odbiór z 1 stycznia 2027
+
+- **PUBLIC-URL.** Na polecenie właściciela z 2027-01-01 domena instalacji
+  ma pochodzić z wymaganej zmiennej Compose `PATRON_PUBLIC_URL` bez wartości
+  domyślnej. Actions przekazuje ją z Secrets wyłącznie przy uruchomieniu.
+  Dla Next.js wolno zastąpić techniczny znacznik adresu w wygenerowanych
+  zasobach i polityce CSP podczas startu kontenera. Adres Supabase pozostaje
+  wspólny z interfejsem, a adres API ma prefiks `/backend`. Bez ingerencji
+  w treść aplikacji, adresy dostawców, inne reguły CSP, MinIO i podpisane URL.
+- **Hasło operatora.** Właściciel zlecił losowanie przy braku
+  `PATRON_ADMIN_PASSWORD` i zapis w prywatnym pliku `.env` instalacji.
+  Nie wolno resetować hasła istniejącego konta ani publikować danych logowania.
+- **Próby w Actions.** Właściciel zlecił sprawdzanie upstreamu raz na dobę,
+  niezależne próby E2E do 20 standardowych VM i zrzuty z testów przeglądarki
+  w repo. Dotyczy wyłącznie wyników na danych syntetycznych, bez adresu
+  instalacji, tokenów i haseł. Publikacja dev pozostaje dostępna w trakcie
+  rozbudowy prób. Pełny PASS warunkuje wydanie sprawdzone.
