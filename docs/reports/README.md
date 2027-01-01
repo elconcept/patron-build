@@ -70,6 +70,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [58](58-portainer.md) | 2027-01-01 | PB-079 i PB-080 · Start od zera w GitHub Actions, pełny Supabase i MinIO |
 | [59](59-runtime-and-e2e.md) | 2027-01-01 | PB-080–083 · STATUS-AUTH, MINIO-DOWNLOAD-PROXY, Repertorium, `.env.example` i 9-VM E2E (8/9 PASS) |
 | [60](60-release-latest.md) | 2027-01-01 | PB-082–083 · Rozróżnienie awarii zewnętrznych MCP, 9/9 PASS i promocja `:latest` + `compose.yaml` |
+| [61](61-bind-mounts-models-toml-vlan-audit.md) | 2027-01-01 | PB-084–085 · Port VLAN, bind mounty `PATRON_DATA_DIR`, `models.toml`, bezsekretowe `:latest` (9/9 PASS) i audyt Docker Hub |
 
 ## Jak sprawdzić historię
 
