@@ -191,7 +191,8 @@ jobs:
             grep -q "# USER-CUSTOM-MARKER" /data/models.toml
             grep -q "# USER-CUSTOM-MARKER" /data/runtime/backend/models.toml
           '
-          nginx_img=$(docker compose --env-file /dev/null -p test config --no-interpolate --format json | jq -r '.services["patron-web"].image')
+          nginx_img=$(PATRON_PUBLIC_URL=https://ci.example.invalid PATRON_DATA_DIR=/tmp/test-data \
+            docker compose --env-file /dev/null -p test config --format json | jq -r '.services["patron-web"].image')
           docker run --rm --network none --tmpfs /tmp -v "$RUNNER_TEMP/web-check/nginx.conf:/etc/nginx/test.conf:ro" \
             "$nginx_img" nginx -t -c /etc/nginx/test.conf
           sudo rm -rf "$RUNNER_TEMP/test-data" "$RUNNER_TEMP/web-check"
