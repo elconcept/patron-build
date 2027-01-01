@@ -1,7 +1,7 @@
 {
-  "tag": "sha-480683f4437822e9d986ad88",
-  "backend_digest": "sha256:dda4d93373984afd6454e31e6a867edb7c14e3865b4defbfccca803b043ae3be",
-  "frontend_digest": "sha256:9204592c7c129773af52f54f8ebbb242c8927e8468051233a5e17f94fc5a8b4a",
+  "tag": "sha-eff251f79814db4586f83bf5",
+  "backend_digest": "sha256:ee6083784531f05bde341748dbd3d4287562da4a0dbaa9ae639bba9b7e8a3e3a",
+  "frontend_digest": "sha256:5b223babad8585d6b6572be0490cb79d7f15d094921da85d7b6fad45bc202d08",
   "sources": {
     "patron": "85165264719ec9ba2d8bba3246323671fa19810b",
     "mcp": {
@@ -14,7 +14,7 @@
       "eureka": "88efb715bb446d7ffe92deb1551248329c0ed0f5"
     }
   },
-  "recipe": "98decc5af5de1872692e5ec56c31f987dee30095347a6ff60c4032503c7b87bb",
-  "build_commit": "4b91bb4b83860b3b39f2d24a0ea5a81d91566879",
-  "run": "https://github.com/elconcept/patron-build/actions/runs/52441616115/attempts/1"
+  "recipe": "329d5228e2f79bfc186751750497f395fd2d3c5802867b6db43453090b88f566",
+  "build_commit": "6484ed39135b7fbcb67f05c1a21967579d8e9f4d",
+  "run": "https://github.com/elconcept/patron-build/actions/runs/53098159853/attempts/1"
 }
