@@ -72,6 +72,7 @@ function verifyRead(name, result) {
 async function probe(mcp, targetOperations = operations) {
   const available = (await mcp.getMcpTools()).map(tool => tool.function.name);
   const status = {};
+  const errors = {};
   for (const [name,args] of Object.entries(targetOperations)) {
     try {
       assert.equal(available.filter(tool => tool === name).length,1);
@@ -80,9 +81,10 @@ async function probe(mcp, targetOperations = operations) {
       status[name] = true;
     } catch (err) {
       status[name] = false;
-      process.stderr.write(`${name} error: ${err?.name || 'Error'}: ${String(err?.message || '').slice(0, 120)}\n`);
+      errors[name] = `${err?.name || 'Error'}: ${String(err?.message || '').replace(/https?:\/\/\S+/g, '<URL>').slice(0, 140)}`;
     }
   }
+  if (Object.keys(errors).length) status._errors = errors;
   return status;
 }
 

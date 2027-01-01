@@ -76,11 +76,11 @@ export async function uploadPdf({ page, origin, item, pdf, shot }) {
 
   await shot('preview');
 
-  const closeBtn = previewModal.locator('button:has(svg.lucide-x), button').last();
+  const closeBtn = previewModal.locator('button:has(svg.lucide-x)').first();
   if (await closeBtn.isVisible()) {
     await closeBtn.click();
   } else {
-    await previewModal.click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press('Escape');
   }
   await previewModal.waitFor({ state: 'detached' });
 

@@ -135,19 +135,20 @@ export async function checkMcp({ instance, page, origin, shot }) {
     assert.ok(Object.hasOwn(report, op), `Missing bundled MCP operation: ${op}`);
     const passed = report[op] === true;
     bundledResults[op] = passed;
-    console.log(`${op}: ${passed}`);
+    console.log(`${op}: ${passed}${!passed && report._errors?.[op] ? ' (' + report._errors[op] + ')' : ''}`);
     if (!passed) failedOps.push(op);
   }
 
   const repertoriumOp = 'repertorium__search_law';
   const repertoriumPassed = Object.hasOwn(report, repertoriumOp) ? report[repertoriumOp] === true : null;
-  console.log(`${repertoriumOp} (external): ${repertoriumPassed}`);
+  console.log(`${repertoriumOp} (external): ${repertoriumPassed}${repertoriumPassed === false && report._errors?.[repertoriumOp] ? ' (' + report._errors[repertoriumOp] + ')' : ''}`);
 
   await page.goto(origin + '/account/connectors');
   await shot('connectors');
 
   if (failedOps.length) {
-    throw new Error(`Bundled MCP connector read failed: ${failedOps.join(', ')}`);
+    const details = failedOps.map(op => report._errors?.[op] ? `${op}: ${report._errors[op]}` : op).join('; ');
+    throw new Error(`Bundled MCP connector read failed: ${details}`);
   }
 
   return {

@@ -405,7 +405,7 @@ try {
           await verifySkills(instance, item, { skills: ['recenzent', 'adwokat', 'pisz-po-ludzku'] });
           break;
         } catch (err) {
-          if (attempt === 2 || !/Empty stage result|Refine rate limited/.test(String(err.message))) throw err;
+          if (attempt === 2 || !/Empty stage result|Refine rate limited|fetch failed/.test(String(err.message))) throw err;
           console.log(`Retrying verifySkills after transient OpenRouter free error: ${err.message}`);
           await delay(5000);
         }
