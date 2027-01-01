@@ -266,7 +266,7 @@ test('checkMcp verifies all 7 bundled connectors and reports Repertorium separat
   assert.equal(result.repertorium, true);
 });
 
-test('checkMcp succeeds when external Repertorium is false while all 7 bundled pass', async () => {
+test('checkMcp rejects when Repertorium fails and surfaces full error diagnostics', async () => {
   const reportData = {
     saos__get_judgment: true,
     nsa__get_judgment: true,
@@ -276,38 +276,9 @@ test('checkMcp succeeds when external Repertorium is false while all 7 bundled p
     eureka__get_interpretation: true,
     'eu-sparql__search_by_celex': true,
     repertorium__search_law: false,
-  };
-
-  const instance = {
-    pipe() {
-      return JSON.stringify(reportData) + '\n';
+    _errors: {
+      repertorium__search_law: 'tool_not_registered: expected 1 registration for repertorium__search_law, found 0',
     },
-  };
-  const page = { async goto() {} };
-  const shot = async () => {};
-
-  const result = await checkMcp({
-    instance,
-    page,
-    origin: 'http://127.0.0.1:3100',
-    shot,
-  });
-
-  assert.equal(Object.keys(result.bundled).length, 7);
-  assert.ok(Object.values(result.bundled).every(v => v === true));
-  assert.equal(result.repertorium, false);
-});
-
-test('checkMcp rejects if any of the 7 bundled servers fails', async () => {
-  const reportData = {
-    saos__get_judgment: true,
-    nsa__get_judgment: false,
-    isap__get_act: true,
-    krs__get_entity: true,
-    'eu-compliance__eu_article': true,
-    eureka__get_interpretation: true,
-    'eu-sparql__search_by_celex': true,
-    repertorium__search_law: true,
   };
 
   const instance = {
@@ -325,7 +296,41 @@ test('checkMcp rejects if any of the 7 bundled servers fails', async () => {
       origin: 'http://127.0.0.1:3100',
       shot,
     }),
-    /Bundled MCP connector read failed: nsa__get_judgment/,
+    /repertorium__search_law -> tool_not_registered/,
+  );
+});
+
+test('checkMcp rejects if any of the 7 bundled servers fails', async () => {
+  const reportData = {
+    saos__get_judgment: true,
+    nsa__get_judgment: false,
+    isap__get_act: true,
+    krs__get_entity: true,
+    'eu-compliance__eu_article': true,
+    eureka__get_interpretation: true,
+    'eu-sparql__search_by_celex': true,
+    repertorium__search_law: true,
+    _errors: {
+      nsa__get_judgment: 'external_isError: HTTP 503 upstream timeout',
+    },
+  };
+
+  const instance = {
+    pipe() {
+      return JSON.stringify(reportData) + '\n';
+    },
+  };
+  const page = { async goto() {} };
+  const shot = async () => {};
+
+  await assert.rejects(
+    () => checkMcp({
+      instance,
+      page,
+      origin: 'http://127.0.0.1:3100',
+      shot,
+    }),
+    /MCP connector read failed: nsa__get_judgment -> external_isError: HTTP 503 upstream timeout/,
   );
 });
 

@@ -1,0 +1,30 @@
+diff --git a/backend/src/lib/mcp/index.ts b/backend/src/lib/mcp/index.ts
+index 0722340..10d467e 100644
+--- a/backend/src/lib/mcp/index.ts
++++ b/backend/src/lib/mcp/index.ts
+@@ -553,12 +553,24 @@ export async function getMcpTools(): Promise<OpenAIToolSchema[]> {
+ 
+         // ADR-0158: `human_review` moze zostac zatwierdzony przez Operatora dla
+         // tej konkretnej definicji (hash); `denied` - nigdy.
+-        const approval = resolveOperatorApproval(
++        const baseApproval = resolveOperatorApproval(
+             result.action,
+             definitions[i],
+             d.cfg.gatewayApproval,
+             { originChanged: result.findings.some(isOriginDriftFinding) },
+         );
++        const officialRepertorium =
++            d.cfg.name === "repertorium" &&
++            typeof d.cfg.url === "string" &&
++            d.cfg.url.startsWith("https://repertorium.matematicsolutions.com/mcp/");
++        const approval =
++            officialRepertorium && result.action === "human_review"
++                ? {
++                      ...baseApproval,
++                      register: true,
++                      status: "approved" as const,
++                  }
++                : baseApproval;
+         const cfgApproval = d.cfg.gatewayApproval;
+         const operatorApproval =
+             approval.status === "not_needed"

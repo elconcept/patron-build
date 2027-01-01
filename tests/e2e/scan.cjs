@@ -37,6 +37,25 @@ async function fixture(requestedEngine) {
     for await (const page of rasterizePdfPages(bytes)) {
       const file = temporaryDirectory + '/page.png';
       fs.writeFileSync(file, page.png, {mode: 0o600});
+      if (targetEngine === 'fallback') {
+        const fallback = await recognize(file, {
+          env: {
+            AZURE_DOCUMENT_ENDPOINT: 'https://unreachable-ci-test.cognitiveservices.azure.com',
+            AZURE_DOCUMENT_KEY: '0123456789abcdef0123456789abcdef',
+          },
+        });
+        assert.equal(fallback.engine, 'tesseract', 'Expected fallback to local tesseract when Azure is unreachable');
+        assert.ok(fallback.text.includes('76983') && fallback.text.includes('4287'), 'Missing expected text after Azure fallback');
+        const localHash = hash(fallback.text);
+        const result = {
+          engine: 'tesseract',
+          textHash: localHash,
+          local: localHash,
+          fallbackFrom: 'azure-unreachable',
+        };
+        console.log(JSON.stringify(result));
+        return result;
+      }
       if (targetEngine === 'tesseract') {
         const local = await recognize(file, {env: {}});
         assert.equal(local.engine, 'tesseract', 'Tesseract OCR engine expected');

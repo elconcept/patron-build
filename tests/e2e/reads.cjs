@@ -13,17 +13,28 @@ const operations = {
 
 const bundled = Object.freeze(['saos', 'nsa', 'isap', 'krs', 'eu-compliance', 'eureka', 'eu-sparql']);
 
+function redact(text) {
+  return String(text ?? '')
+    .replace(/\/mcp\/[A-Za-z0-9._-]+/g, '/mcp/<REDACTED>')
+    .replace(/(?:token|key|secret|authorization)[=:\s]+\S+/gi, '<REDACTED>');
+}
+
 function verifyRead(name, result) {
-  assert.ok(Object.hasOwn(operations,name) && result && !result.isError);
+  assert.ok(Object.hasOwn(operations,name), `Unknown operation ${name}`);
+  assert.ok(result && typeof result === 'object', `Empty MCP result for ${name}`);
+  assert.ok(!result.isError, `external_isError: ${redact(result.text || JSON.stringify(result.structured ?? {}))}`);
   const {text,structured,citations} = result;
-  assert.ok(typeof text === 'string' && text.trim() && Array.isArray(citations));
-  assert.ok(!structured?.error && !structured?.error_code);
+  assert.ok(typeof text === 'string' && text.trim() && Array.isArray(citations),
+    `Malformed MCP response shape for ${name}`);
+  assert.ok(!structured?.error && !structured?.error_code,
+    `structured_error: ${redact(structured?.error || structured?.error_code)}`);
   const [server,tool] = name.split('__');
   if (server === 'repertorium') {
     const body = text + '\n' + JSON.stringify(structured ?? {});
-    assert.ok(!/"(?:error|error_code)"\s*:\s*["{]/i.test(body));
+    assert.ok(!/"(?:error|error_code)"\s*:\s*["{]/i.test(body), `repertorium error payload: ${redact(body.slice(0, 400))}`);
     assert.ok(/\bI CSK 1049\/14\b/.test(body) && /\b2016-01-22\b/.test(body)
-      && /\b(?:saos:244282|Sąd Najwyższy)\b/u.test(body));
+      && /\b(?:saos:244282|Sąd Najwyższy)\b/u.test(body),
+      `repertorium verification mismatch for I CSK 1049/14`);
     return;
   }
   if (server === 'eu-compliance') {
@@ -74,14 +85,35 @@ async function probe(mcp, targetOperations = operations) {
   const status = {};
   const errors = {};
   for (const [name,args] of Object.entries(targetOperations)) {
+    const [server] = name.split('__');
+    const registeredCount = available.filter(tool => tool === name).length;
+    if (registeredCount !== 1) {
+      status[name] = false;
+      const serverTools = available.filter(t => t.startsWith(server + '__'));
+      const gw = typeof mcp.getGatewayState === 'function' ? mcp.getGatewayState(server) : null;
+      const gwInfo = gw ? ` gateway=${gw.gatewayAction}/${gw.approval}/registered=${gw.registered}` : '';
+      errors[name] = `tool_not_registered: expected 1 registration for ${name}, found ${registeredCount} (server tools: [${serverTools.join(', ')}]${gwInfo})`;
+      continue;
+    }
+    let result;
     try {
-      assert.equal(available.filter(tool => tool === name).length,1);
-      const result = await mcp.runMcpTool(name,args);
+      result = await mcp.runMcpTool(name,args);
+    } catch (err) {
+      status[name] = false;
+      errors[name] = `call_threw: ${err?.name || 'Error'}: ${redact(err?.message)}`;
+      continue;
+    }
+    if (result?.isError) {
+      status[name] = false;
+      errors[name] = `external_isError: ${redact(result.text || JSON.stringify(result.structured ?? {}))}`;
+      continue;
+    }
+    try {
       verifyRead(name,result);
       status[name] = true;
     } catch (err) {
       status[name] = false;
-      errors[name] = `${err?.name || 'Error'}: ${String(err?.message || '').replace(/https?:\/\/\S+/g, '<URL>').slice(0, 140)}`;
+      errors[name] = `verify_failed: ${redact(err?.message)}`;
     }
   }
   if (Object.keys(errors).length) status._errors = errors;
@@ -92,7 +124,7 @@ module.exports = {operations,probe,verifyRead,bundled};
 if ((process.argv[1] === '-' || process.argv[1]?.endsWith('reads.cjs')) && ['--reads','--report'].includes(process.argv[2])) {
   for (const key of ['log','warn','info','debug','error']) console[key] = () => {};
   probe(require('./dist/lib/mcp')).then(status => {
-    const ok = process.argv[2] === '--report' || Object.values(status).every(Boolean);
+    const ok = process.argv[2] === '--report' || Object.keys(operations).every(k => status[k] === true);
     process.stdout.write(JSON.stringify(status)+'\n', () => process.exit(ok ? 0 : 1));
   },() => process.exit(1));
 }

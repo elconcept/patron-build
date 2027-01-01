@@ -1,0 +1,188 @@
+diff --git a/frontend/src/hooks/useEgressConfig.ts b/frontend/src/hooks/useEgressConfig.ts
+index b388f08..f099dd1 100644
+--- a/frontend/src/hooks/useEgressConfig.ts
++++ b/frontend/src/hooks/useEgressConfig.ts
+@@ -13,4 +13,6 @@
+ import { useEffect, useState } from "react";
+ import { apiUrl } from "@/lib/apiBase";
++import { IS_LOCAL_MODE, LOCAL_TOKEN } from "@/lib/localMode";
++import { supabase } from "@/lib/supabase";
+ 
+ export interface EgressConfig {
+@@ -26,4 +28,20 @@ export interface UseEgressConfigResult {
+ const ENDPOINT = apiUrl("/api/config/egress");
+ 
++async function authHeaders(accessToken?: string): Promise<Record<string, string> | null> {
++    if (IS_LOCAL_MODE) return { Authorization: `Bearer ${LOCAL_TOKEN}` };
++    const parsed = new URL(ENDPOINT, window.location.origin);
++    if (parsed.origin !== window.location.origin || !parsed.pathname.startsWith("/backend/")) {
++        return null;
++    }
++    let token = accessToken;
++    if (!token) {
++        const {
++            data: { session },
++        } = await supabase.auth.getSession();
++        token = session?.access_token;
++    }
++    return token ? { Authorization: `Bearer ${token}` } : null;
++}
++
+ export function useEgressConfig(): UseEgressConfigResult {
+     const [config, setConfig] = useState<EgressConfig | null>(null);
+@@ -32,7 +50,13 @@ export function useEgressConfig(): UseEgressConfigResult {
+         let cancelled = false;
+ 
+-        async function fetchConfig(): Promise<void> {
++        async function fetchConfig(accessToken?: string): Promise<void> {
+             try {
+-                const res = await fetch(ENDPOINT, { credentials: "include" });
++                const headers = await authHeaders(accessToken);
++                if (cancelled) return;
++                if (!headers) {
++                    setConfig(null);
++                    return;
++                }
++                const res = await fetch(ENDPOINT, { credentials: "include", headers });
+                 if (cancelled) return;
+                 if (!res.ok) {
+@@ -50,6 +74,12 @@ export function useEgressConfig(): UseEgressConfigResult {
+ 
+         void fetchConfig();
++        const sub = IS_LOCAL_MODE
++            ? null
++            : supabase.auth.onAuthStateChange((_event, session) => {
++                  void fetchConfig(session?.access_token);
++              });
+         return () => {
+             cancelled = true;
++            sub?.data.subscription.unsubscribe();
+         };
+     }, []);
+diff --git a/frontend/src/hooks/useMcpSecurityStatus.ts b/frontend/src/hooks/useMcpSecurityStatus.ts
+index aa54493..f98d36e 100644
+--- a/frontend/src/hooks/useMcpSecurityStatus.ts
++++ b/frontend/src/hooks/useMcpSecurityStatus.ts
+@@ -15,4 +15,6 @@
+ import { useEffect, useState } from "react";
+ import { apiUrl } from "@/lib/apiBase";
++import { IS_LOCAL_MODE, LOCAL_TOKEN } from "@/lib/localMode";
++import { supabase } from "@/lib/supabase";
+ 
+ export type GatewayMode = "enforce" | "audit" | "off";
+@@ -74,4 +76,20 @@ const POLL_INTERVAL_MS = 60_000;
+ const ENDPOINT = apiUrl("/api/security/mcp-status");
+ 
++async function authHeaders(accessToken?: string): Promise<Record<string, string> | null> {
++    if (IS_LOCAL_MODE) return { Authorization: `Bearer ${LOCAL_TOKEN}` };
++    const parsed = new URL(ENDPOINT, window.location.origin);
++    if (parsed.origin !== window.location.origin || !parsed.pathname.startsWith("/backend/")) {
++        return null;
++    }
++    let token = accessToken;
++    if (!token) {
++        const {
++            data: { session },
++        } = await supabase.auth.getSession();
++        token = session?.access_token;
++    }
++    return token ? { Authorization: `Bearer ${token}` } : null;
++}
++
+ export function useMcpSecurityStatus(): UseMcpSecurityStatusResult {
+     const [status, setStatus] = useState<McpStatus | null>(null);
+@@ -82,8 +100,17 @@ export function useMcpSecurityStatus(): UseMcpSecurityStatusResult {
+         let cancelled = false;
+ 
+-        async function fetchStatus(): Promise<void> {
++        async function fetchStatus(accessToken?: string): Promise<void> {
+             try {
++                const headers = await authHeaders(accessToken);
++                if (cancelled) return;
++                if (!headers) {
++                    setVisible(false);
++                    setStatus(null);
++                    setError(null);
++                    return;
++                }
+                 const res = await fetch(ENDPOINT, {
+                     credentials: "include",
++                    headers,
+                 });
+ 
+@@ -118,8 +145,14 @@ export function useMcpSecurityStatus(): UseMcpSecurityStatusResult {
+         void fetchStatus();
+         const intervalId = setInterval(() => void fetchStatus(), POLL_INTERVAL_MS);
++        const sub = IS_LOCAL_MODE
++            ? null
++            : supabase.auth.onAuthStateChange((_event, session) => {
++                  void fetchStatus(session?.access_token);
++              });
+ 
+         return () => {
+             cancelled = true;
+             clearInterval(intervalId);
++            sub?.data.subscription.unsubscribe();
+         };
+     }, []);
+diff --git a/frontend/src/hooks/usePackUpdates.ts b/frontend/src/hooks/usePackUpdates.ts
+index 8859062..cd8b371 100644
+--- a/frontend/src/hooks/usePackUpdates.ts
++++ b/frontend/src/hooks/usePackUpdates.ts
+@@ -13,4 +13,6 @@
+ import { useEffect, useState } from "react";
+ import { apiUrl } from "@/lib/apiBase";
++import { IS_LOCAL_MODE, LOCAL_TOKEN } from "@/lib/localMode";
++import { supabase } from "@/lib/supabase";
+ 
+ export interface PackUpdate {
+@@ -27,4 +29,20 @@ export interface PackUpdate {
+ const ENDPOINT = apiUrl("/api/packs/updates");
+ 
++async function authHeaders(accessToken?: string): Promise<Record<string, string> | null> {
++    if (IS_LOCAL_MODE) return { Authorization: `Bearer ${LOCAL_TOKEN}` };
++    const parsed = new URL(ENDPOINT, window.location.origin);
++    if (parsed.origin !== window.location.origin || !parsed.pathname.startsWith("/backend/")) {
++        return null;
++    }
++    let token = accessToken;
++    if (!token) {
++        const {
++            data: { session },
++        } = await supabase.auth.getSession();
++        token = session?.access_token;
++    }
++    return token ? { Authorization: `Bearer ${token}` } : null;
++}
++
+ export function usePackUpdates(): { updates: PackUpdate[] } {
+     const [updates, setUpdates] = useState<PackUpdate[]>([]);
+@@ -33,7 +51,13 @@ export function usePackUpdates(): { updates: PackUpdate[] } {
+         let cancelled = false;
+ 
+-        async function fetchUpdates(): Promise<void> {
++        async function fetchUpdates(accessToken?: string): Promise<void> {
+             try {
+-                const res = await fetch(ENDPOINT, { credentials: "include" });
++                const headers = await authHeaders(accessToken);
++                if (cancelled) return;
++                if (!headers) {
++                    setUpdates([]);
++                    return;
++                }
++                const res = await fetch(ENDPOINT, { credentials: "include", headers });
+                 if (cancelled || !res.ok) return;
+                 const data = (await res.json()) as { updates?: PackUpdate[] };
+@@ -48,6 +72,12 @@ export function usePackUpdates(): { updates: PackUpdate[] } {
+ 
+         void fetchUpdates();
++        const sub = IS_LOCAL_MODE
++            ? null
++            : supabase.auth.onAuthStateChange((_event, session) => {
++                  void fetchUpdates(session?.access_token);
++              });
+         return () => {
+             cancelled = true;
++            sub?.data.subscription.unsubscribe();
+         };
+     }, []);

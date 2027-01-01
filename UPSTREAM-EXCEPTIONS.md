@@ -14,7 +14,7 @@ Instrukcje postępowania są w [AGENTS.md](AGENTS.md).
 | WORKFLOWS | 2026-12-28, zgoda po potwierdzeniu błędu upstreamu | Wyłącznie dla importu w teście parytetu skopiować niezmieniony backend/src/lib/builtinWorkflows.ts do tymczasowego kontekstu i pod /backend/src/lib/builtinWorkflows.ts w etapie builder frontendu. | Potwierdzono TS2307 na czystym main 8516526. Test z 4588598 czyta poza kontekstem frontend/. Bez zmiany testów, tsconfig, Node 20 lub plików obrazu końcowego. |
 | SCHEMA | 2026-12-29, zgoda na trzy zmiany i polecenie poprawienia kodu źródłowego schematu | W poprawce do `backend/schema.sql` przenieś niezmienioną definicję `mutation_approvals` wraz z trzema indeksami za `chats`, dodaj `openrouter` do CHECK dostawców i nadaj `service_role` tylko wymagane prawa na wskazanych obiektach Patron. | Wyłącznie inicjalizacja **nowej pustej bazy Compose**. Wykonaj poprawiony skrypt w jednej transakcji z zatrzymaniem na błędzie. Bez migracji, napraw po uruchomieniu, usuwania kluczy obcych, nadawania praw `anon` i `authenticated` ani zmian RLS. |
 | EU-SPARQL | 2026-12-29, polecenie automatycznej akceptacji human_review | W Compose po skanie zatwierdź przez mechanizm Operatora decyzję `human_review` dla zbundlowanego `eu-sparql` o sprawdzonym pochodzeniu i definicji. | Sprawdź hash i źródło. Zachowaj skaner, audyt i wykrywanie zmian. Nie zatwierdzaj `denied`, nowych definicji ani innych serwerów na podstawie tego wpisu. |
-| REPERTORIUM | 2026-12-29, polecenie aktywacji i automatycznej akceptacji Repertorium | W Compose użyj wbudowanej funkcji Repertorium w czacie edycji PL. Po sprawdzeniu pochodzenia i definicji zatwierdź jego `human_review` przez mechanizm Operatora. | Tylko oficjalna usługa, narzędzia odczytu dopuszczone przez Patron i klucz instalacji uzyskany przez Patron. Bez ujawnienia adresu z kluczem, wyłączania audytu, ignorowania zmian definicji lub `denied`. |
+| REPERTORIUM | 2026-12-29, polecenie aktywacji i automatycznej akceptacji Repertorium; rozszerzenie 2027-01-01 (jawna zgoda właściciela) | W Compose domyślnie włącz Repertorium w czacie edycji PL i traktuj oficjalne Repertorium (`https://repertorium.matematicsolutions.com/mcp/`) jako zaufany konektor bez ręcznej decyzji Operatora po zmianie definicji narzędzi (`runtime/connectors.mjs` oraz minimalna poprawka w `backend/src/lib/mcp/index.ts` dla werdyktu `human_review`). | Wyłącznie oficjalny adres `https://repertorium.matematicsolutions.com/mcp/`, narzędzia odczytu dopuszczone przez Patron i klucz instalacji uzyskany przez Patron. Zachowaj skaner bezpieczeństwa, audyt i twardą blokadę `denied` oraz obcych adresów. Bez ujawniania adresu z kluczem. |
 
 ## Rozszerzenia zatwierdzone 29 grudnia 2026
 
@@ -70,3 +70,23 @@ Dla testów odrzuć wyłącznie nową bazę i wolumeny odizolowanego stosu.
   w repo. Dotyczy wyłącznie wyników na danych syntetycznych, bez adresu
   instalacji, tokenów i haseł. Publikacja dev pozostaje dostępna w trakcie
   rozbudowy prób. Pełny PASS warunkuje wydanie sprawdzone.
+- **STATUS-AUTH (zgoda 2027-01-01, SHA `85165264719ec9ba2d8bba3246323671fa19810b`).**
+  W trzech hookach statusowych frontendu (`frontend/src/hooks/useEgressConfig.ts`,
+  `frontend/src/hooks/useMcpSecurityStatus.ts`, `frontend/src/hooks/usePackUpdates.ts`)
+  pobieraj token z bieżącej sesji Supabase i wysyłaj nagłówek
+  `Authorization: Bearer <token>` wyłącznie na ten sam origin `/backend` (analogicznie
+  do `patronApi.ts`), subskrybując zmianę stanu sesji. Granica: bez zmian w backendzie,
+  RBAC, autoryzacji i treści banerów; brak wysyłania tokenu poza ten sam origin `/backend`
+  i brak zapytań bez aktywnej sesji.
+- **MINIO-DOWNLOAD-PROXY (zgoda 2027-01-01, PB-080).**
+  Wyłącznie w konfiguracji reverse proxy Compose (`runtime/portainer/nginx.conf`
+  i `runtime/portainer/volumes.mjs`), bez zmiany kodu Patrona i bez wystawiania
+  publicznego bucketu: dla odpowiedzi `GET /backend/single-documents/<uuid>/url`
+  przepisz wyłącznie dokładny prefiks `"url":"http://minio:9000/patron/` na
+  `"url":"<PATRON_PUBLIC_URL>/s3/patron/`, a na trasie `/s3/patron/<obiekt>`
+  przekaż wyłącznie podpisane żądania `GET`/`HEAD` do `minio:9000` z oryginalnym
+  nagłówkiem `Host: minio:9000`. Granica: tylko podpisane pobrania obiektów
+  z bucketu `patron`, bez listowania bucketu, bez zapisu (`PUT`/`POST`/`DELETE`),
+  bez proxy do innych hostów/bucketów i bez przepisywania innych URL-i. Testy
+  negatywne muszą zwracać `403` bez podpisu, z podmienionym podpisem, dla
+  listowania i prób zapisu.

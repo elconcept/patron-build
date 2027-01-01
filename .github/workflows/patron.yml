@@ -86,7 +86,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/build/patron"
           git -C patron archive HEAD | tar -xC "$RUNNER_TEMP/build/patron"
           cd "$RUNNER_TEMP/build/patron"
-          git apply "$GITHUB_WORKSPACE"/changes/{docker,url,models,schema,index}.patch
+          git apply "$GITHUB_WORKSPACE"/changes/{docker,url,models,schema,index,status-auth,repertorium}.patch
           cp "$GITHUB_WORKSPACE/changes/server-index.ts" backend/src/lib/retrieval/
           cp "$GITHUB_WORKSPACE/changes/ocr.cjs" backend/
           cp "$GITHUB_WORKSPACE/changes/catalog.ts" backend/src/lib/llm/

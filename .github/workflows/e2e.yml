@@ -100,7 +100,7 @@ jobs:
             needs_azure: false
             auto_password: false
           - scenario: pdf-download
-            label: Real browser PDF download from case storage
+            label: Real browser PDF download via MINIO-DOWNLOAD-PROXY + 403 negative checks
             needs_llm: false
             needs_azure: false
             auto_password: false
@@ -125,12 +125,12 @@ jobs:
             needs_azure: true
             auto_password: false
           - scenario: ocr-tesseract-embed
-            label: Local Tesseract PL/EN OCR + E5 384D index and retrieval
+            label: Local Tesseract PL/EN OCR + Azure-unavailable fallback + E5 384D retrieval
             needs_llm: false
             needs_azure: false
             auto_password: false
           - scenario: mcp-tools
-            label: All 7 bundled MCP connectors live reads (+ Repertorium status)
+            label: All 7 bundled MCP connectors + Repertorium live reads
             needs_llm: false
             needs_azure: false
             auto_password: false
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Prepare isolated stack directory
+      - name: Prepare isolated stack directory and ephemeral .env
         env:
           SITE_URL: ${{ secrets.PATRON_PUBLIC_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
           OPENROUTER_KEY: ${{ secrets.E2E_OPENROUTER_API_KEY }}
@@ -156,19 +156,29 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$SITE_URL"
-          echo "PATRON_PUBLIC_URL=$SITE_URL" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/stack" "$RUNNER_TEMP/e2e-out"
           cp compose.yaml "$RUNNER_TEMP/stack/"
           docker network create "$PATRON_EDGE_NETWORK"
+          env_file="$RUNNER_TEMP/stack/.env"
+          umask 077
+          : > "$env_file"
+          {
+            printf 'PATRON_PUBLIC_URL=%s\n' "$SITE_URL"
+            printf 'PATRON_ADMIN_EMAIL=%s\n' "$PATRON_ADMIN_EMAIL"
+            printf 'PATRON_EDGE_NETWORK=%s\n' "$PATRON_EDGE_NETWORK"
+          } >> "$env_file"
+          echo "PATRON_PUBLIC_URL=$SITE_URL" >> "$GITHUB_ENV"
           echo "COMPOSE_FILE=$RUNNER_TEMP/stack/compose.yaml" >> "$GITHUB_ENV"
+          echo "E2E_ENV_FILE=$env_file" >> "$GITHUB_ENV"
           echo "E2E_SCREENSHOT_DIR=$RUNNER_TEMP/e2e-out" >> "$GITHUB_ENV"
           echo "E2E_RESULT_FILE=$RUNNER_TEMP/e2e-out/${{ matrix.scenario }}.json" >> "$GITHUB_ENV"
-          if [ -n "$IN_SETUP" ]; then echo "PATRON_SETUP_IMAGE=$IN_SETUP" >> "$GITHUB_ENV"; fi
-          if [ -n "$IN_BACKEND" ]; then echo "PATRON_BACKEND_IMAGE=$IN_BACKEND" >> "$GITHUB_ENV"; fi
-          if [ -n "$IN_FRONTEND" ]; then echo "PATRON_FRONTEND_IMAGE=$IN_FRONTEND" >> "$GITHUB_ENV"; fi
+          if [ -n "$IN_SETUP" ]; then printf 'PATRON_SETUP_IMAGE=%s\n' "$IN_SETUP" >> "$env_file"; fi
+          if [ -n "$IN_BACKEND" ]; then printf 'PATRON_BACKEND_IMAGE=%s\n' "$IN_BACKEND" >> "$env_file"; fi
+          if [ -n "$IN_FRONTEND" ]; then printf 'PATRON_FRONTEND_IMAGE=%s\n' "$IN_FRONTEND" >> "$env_file"; fi
           if [ "${{ matrix.auto_password }}" != "true" ]; then
             password=$(openssl rand -hex 24)
             echo "::add-mask::$password"
+            printf 'PATRON_ADMIN_PASSWORD=%s\n' "$password" >> "$env_file"
             echo "PATRON_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
           fi
           if [ "${{ matrix.needs_llm }}" = "true" ]; then
@@ -176,18 +186,23 @@ jobs:
               echo "Missing E2E_OPENROUTER_API_KEY secret" >&2
               exit 1
             fi
-            echo "OPENROUTER_API_KEY=$OPENROUTER_KEY" >> "$GITHUB_ENV"
-            echo "PATRON_MODELS=openrouter/openrouter/free" >> "$GITHUB_ENV"
-            echo "PATRON_DEFAULT_MODEL=openrouter/openrouter/free" >> "$GITHUB_ENV"
+            {
+              printf 'OPENROUTER_API_KEY=%s\n' "$OPENROUTER_KEY"
+              printf 'PATRON_MODELS=openrouter/openrouter/free\n'
+              printf 'PATRON_DEFAULT_MODEL=openrouter/openrouter/free\n'
+            } >> "$env_file"
           fi
           if [ "${{ matrix.needs_azure }}" = "true" ]; then
             if [ -z "$AZURE_ENDPOINT" ] || [ -z "$AZURE_KEY" ]; then
               echo "Missing AZURE_DOCUMENT_ENDPOINT or AZURE_DOCUMENT_KEY secret" >&2
               exit 1
             fi
-            echo "AZURE_DOCUMENT_ENDPOINT=$AZURE_ENDPOINT" >> "$GITHUB_ENV"
-            echo "AZURE_DOCUMENT_KEY=$AZURE_KEY" >> "$GITHUB_ENV"
+            {
+              printf 'AZURE_DOCUMENT_ENDPOINT=%s\n' "$AZURE_ENDPOINT"
+              printf 'AZURE_DOCUMENT_KEY=%s\n' "$AZURE_KEY"
+            } >> "$env_file"
           fi
+          chmod 600 "$env_file"
       - name: Restore public upstream images from cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -204,15 +219,15 @@ jobs:
           rm -f "$RUNNER_TEMP/public-images.tar.zst"
           cd "$RUNNER_TEMP/stack"
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-          docker compose --parallel 4 pull --quiet prepare minio backend frontend
+          docker compose --env-file "$E2E_ENV_FILE" --parallel 4 pull --quiet prepare minio backend frontend
           docker logout
           # docker save strips RepoDigests for digest-pinned images on classic storage; pull tiny nginx anonymously.
-          docker compose pull --quiet patron-web
+          docker compose --env-file "$E2E_ENV_FILE" pull --quiet patron-web
       - name: Start fresh greenfield stack
         run: |
           cd "$RUNNER_TEMP/stack"
-          docker compose up --pull never --no-build -d --wait --wait-timeout 420
-          docker compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
+          docker compose --env-file "$E2E_ENV_FILE" up --pull never --no-build -d --wait --wait-timeout 420
+          docker compose --env-file "$E2E_ENV_FILE" ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
       - name: Install Playwright
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run E2E scenario (${{ matrix.scenario }})
@@ -223,7 +238,7 @@ jobs:
         if: failure()
         run: |
           cd "$RUNNER_TEMP/stack"
-          docker compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}'
+          docker compose --env-file "$E2E_ENV_FILE" ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}'
       - name: Upload screenshots and scenario result
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -232,9 +247,11 @@ jobs:
           path: ${{ runner.temp }}/e2e-out/
           if-no-files-found: warn
           retention-days: 30
-      - name: Stop containers
+      - name: Stop containers and remove ephemeral .env
         if: always() && env.COMPOSE_FILE != ''
-        run: docker compose down --timeout 15 || true
+        run: |
+          docker compose --env-file "${E2E_ENV_FILE:-/dev/null}" down --timeout 15 || true
+          rm -f "$RUNNER_TEMP/stack/.env"
 
   publish-screenshots:
     name: Save E2E screenshots and report to repo
@@ -320,6 +337,7 @@ jobs:
             '|---|---|---|---:|---|',
           ];
 
+          const failures = [];
           for (const scenario of order) {
             const r = results.get(scenario);
             if (!r) {
@@ -328,8 +346,18 @@ jobs:
             }
             const status = r.status === 'pass' ? 'PASS' : 'FAIL';
             const sec = typeof r.durationMs === 'number' ? `${Math.round(r.durationMs / 1000)}s` : '—';
-            const note = [r.notes, r.error].filter(Boolean).join('; ').replaceAll('|', '/').replaceAll('\n', ' ').slice(0, 180) || '—';
+            const note = [r.notes, r.error].filter(Boolean).join('; ').replaceAll('|', '/').replaceAll('\n', ' ').slice(0, 240) || '—';
             lines.push(`| \`${scenario}\` | ${r.label || scenario} | **${status}** | ${sec} | ${note} |`);
+            if (r.status !== 'pass') failures.push(r);
+          }
+
+          if (failures.length) {
+            lines.push('', '## Szczegóły błędów (pełna, nieucięta diagnostyka)', '');
+            for (const r of failures) {
+              lines.push(`### \`${r.scenario}\``, '');
+              if (r.error) lines.push('```text', String(r.error), '```', '');
+              if (r.notes) lines.push(`Uwagi: ${r.notes}`, '');
+            }
           }
 
           const pngs = readdirSync(shotsDir).filter(f => f.endsWith('.png')).sort();

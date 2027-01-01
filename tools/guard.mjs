@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { readSources } from './sources.mjs';
 
 const contract = JSON.parse(readFileSync('policy/contract.json', 'utf8'));
-const patches = ['docker.patch', 'url.patch', 'models.patch', 'schema.patch', 'index.patch'].map(p => resolve('changes', p));
+const patches = ['docker.patch', 'url.patch', 'models.patch', 'schema.patch', 'index.patch', 'status-auth.patch', 'repertorium.patch'].map(p => resolve('changes', p));
 const copies = new Map([
   ['backend/src/lib/retrieval/server-index.ts', 'changes/server-index.ts'],
   ['backend/ocr.cjs', 'changes/ocr.cjs'],
@@ -46,7 +46,7 @@ function readInput(dir, name) {
 }
 
 export function checkInputs(upstream, changes = 'changes') {
-  assert.deepEqual(Object.keys(contract.scope).sort(), ['EMBED','MODELS','NODE','OCR','PG-INDEX','PUBLIC-URL','SCHEMA','SKILLS','URL','WORKFLOWS']);
+  assert.deepEqual(Object.keys(contract.scope).sort(), ['EMBED','MODELS','NODE','OCR','PG-INDEX','PUBLIC-URL','REPERTORIUM','SCHEMA','SKILLS','STATUS-AUTH','URL','WORKFLOWS']);
   assert.ok(lstatSync(changes).isDirectory(), 'Expected changes directory');
   assert.deepEqual(readdirSync(changes).sort(), Object.keys(contract.changes).sort(), 'Unexpected changes directory contents');
   for (const [dir, files] of [[upstream, contract.instructions], [changes, contract.changes]]) {
@@ -128,7 +128,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const temp = arg ? null : mkdtempSync(join(tmpdir(), 'patron-guard-'));
     try {
       prepare(arg || join(temp, 'patron'));
-      console.log('HARDGATE OK — verified URL, MODELS, NODE, WORKFLOWS, SCHEMA, SKILLS, EMBED, OCR, PG-INDEX and clean submodule.');
+      console.log('HARDGATE OK — verified URL, MODELS, NODE, WORKFLOWS, SCHEMA, SKILLS, EMBED, OCR, PG-INDEX, PUBLIC-URL, REPERTORIUM, STATUS-AUTH and clean submodule.');
     } finally {
       if (temp) rmSync(temp, {recursive:true, force:true});
     }

@@ -17,7 +17,11 @@
     "backend/migrations/011_installed_skills.sql": "ff9eecddb6e03bfa3cebb20df94db30b24841983b1e6fd016e42e9b95d062eb4",
     "backend/src/lib/db/sqlite-connection.ts": "c7427b86281400c00e44013830bba30b4579cc3683ed02ef77c4254eefa02215",
     "backend/src/lib/retrieval/indexer.ts": "a1dbf5c14a01184966d05a3c0ad550d3352a987d36a13637692a469fac30fa07",
-    "backend/src/lib/retrieval/retrieval.ts": "a1896f4ba732611b99ba36f1d135d76031966cdc9e93468bea28e60b3e9cca17"
+    "backend/src/lib/retrieval/retrieval.ts": "a1896f4ba732611b99ba36f1d135d76031966cdc9e93468bea28e60b3e9cca17",
+    "frontend/src/hooks/useEgressConfig.ts": "93f49958f328fc8c812aba94daf955f1d151154208ffc12d570b2684f7e049b4",
+    "frontend/src/hooks/useMcpSecurityStatus.ts": "0c6416583fab43ce4491e2664eca780c741d7a72d9aa74d61fdd5e9560f196fb",
+    "frontend/src/hooks/usePackUpdates.ts": "270859c3e5afa87d4e65a4a1f7f4dc7bb8fc0ce71d2973e0747b18ee5ed7b0e4",
+    "backend/src/lib/mcp/index.ts": "f0a75b84a431372bfca787ee0974814f539e59ec17dc506325978c8fe913a110"
   },
   "changes": {
     "catalog.ts": "3d8ecf72a0e6484f67206d82459837ff8aa15e4bea78624d14625787b1724676",
@@ -28,7 +32,9 @@
     "ocr.cjs": "540151380fc26656badb8b2fa5625f15d2df1379eefb58778c3514ced31734df",
     "index.patch": "c6ae747d18cb17b24af3052769493ff32c321a3987d144af07121472acc00c39",
     "server-index.ts": "3351f857d62aa731b409aaf018f92d802d8bcd976ba9fbb3369d09ffadee6031",
-    "public-origin.cjs": "970fa6a4adefc532a06a74d7c7c5f25d913022d2c5d018c39c88af38f2aac2b7"
+    "public-origin.cjs": "970fa6a4adefc532a06a74d7c7c5f25d913022d2c5d018c39c88af38f2aac2b7",
+    "status-auth.patch": "16f2b89ee4a6df81dddfc28ab5df86053d975e7c1d0b9281ebd2abbd92b1844f",
+    "repertorium.patch": "a87da5fefc121539d147c6823ec244fa51a6f02efe264b8f89a13fefd7b74747"
   },
   "scope": {
     "URL": [
@@ -79,6 +85,14 @@
     "PUBLIC-URL": [
       "M frontend/Dockerfile",
       "A frontend/public-origin.cjs"
+    ],
+    "STATUS-AUTH": [
+      "M frontend/src/hooks/useEgressConfig.ts",
+      "M frontend/src/hooks/useMcpSecurityStatus.ts",
+      "M frontend/src/hooks/usePackUpdates.ts"
+    ],
+    "REPERTORIUM": [
+      "M backend/src/lib/mcp/index.ts"
     ]
   }
 }
