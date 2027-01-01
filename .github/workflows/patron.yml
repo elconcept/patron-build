@@ -171,6 +171,7 @@ jobs:
 
   e2e:
     needs: [sources, dev]
+    if: always() && !cancelled() && needs.sources.result == 'success' && needs.dev.result == 'success'
     uses: ./.github/workflows/e2e.yml
     permissions:
       contents: write
@@ -182,7 +183,7 @@ jobs:
 
   promote:
     needs: [sources, dev, e2e]
-    if: needs.e2e.result == 'success' && vars.PUBLISH_IMAGES == 'true'
+    if: always() && !cancelled() && needs.sources.result == 'success' && needs.dev.result == 'success' && needs.e2e.result == 'success' && vars.PUBLISH_IMAGES == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
