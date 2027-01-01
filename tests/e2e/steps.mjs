@@ -7,6 +7,8 @@ export const steps = Object.freeze([
   'docx','surfaces','cleanup',
 ]);
 
+const validSteps = new Set(['setup', ...steps]);
+
 // Field order and final LF are shared with tools/publish.sh --promote.
 const digest = /^sha256:[0-9a-f]{64}$/;
 const positive = /^[1-9][0-9]*$/;
@@ -41,40 +43,96 @@ export function acceptanceProof(env, completed) {
   return createHash('sha256').update(input).digest('hex');
 }
 
+const retryPattern = /^Repertorium issuance HTTP 429\.( Retry after \d{1,8}s\.)?$/;
+
+// Yield through a full event-loop poll cycle so pending signal watchers (uv_signal_t)
+// fire even when the previous await settled in the poll phase before a synchronous call.
+export function yieldToEventLoop() {
+  return new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+}
+
 export class StepFailure extends Error {
-  constructor(name,error) {
-    // Surface only bounded diagnostics. SDK errors and assertion diffs may
-    // contain credentials, full upstream responses or page content.
-    const limit = /^Repertorium issuance HTTP 429\.( Retry after \d{1,8}s\.)?$/.test(error?.message);
-    const line = error?.stack?.match(/\/(?:tests\/e2e|runtime)\/[a-z-]+\.mjs:\d+:\d+/)?.[0];
-    const reason = limit ? error.message : line || 'check failed';
-    super('E2E failed at ' + name + ' (' + reason + ')');
+  constructor(name, error, cleanupFailed = false) {
+    // Validate name against closed set
+    const stepName = (typeof name === 'string' && validSteps.has(name)) ? name : 'setup';
+
+    // Safely read message ONCE, never touch error.stack
+    let message = '';
+    try { message = error?.message; } catch {}
+
+    // Strict match only for Repertorium HTTP 429
+    const baseReason = (typeof message === 'string' && retryPattern.test(message))
+      ? message
+      : 'check failed';
+    const reason = cleanupFailed ? baseReason + '; cleanup failed' : baseReason;
+
+    super('E2E failed at ' + stepName + ' (' + reason + ')');
+    this.name = 'StepFailure';
+    this.step = stepName;
+    this.reason = reason;
+    // Ensure cause is undefined (don't leak the original error)
+    Object.defineProperty(this, 'cause', { value: undefined, enumerable: false, configurable: true });
   }
 }
 
 export async function executeSteps(actions, emit, signal) {
   const completed = [];
   let active = 'setup';
+  let primary = null;
+
+  let cleanupDone = false;
   async function run(name) {
     active = name;
-    if (name !== 'cleanup') signal?.throwIfAborted();
+    if (signal) {
+      await yieldToEventLoop();
+      if (name !== 'cleanup') signal.throwIfAborted();
+    }
     if (await actions[name](Object.freeze([...completed])) === false) throw new Error();
-    if (name !== 'cleanup') signal?.throwIfAborted();
+    if (name === 'cleanup') cleanupDone = true;
+    if (signal) {
+      await yieldToEventLoop();
+      if (name !== 'cleanup') signal.throwIfAborted();
+    }
     completed.push(name);
     await emit(name);
+    if (signal) {
+      await yieldToEventLoop();
+      if (name !== 'cleanup') signal.throwIfAborted();
+    }
   }
+
   try {
     if (Object.keys(actions).length !== steps.length
         || !steps.every(name => Object.hasOwn(actions,name) && typeof actions[name] === 'function')) {
       throw new Error();
     }
+    // Check signal before first step (catches signal sent during isolate() sync phase)
+    if (signal) {
+      await yieldToEventLoop();
+      signal.throwIfAborted();
+    }
     for (const step of steps.slice(0,-1)) await run(step);
   } catch (error) {
-    throw new StepFailure(active,error);
+    primary = new StepFailure(active, error);
   } finally {
-    try { await run('cleanup'); }
-    catch (error) { throw new StepFailure('cleanup',error); }
+    try {
+      await run('cleanup');
+    } catch (cleanupError) {
+      if (primary) {
+        if (cleanupDone) throw primary;
+        throw new StepFailure(primary.step, { message: primary.reason }, true);
+      }
+      throw new StepFailure('cleanup', cleanupError);
+    }
   }
-  if (signal?.aborted) throw new StepFailure('cleanup');
+
+  if (primary) throw primary;
+
+  // Final signal check after cleanup completes
+  if (signal) {
+    await yieldToEventLoop();
+    if (signal.aborted) throw new StepFailure('cleanup');
+  }
+
   return completed;
 }

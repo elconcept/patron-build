@@ -290,3 +290,161 @@ test('StepFailure bounds hostile, non-string, match and toString errors to the s
     assert.equal(clean, 1);
   }
 });
+
+test('SIGTERM during a sync call immediately after I/O poll fails with StepFailure and yields no proof', () => {
+  const script = `
+    import { execFileSync } from 'node:child_process';
+    import { createServer } from 'node:http';
+    import { acceptanceProof, executeSteps, StepFailure, steps } from './tests/e2e/steps.mjs';
+    const env = ${JSON.stringify(GOOD_ENV)};
+    const srv = createServer((req, res) => res.end('ok'));
+    await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+    const url = 'http://127.0.0.1:' + srv.address().port + '/';
+    const controller = new AbortController();
+    process.on('SIGTERM', () => controller.abort());
+    const called = [];
+    const actions = Object.fromEntries(steps.map(name => [name, async () => {
+      called.push(name);
+      if (name === 'images') {
+        await fetch(url);
+        execFileSync(process.execPath, ['-e', 'process.kill(process.ppid,"SIGTERM")']);
+      }
+    }]));
+    let proof = null;
+    let isStepFailure = false;
+    let failureMessage = null;
+    try {
+      const completed = await executeSteps(actions, () => {}, controller.signal);
+      proof = acceptanceProof(env, completed);
+    } catch (error) {
+      isStepFailure = error instanceof StepFailure;
+      failureMessage = error?.message ?? null;
+    } finally {
+      srv.close();
+    }
+    process.stdout.write(JSON.stringify({ proof, isStepFailure, failureMessage, called }));
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH },
+    timeout: 5000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.proof, null);
+  assert.equal(data.isStepFailure, true);
+  assert.match(data.failureMessage ?? '', /^E2E failed at images \(/);
+  assert.deepEqual(data.called, ['images', 'cleanup']);
+});
+
+test('StepFailure never leaks path-like Error messages, ignores error.stack, and restricts step names', async () => {
+  const { executeSteps, StepFailure } = await import('./e2e/steps.mjs');
+  const foreign = new StepFailure('foreign-step', new Error('x /runtime/private-marker-pb.mjs:123:4'));
+  assert.equal(foreign.step, 'setup');
+  assert.equal(foreign.message, 'E2E failed at setup (check failed)');
+  assert.equal(foreign.cause, undefined);
+
+  let messageGets = 0;
+  let stackGets = 0;
+  const nativeWithPath = new Error('x /runtime/private-marker-pb.mjs:123:4');
+  const getterObj = {
+    get message() { messageGets++; return 'Repertorium issuance HTTP 429.'; },
+    get stack() { stackGets++; return '/runtime/private-marker-pb.mjs:123:4'; },
+  };
+  for (const thrown of [nativeWithPath, getterObj]) {
+    const actions = Object.fromEntries(ORDER.map(name => [name, () => {
+      if (name === 'bootstrap') throw thrown;
+    }]));
+    await assert.rejects(executeSteps(actions, () => {}), err => {
+      assert.ok(err instanceof StepFailure);
+      assert.equal(err.step, 'bootstrap');
+      assert.ok(!err.message.includes('private-marker'));
+      assert.equal(err.cause, undefined);
+      return true;
+    });
+  }
+  assert.equal(messageGets, 1);
+  assert.equal(stackGets, 0);
+});
+
+test('SIGTERM during emit stops before the next step, runs cleanup once, and yields no proof', () => {
+  const script = `
+    import { execFileSync } from 'node:child_process';
+    import { acceptanceProof, executeSteps, StepFailure, steps } from './tests/e2e/steps.mjs';
+    const env = ${JSON.stringify(GOOD_ENV)};
+    const controller = new AbortController();
+    process.on('SIGTERM', () => controller.abort());
+    const called = [];
+    const actions = Object.fromEntries(steps.map(name => [name, () => { called.push(name); }]));
+    const emit = name => {
+      if (name === 'accounts') {
+        execFileSync(process.execPath, ['-e', 'process.kill(process.ppid,"SIGTERM")']);
+      }
+    };
+    let proof = null;
+    let isStepFailure = false;
+    let failureMessage = null;
+    try {
+      const completed = await executeSteps(actions, emit, controller.signal);
+      proof = acceptanceProof(env, completed);
+    } catch (error) {
+      isStepFailure = error instanceof StepFailure;
+      failureMessage = error?.message ?? null;
+    }
+    process.stdout.write(JSON.stringify({ proof, isStepFailure, failureMessage, called }));
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH },
+    timeout: 5000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.proof, null);
+  assert.equal(data.isStepFailure, true);
+  assert.match(data.failureMessage ?? '', /^E2E failed at accounts \(/);
+  assert.deepEqual(data.called, ['images', 'accounts', 'cleanup']);
+});
+
+test('cleanup failure after a step failure preserves primary step and bounded reason without leaking markers', async () => {
+  const { executeSteps, StepFailure } = await import('./e2e/steps.mjs');
+  const MARKER = 'PRIVATE-CLEANUP-MARKER';
+  let clean = 0;
+  const actions = Object.fromEntries(ORDER.map(name => [name, () => {
+    if (name === 'bootstrap') throw new Error('Repertorium issuance HTTP 429. Retry after 86385s.');
+    if (name === 'cleanup') {
+      clean++;
+      throw new Error('cleanup boom ' + MARKER);
+    }
+  }]));
+  await assert.rejects(executeSteps(actions, () => {}), err => {
+    assert.ok(err instanceof StepFailure);
+    assert.equal(err.step, 'bootstrap');
+    assert.equal(err.message, 'E2E failed at bootstrap (Repertorium issuance HTTP 429. Retry after 86385s.; cleanup failed)');
+    assert.ok(!err.message.includes(MARKER));
+    assert.ok(!String(err.stack ?? '').includes(MARKER));
+    assert.equal(err.cause, undefined);
+    return true;
+  });
+  assert.equal(clean, 1);
+});
+
+test('reporting failure during emit(cleanup) after a step failure does not falsely report cleanup failed', async () => {
+  const { executeSteps, StepFailure } = await import('./e2e/steps.mjs');
+  let clean = 0;
+  const actions = Object.fromEntries(ORDER.map(name => [name, () => {
+    if (name === 'bootstrap') throw new Error('Repertorium issuance HTTP 429. Retry after 86385s.');
+    if (name === 'cleanup') clean++;
+  }]));
+  const emit = name => {
+    if (name === 'cleanup') throw new Error('GITHUB_STEP_SUMMARY write denied');
+  };
+  await assert.rejects(executeSteps(actions, emit), err => {
+    assert.ok(err instanceof StepFailure);
+    assert.equal(err.step, 'bootstrap');
+    assert.equal(err.message, 'E2E failed at bootstrap (Repertorium issuance HTTP 429. Retry after 86385s.)');
+    assert.ok(!err.message.includes('cleanup failed'));
+    return true;
+  });
+  assert.equal(clean, 1);
+});
