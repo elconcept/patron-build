@@ -1,0 +1,59 @@
+# Wyniki E2E i zrzuty z Chromium (GitHub Actions)
+
+- Data (UTC): 2027-01-01T12:14:19.552Z
+- Commit: `63dfe611`
+- Tag obrazów: `compose.yaml defaults`
+- Przebieg Actions: [GitHub Actions run](https://github.com/elconcept/patron-build/actions/runs/53135867596)
+
+Wszystkie testy uruchamiane są równolegle na osobnych maszynach VM (po jednej na scenariusz) na świeżym stosie `compose.yaml` z danymi syntetycznymi.
+
+| Scenariusz | Opis | Wynik | Czas | Uwagi |
+|---|---|---|---:|---|
+| `bootstrap-auth` | Auto-generated .env password, login and restart persistence | **PASS** | 63s | Auto-generated password in /state/.env verified; survived restart with changed env; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress |
+| `case-files` | Case create, PDF upload, preview, PDF delete and case delete | **FAIL** | 36s | locator.waitFor: Timeout 30000ms exceeded. Call log:   - waiting for locator('.fixed.inset-0').filter({ hasText: 'test.pdf' }).first() to be detached     64 × locator resolved to v |
+| `pdf-download` | Real browser PDF download from case storage | **FAIL** | 44s | locator.waitFor: Timeout 30000ms exceeded. Call log:   - waiting for locator('.fixed.inset-0').filter({ hasText: 'test.pdf' }).first() to be detached     64 × locator resolved to v |
+| `chat-main` | OpenRouter inference on main /assistant screen | **PASS** | 19s | Main assistant OpenRouter chat be122170 returned 425; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress, upstream 401 /backend/api/pa |
+| `chat-case` | OpenRouter inference querying uploaded case PDF | **FAIL** | 44s | locator.waitFor: Timeout 30000ms exceeded. Call log:   - waiting for locator('.fixed.inset-0').filter({ hasText: 'test.pdf' }).first() to be detached     64 × locator resolved to v |
+| `docx-skills` | DOCX create/edit/accept cycle and 3-stage draft refine skills | **FAIL** | 328s | fetch failed |
+| `ocr-azure-embed` | Azure Document Intelligence OCR + E5 384D index and retrieval | **PASS** | 23s | azure OCR + 384D E5 + semantic/BM25 retrieval verified after backend restart; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress, upst |
+| `ocr-tesseract-embed` | Local Tesseract PL/EN OCR + E5 384D index and retrieval | **PASS** | 12s | tesseract OCR + 384D E5 + semantic/BM25 retrieval verified after backend restart; upstream: upstream 401 /backend/api/security/mcp-status, upstream 401 /backend/api/config/egress,  |
+| `mcp-tools` | All 7 bundled MCP connectors live reads (+ Repertorium status) | **FAIL** | 15s | Bundled MCP connector read failed: nsa__get_judgment |
+
+## Zrzuty ekranu
+
+### bootstrap-auth-after-restart
+
+![bootstrap-auth-after-restart](screenshots/bootstrap-auth-after-restart.png)
+
+### bootstrap-auth-assistant
+
+![bootstrap-auth-assistant](screenshots/bootstrap-auth-assistant.png)
+
+### case-files-preview
+
+![case-files-preview](screenshots/case-files-preview.png)
+
+### case-files-upload
+
+![case-files-upload](screenshots/case-files-upload.png)
+
+### chat-main-assistant-main
+
+![chat-main-assistant-main](screenshots/chat-main-assistant-main.png)
+
+### docx-skills-docx-case
+
+![docx-skills-docx-case](screenshots/docx-skills-docx-case.png)
+
+### mcp-tools-connectors
+
+![mcp-tools-connectors](screenshots/mcp-tools-connectors.png)
+
+### ocr-azure-embed-ocr-azure
+
+![ocr-azure-embed-ocr-azure](screenshots/ocr-azure-embed-ocr-azure.png)
+
+### ocr-tesseract-embed-ocr-tesseract
+
+![ocr-tesseract-embed-ocr-tesseract](screenshots/ocr-tesseract-embed-ocr-tesseract.png)
+
