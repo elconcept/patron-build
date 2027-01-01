@@ -71,6 +71,7 @@ realizowano równolegle. Począwszy od 05 raport wchodzi do commita etapu.
 | [59](59-runtime-and-e2e.md) | 2027-01-01 | PB-080–083 · STATUS-AUTH, MINIO-DOWNLOAD-PROXY, Repertorium, `.env.example` i 9-VM E2E (8/9 PASS) |
 | [60](60-release-latest.md) | 2027-01-01 | PB-082–083 · Rozróżnienie awarii zewnętrznych MCP, 9/9 PASS i promocja `:latest` + `compose.yaml` |
 | [61](61-bind-mounts-models-toml-vlan-audit.md) | 2027-01-01 | PB-084–085 · Port VLAN, bind mounty `PATRON_DATA_DIR`, `models.toml`, bezsekretowe `:latest` (9/9 PASS) i audyt Docker Hub |
+| [62](62-port-28471-ui-overrides-backlog.md) | 2027-01-01 | PB-086 · Port `28471`, porządek w Backlog.md, `UI-I18N-PL`, `HIDE-MCP-WARNING-BANNER`, `CLOUD-CONSENT-UI` i `:latest` (9/9 PASS) |
 
 ## Jak sprawdzić historię
 

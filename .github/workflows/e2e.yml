@@ -223,10 +223,9 @@ jobs:
           if [ -n "$DOCKERHUB_TOKEN" ]; then
             printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
           fi
-          docker compose --env-file "$E2E_ENV_FILE" --parallel 4 pull --quiet prepare minio backend frontend
+          # Pull private Patron images plus digest-pinned nginx (docker save strips RepoDigests) while logged in.
+          docker compose --env-file "$E2E_ENV_FILE" --parallel 5 pull --quiet prepare minio backend frontend patron-web
           docker logout || true
-          # docker save strips RepoDigests for digest-pinned images on classic storage; pull tiny nginx anonymously.
-          docker compose --env-file "$E2E_ENV_FILE" pull --quiet patron-web
       - name: Start fresh greenfield stack
         run: |
           cd "$RUNNER_TEMP/stack"
