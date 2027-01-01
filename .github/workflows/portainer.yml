@@ -1,0 +1,78 @@
+name: Patron in Portainer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/portainer.yml
+      - runtime/portainer/**
+      - runtime/db/initialize.sh
+      - runtime/connectors.mjs
+      - changes/schema.patch
+      - release.json
+      - compose.yaml
+      - tests/e2e/portainer.mjs
+
+permissions:
+  contents: read
+
+env:
+  REPOSITORY: ${{ vars.DOCKERHUB_USERNAME }}/patron
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Collect the official Supabase Docker distribution and the Patron schema
+        run: |
+          dir="$RUNNER_TEMP/package"
+          mkdir -p "$dir/patron" "$dir/supabase"
+          git -C patron archive "$(jq -r .sources.patron release.json)" backend/schema.sql | tar -C "$dir/patron" -x
+          git -C "$dir/patron" apply "$GITHUB_WORKSPACE/changes/schema.patch"
+          mv "$dir/patron/backend/schema.sql" "$dir/"
+          rev=a999533493fb15e2699f280eb032a0816e060b5a
+          git init -q "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" remote add origin https://github.com/supabase/supabase.git
+          git -C "$RUNNER_TEMP/upstream" sparse-checkout set docker
+          git -C "$RUNNER_TEMP/upstream" -c remote.origin.promisor=true -c remote.origin.partialclonefilter=blob:none fetch -q --no-tags --depth=1 --filter=blob:none origin "$rev"
+          git -C "$RUNNER_TEMP/upstream" checkout --quiet --detach FETCH_HEAD
+          cp -a "$RUNNER_TEMP/upstream/docker/." "$dir/supabase/"
+          cp "$RUNNER_TEMP/upstream/LICENSE" "$dir/supabase/LICENSE"
+          cp -R runtime/portainer "$dir/"
+          cp runtime/db/initialize.sh runtime/connectors.mjs "$dir/"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Bundle setup files for the web editor
+        env:
+          PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY }}
+          PUBLIC_ORIGIN: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          PUBLIC_API: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
+        run: |
+          node --input-type=module <<'JS'
+          import {publicConfig} from './tools/public-config.mjs'
+          const {PUBLIC_KEY, PUBLIC_ORIGIN, PUBLIC_API} = process.env
+          publicConfig({NEXT_PUBLIC_SUPABASE_URL: PUBLIC_ORIGIN, NEXT_PUBLIC_API_BASE_URL: PUBLIC_API,
+            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: PUBLIC_KEY})
+          if (PUBLIC_API !== PUBLIC_ORIGIN + '/backend') throw Error('Expected a shared origin with /backend')
+          JS
+          cd "$RUNNER_TEMP/package"
+          docker buildx build --load --cache-from type=gha,scope=portainer-setup --cache-to type=gha,scope=portainer-setup,mode=max \
+            --secret id=web,env=PUBLIC_KEY --secret id=origin,env=PUBLIC_ORIGIN \
+            -t "$REPOSITORY:setup-8516526-1" -f portainer/Dockerfile .
+          docker run --rm --entrypoint sh "$REPOSITORY:setup-8516526-1" -ec '
+            command -v openssl
+            mc --version
+            test -s supabase/utils/generate-keys.sh
+            test -s supabase/volumes/functions/main/index.ts
+            test -s schema.sql'
+      - name: Publish the setup image
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "${REPOSITORY%/*}" --password-stdin
+          docker push "$REPOSITORY:setup-8516526-1"

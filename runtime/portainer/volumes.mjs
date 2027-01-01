@@ -1,0 +1,57 @@
+// Portainer receives one YAML. Make the upstream env and bind files available
+// on per-service volumes, without a shared copy of the installation secrets.
+import { readFileSync, writeFileSync, cpSync, chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseEnv } from 'node:util';
+
+const root = '/opt/stack';
+const upstream = root + '/supabase/volumes/';
+const { services } = JSON.parse(readFileSync('/tmp/settings.json', 'utf8'));
+const env = parseEnv(readFileSync('/state/install.env', 'utf8'));
+const quote = v => "'" + String(v).replaceAll("'", "'\\''") + "'";
+function write(service, file, text, mode = 0o444) {
+  const path = join('/out', service, file);
+  writeFileSync(path, text);
+  chmodSync(path, mode);
+}
+function profile(name, values) {
+  const entries = Object.entries(values).map(([k, v]) => 'export ' + k + '=' + quote(v ?? ''));
+  write(name, 'env', entries.join('\n') + '\n');
+}
+function copy(service, file, source) {
+  const target = join('/out', service, file);
+  cpSync(source, target, { recursive: true });
+  chmodSync(target, 0o444);
+}
+for (const name of ['db','auth','api-gw','storage','meta','studio','functions','supavisor','realtime']) {
+  profile(name, services[name].environment);
+}
+const rest = services.rest.environment;
+write('rest', 'jwt', rest.PGRST_JWT_SECRET);
+rest.PGRST_JWT_SECRET = '@/run/patron/jwt';
+write('rest', 'postgrest.conf', Object.entries(rest).map(([key, value]) =>
+  key.slice(6).toLowerCase().replaceAll('_', '-') + ' = ' + JSON.stringify(value)).join('\n') + '\n');
+for (const file of ['webhooks','jwt','roles','privileges','_supabase','logs','pooler','realtime']) {
+  copy('db', file + '.sql', upstream + 'db/' + file + '.sql');
+}
+copy('db', 'schema.sql', root + '/schema.sql');
+copy('db', 'initialize.sh', root + '/initialize.sh');
+for (const file of ['envoy.yaml','cds.yaml','lds.template.yaml','docker-entrypoint.sh']) {
+  copy('api-gw', file, upstream + 'api/envoy/' + file);
+}
+copy('realtime', 'docker-entrypoint.sh', upstream + 'realtime/docker-entrypoint.sh');
+copy('supavisor', 'pooler.exs', upstream + 'pooler/pooler.exs');
+cpSync(upstream + 'functions', '/out/functions-code', { recursive: true, force: false });
+copy('web', 'nginx.conf', root + '/nginx.conf');
+copy('account', 'connectors.mjs', root + '/connectors.mjs');
+copy('account', 'account.mjs', root + '/account.mjs');
+copy('account', 'configure.sh', root + '/configure.sh');
+const { MINIO_ROOT_USER, MINIO_ROOT_PASSWORD, DOWNLOAD_SIGNING_SECRET, USER_API_KEYS_ENCRYPTION_SECRET, SERVICE_ROLE_KEY } = env;
+profile('minio', { MINIO_ROOT_USER, MINIO_ROOT_PASSWORD });
+profile('backend', {
+  R2_ACCESS_KEY_ID: MINIO_ROOT_USER, R2_SECRET_ACCESS_KEY: MINIO_ROOT_PASSWORD,
+  DOWNLOAD_SIGNING_SECRET, USER_API_KEYS_ENCRYPTION_SECRET, SUPABASE_SECRET_KEY: SERVICE_ROLE_KEY,
+  FRONTEND_URL: process.env.SITE_URL,
+});
+profile('frontend', { SUPABASE_SECRET_KEY: SERVICE_ROLE_KEY });
+profile('account', { SERVICE_ROLE_KEY, PUBLIC_KEY: process.env.SUPABASE_PUBLISHABLE_KEY });
