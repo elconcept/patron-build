@@ -97,12 +97,13 @@ function validateWorkflow(source) {
   assert.match(inspect, /bash tools\/publish\.sh --check/);
   assert.match(inspect, /secrets\.DOCKERHUB_READ_TOKEN \|\| secrets\.DOCKERHUB_TOKEN/);
 
-  // verify: 6-VM matrix, HARDGATE before submodule/cache/code, zero secrets, no cache save on PR.
+  // verify: 6-VM matrix, runs after build wave on main (and standalone on PR), HARDGATE before submodule/cache/code.
   const verify = job('verify');
-  assert.match(verify, /needs: \[sync, inspect\]/);
+  assert.match(verify, /needs: \[sync, inspect, image_backend, image_frontend\]/);
   assert.match(verify, /always\(\) && !cancelled\(\)/);
   assert.match(verify, /github\.event_name == 'pull_request'/);
   assert.match(verify, /needs\.inspect\.outputs\.current != 'true'/);
+  assert.match(verify, /needs\.image_backend\.result == 'success' && needs\.image_frontend\.result == 'success'/);
   assert.doesNotMatch(verify, /secrets\.|contents: write|push |publish\.sh/);
   assert.match(verify, /strategy:/);
   assert.match(verify, /fail-fast: false/);
@@ -128,10 +129,10 @@ function validateWorkflow(source) {
   assert.equal(verifySaveSteps.length, 1);
   assert.match(verifySaveSteps[0], /github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'/);
 
-  // Parallel build wave: image_backend, image_frontend, minio_cache all need [sync, inspect, verify].
+  // Parallel build wave: image_backend, image_frontend, minio_cache run immediately after [sync, inspect] (MVP order).
   for (const name of ['image_backend', 'image_frontend', 'minio_cache']) {
     const body = job(name);
-    assert.match(body, /needs: \[sync, inspect, verify\]/);
+    assert.match(body, /needs: \[sync, inspect\]/);
     assert.match(body, /github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'/);
     assert.match(body, /needs\.inspect\.outputs\.current != 'true'/);
     assert.doesNotMatch(body, /always\(|continue-on-error|--promote|--pull|AZURE_DOCUMENT|E2E_OPENROUTER/);
@@ -219,11 +220,12 @@ function validateWorkflow(source) {
     assert.ok(!pullBlock.includes(key));
   }
 
-  // promote: requires e2e success, fresh main/recipe/sources, E2E_PROOF before DOCKERHUB_TOKEN.
+  // promote: requires verify + e2e success, fresh main/recipe/sources, E2E_PROOF before DOCKERHUB_TOKEN.
   const promote = job('promote');
-  assert.match(promote, /needs: \[sync, inspect, image_backend, image_frontend, e2e\]/);
+  assert.match(promote, /needs: \[sync, inspect, image_backend, image_frontend, verify, e2e\]/);
   assert.match(promote, /github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'/);
   assert.match(promote, /vars\.PUBLISH_IMAGES == 'true'/);
+  assert.match(promote, /needs\.verify\.result == 'success'/);
   assert.match(promote, /needs\.e2e\.result == 'success'/);
   assert.match(promote, /ref: \$\{\{ needs\.sync\.outputs\.commit \}\}/);
   assert.doesNotMatch(promote, /contents: write|continue-on-error|always\(|AZURE_DOCUMENT|E2E_OPENROUTER|tests\/e2e\/run|--pull|--stage|Published/);

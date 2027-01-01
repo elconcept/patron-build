@@ -149,12 +149,13 @@ jobs:
 
   verify:
     name: Verify (${{ matrix.name }})
-    needs: [sync, inspect]
+    needs: [sync, inspect, image_backend, image_frontend]
     if: >-
       always() && !cancelled() &&
       (github.event_name == 'pull_request' ||
        (needs.sync.result == 'success' && needs.inspect.result == 'success' &&
-        needs.inspect.outputs.current != 'true'))
+        needs.inspect.outputs.current != 'true' &&
+        needs.image_backend.result == 'success' && needs.image_frontend.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -233,7 +234,7 @@ jobs:
 
   image_backend:
     name: Build, smoke test and stage backend image
-    needs: [sync, inspect, verify]
+    needs: [sync, inspect]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.inspect.outputs.current != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -351,7 +352,7 @@ jobs:
 
   image_frontend:
     name: Build, smoke test and stage frontend image
-    needs: [sync, inspect, verify]
+    needs: [sync, inspect]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.inspect.outputs.current != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -458,7 +459,7 @@ jobs:
 
   minio_cache:
     name: Populate pinned MinIO Buildx cache
-    needs: [sync, inspect, verify]
+    needs: [sync, inspect]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.inspect.outputs.current != 'true' && vars.PUBLISH_IMAGES == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -593,12 +594,12 @@ jobs:
 
   promote:
     name: Promote the accepted digest pair
-    needs: [sync, inspect, image_backend, image_frontend, e2e]
+    needs: [sync, inspect, image_backend, image_frontend, verify, e2e]
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
       vars.PUBLISH_IMAGES == 'true' &&
       needs.image_backend.result == 'success' && needs.image_frontend.result == 'success' &&
-      needs.e2e.result == 'success'
+      needs.verify.result == 'success' && needs.e2e.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
